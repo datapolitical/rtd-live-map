@@ -49,7 +49,7 @@ carries a `TODO(relay PR rtd-system-map-923)` comment and `docs/parity.md` lists
 
 ## Tests
 
-    node --test test/
+    node --test
 
 They cover the relay's messages, the card text, inferred buses, delay colours, route
 lighting, the Cloudflare function, and a check that nothing private has crept into
