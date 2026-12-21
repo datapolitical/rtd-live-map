@@ -119,6 +119,8 @@ jobs:
         continue-on-error: true
       - run: node scripts/perf-run.mjs perf-results
         env:
+          RUNS: 3
+          HOLD_S: 30
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
       - run: cat perf-results/results.md >> "$GITHUB_STEP_SUMMARY"
         if: always()

@@ -66,7 +66,8 @@ function startWorker(site, cacheStorage) {
   const listeners = {};
   const sandbox = {
     self: null, caches: cacheStorage, fetch: site.fetch, Request, Response, Headers, URL, Promise, JSON, Set, Math, Error,
-    console, setTimeout, clearTimeout
+    console, setTimeout, clearTimeout,
+    Date: { now: () => (sandbox.now ?? Date.now()) }
   };
   sandbox.self = Object.assign(sandbox, {
     location: new URL(`${ORIGIN}/sw.js`),
@@ -239,6 +240,7 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   assert.equal(unnamed.source, "network");
 
   site.requests.length = 0;
+  sw.sandbox.now = Date.now() + 120_000; // the cold window is over
   sw.sandbox.clientUrl = `${ORIGIN}/?perf=1`;
   const warmPage = await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
   const warmAsset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true, clientId: "c2" });

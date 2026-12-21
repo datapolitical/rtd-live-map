@@ -86,10 +86,12 @@ async function fromColdPage(event) {
     const client = id ? await self.clients.get(id) : null;
     if (client && client.url) { known = true; cold = isColdUrl(client.url); }
   } catch { /* unknown */ }
-  if (!known) return Date.now() < coldUntil; // some engines name no client for a module's request
+  // Some engines name no client for a module's request, or still give the page's previous address while it
+  // navigates: right after a cold navigation, those count as cold too (this door is for measuring only).
+  if (!known) return Date.now() < coldUntil;
   if (cold) coldSeen = true;
   coldClients.set(id, cold);
-  return cold;
+  return cold || Date.now() < coldUntil;
 }
 
 self.addEventListener("fetch", (event) => {
