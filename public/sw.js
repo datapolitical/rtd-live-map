@@ -41,6 +41,8 @@ async function prepare() {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
+    // Nothing is fetched on a page's behalf before the worker answers: its saved copy is served first.
+    await self.registration?.navigationPreload?.disable?.();
     for (const name of await caches.keys()) if (name.startsWith("pages-") && name !== PAGES) await caches.delete(name);
     const assets = await caches.open(ASSETS);
     for (const request of await assets.keys()) if (!FINGERPRINTED.has(new URL(request.url).pathname)) await assets.delete(request);
@@ -91,12 +93,18 @@ async function asset(request, url) {
   return hit || fetch(request);
 }
 
+// Ported from the system map's worker (keep): a redirected answer cannot be replayed to a page later, an opaque
+// one cannot be checked, and only a whole 200 is worth keeping.
+function keepable(res) {
+  return !!res && res.status === 200 && !res.redirected && ["basic", "cors", "default"].includes(res.type);
+}
+
 async function tile(event, request) {
   if (await fromColdPage(event)) return fetch(request, { cache: "no-store" });
   const cache = await caches.open(TILES);
   const hit = await cache.match(request.url);
   const refresh = fetch(request).then(async (res) => {
-    if (res.ok) {
+    if (keepable(res)) {
       await cache.delete(request.url); // re-adding moves it to the end, so the oldest are dropped first
       await cache.put(request.url, res.clone());
       const keys = await cache.keys();
