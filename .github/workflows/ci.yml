@@ -93,3 +93,32 @@ jobs:
         with:
           name: webkit-results
           path: webkit-results/
+
+  # Measurement only: loads the preview under throttled networks (Chromium) and unthrottled (WebKit),
+  # cold and warm, and measures the relay and tile servers without a browser. Nothing here fails on a slow number.
+  perf:
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1
+      - run: npx playwright install --with-deps chromium webkit
+      - run: node scripts/perf-net.mjs "$PREVIEW_URL" 125 perf-results/net.json
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+        continue-on-error: true
+      - run: node scripts/perf-run.mjs perf-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - run: cat perf-results/results.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-results
+          path: perf-results/
