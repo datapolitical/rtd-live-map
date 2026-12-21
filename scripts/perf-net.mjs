@@ -36,6 +36,27 @@ await new Promise((resolve) => {
   req.end();
 });
 
+// 2b. Where does the Durable Object run? Both requests below open a fresh connection (TCP + TLS) to the same edge;
+// the upgrade then also makes the edge call the Durable Object before it answers 101. The difference between the
+// two medians is the edge-to-object hop plus the object's own accept time.
+{
+  const one = (extra) => new Promise((resolve) => {
+    const t = performance.now();
+    const req = https.request({ host, path: extra.path, agent: false, headers: extra.headers });
+    req.on("upgrade", (res, socket) => { const d = ms(t); socket.destroy(); resolve({ ms: d, ray: res.headers["cf-ray"] }); });
+    req.on("response", (res) => { res.resume(); res.on("end", () => resolve({ ms: ms(t), ray: res.headers["cf-ray"] })); });
+    req.on("error", () => resolve({ ms: null }));
+    req.end();
+  });
+  const plain = [], upg = []; let rays = new Set();
+  for (let i = 0; i < 12; i++) {
+    const a = await one({ path: `/manifest.json?y=${i}`, headers: {} }); plain.push(a.ms);
+    const b = await one({ path: "/live/stream?gz=1&all=1", headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==" } }); upg.push(b.ms);
+    if (a.ray) rays.add(a.ray.split("-").pop()); if (b.ray) rays.add(b.ray.split("-").pop());
+  }
+  out.objectHop = { freshPlainMs: plain, freshUpgradeMs: upg, plainMedianMs: median(plain.filter(Boolean)), upgradeMedianMs: median(upg.filter(Boolean)), differenceMs: Math.round((median(upg.filter(Boolean)) - median(plain.filter(Boolean))) * 10) / 10, colos: [...rays] };
+}
+
 // 3. The socket, for `seconds`.
 await new Promise((resolve) => {
   const u = new URL("/live/stream?gz=1&all=1", base); u.protocol = "wss:";
