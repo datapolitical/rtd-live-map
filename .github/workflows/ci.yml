@@ -101,6 +101,45 @@ jobs:
           name: webkit-results
           path: webkit-results/
 
+  # Measurement only: the base map options page (/styles.html) in WebKit on the custom preview domain, where
+  # range requests work, at three spots and zoom 13-16: first screen ms, KB and tiles for OSM and ours.
+  styles:
+    timeout-minutes: 30
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1
+      - run: npx playwright install --with-deps webkit
+      - name: Wait for the preview domain to serve this deploy
+        id: wait
+        continue-on-error: true
+        run: |
+          for i in $(seq 1 30); do
+            curl -s "https://preview-live.chrisfnicholson.com/" | grep -q "$EXPECTED_COMMIT" && exit 0
+            sleep 10
+          done
+          echo "::notice::the preview domain does not serve this commit (it points at another branch): skipping"
+          exit 1
+        env:
+          EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha }}
+      - run: node scripts/styles-check.mjs styles-results
+        if: steps.wait.outcome == 'success'
+        continue-on-error: true
+        env:
+          PREVIEW_URL: https://preview-live.chrisfnicholson.com
+      - run: cat styles-results/results.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: styles-results
+          path: styles-results/
+
   # Measurement only: loads the preview under throttled networks (Chromium) and unthrottled (WebKit),
   # cold and warm, and measures the relay and tile servers without a browser. Nothing here fails on a slow number.
   perf:

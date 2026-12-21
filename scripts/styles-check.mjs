@@ -1,0 +1,45 @@
+// Opens the base map options page (/styles.html) in WebKit on a phone-sized screen, picks each option at
+// zoom 13-16 over three spots, waits for its cold and warm runs, and writes the table of numbers and a
+// screenshot per option and zoom. Measurement only: it never fails the build on a slow number.
+// Usage: PREVIEW_URL=https://... node scripts/styles-check.mjs [outDir]
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { webkit } from "playwright";
+
+const base = (process.env.PREVIEW_URL || "").replace(/\/$/, "");
+if (!base) { console.log("No PREVIEW_URL: nothing to check."); process.exit(0); }
+const outDir = process.argv[2] || "styles-results";
+await mkdir(outDir, { recursive: true });
+const SPOTS = { "union-station": "39.7527,-104.9996", "colfax-broadway": "39.7401,-104.9870", "aurora-metro-center": "39.7086,-104.8182" };
+const ZOOMS = (process.env.ZOOMS || "13,14,15,16").split(",").map(Number);
+const IDS = ["osm", "own-light", "own-dark"];
+
+const browser = await webkit.launch();
+const rows = [];
+for (const [spot, ll] of Object.entries(SPOTS)) for (const z of ZOOMS) for (const id of IDS) {
+  const context = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  try {
+    await page.goto(`${base}/styles.html?style=${id}&ll=${ll}&z=${z}`, { waitUntil: "load" });
+    await page.waitForFunction((i) => window.__stylesResults && window.__stylesResults[i], id, { timeout: 90_000 });
+    const result = await page.evaluate((i) => window.__stylesResults[i], id);
+    rows.push({ spot, zoom: z, id, ...result, errors });
+    await page.screenshot({ path: path.join(outDir, `${spot}-z${z}-${id}.png`) });
+  } catch (e) {
+    rows.push({ spot, zoom: z, id, error: String(e.message || e), errors });
+  }
+  await context.close();
+}
+await browser.close();
+await writeFile(path.join(outDir, "results.json"), JSON.stringify(rows, null, 1));
+const med = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
+let md = "| zoom | option | cold ms | cold KB | tiles | warm ms | warm KB |\n|---:|---|---:|---:|---:|---:|---:|\n";
+for (const z of ZOOMS) for (const id of IDS) {
+  const r = rows.filter((x) => x.zoom === z && x.id === id && x.cold);
+  if (!r.length) { md += `| ${z} | ${id} | no result | | | | |\n`; continue; }
+  md += `| ${z} | ${id} | ${med(r.map((x) => x.cold.ms))} | ${med(r.map((x) => x.cold.kb))} | ${med(r.map((x) => x.cold.tiles))} | ${med(r.map((x) => x.warm.ms))} | ${med(r.map((x) => x.warm.kb))} |\n`;
+}
+await writeFile(path.join(outDir, "results.md"), md);
+console.log(md);
