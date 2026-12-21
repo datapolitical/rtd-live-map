@@ -230,11 +230,14 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   assert.ok(tile.intercepted);
   assert.deepEqual(site.requests, ["/", `/${mapJs}`, "https://a.tile.openstreetmap.org/14/1/1.png"], "every cold request went to the network");
   assert.ok(site.caches.every(([, mode]) => mode === "no-store"), JSON.stringify(site.caches));
+  // A module script's referrer can read "about:client" inside the worker: the page is found by its client id.
+  const viaClient = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true });
+  assert.equal(viaClient.source, "network");
   sw.sandbox.clientUrl = null;
 
   site.requests.length = 0;
   const warmPage = await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
-  const warmAsset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/` });
+  const warmAsset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: false });
   assert.deepEqual(site.requests, [], "a normal load is answered from the cache");
   assert.deepEqual([warmPage.source, warmAsset.source], ["cache", "cache"]);
 });

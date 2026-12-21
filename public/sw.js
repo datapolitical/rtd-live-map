@@ -70,28 +70,41 @@ function tag(res, source) {
 const goStraight = (request) => straight(request).then((res) => tag(res, "network"));
 const straight = (request) => fetch(request.mode === "navigate" ? request.url : new Request(request, { cache: "no-store" }), request.mode === "navigate" ? { cache: "no-store" } : undefined);
 
+// A request's referrer is often just "about:client" inside a worker, so the page that made it is looked up
+// by its client id (remembered, so only the first request of a page pays for the lookup).
+const coldClients = new Map();
+let coldSeen = false;
+async function fromColdPage(event) {
+  if (isColdUrl(event.request.referrer)) return true;
+  const id = event.clientId;
+  if (!id) return false;
+  if (coldClients.has(id)) return coldClients.get(id);
+  let cold = false;
+  try { const client = await self.clients.get(id); cold = isColdUrl(client && client.url); } catch { /* treat as a normal page */ }
+  if (cold) coldSeen = true;
+  coldClients.set(id, cold);
+  return cold;
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin === self.location.origin) {
     if (url.pathname === "/live" || url.pathname.startsWith("/live/") || url.pathname.startsWith("/sw")) return; // the relay and our own files: never ours
-    if (isColdUrl(url.search) || isColdUrl(request.referrer)) { event.respondWith(goStraight(request)); return; }
+    if (isColdUrl(url.search)) {
+      coldSeen = true;
+      if (event.resultingClientId) coldClients.set(event.resultingClientId, true);
+      event.respondWith(goStraight(request));
+      return;
+    }
     if (request.mode === "navigate" && url.pathname === "/") event.respondWith(page(request));
-    else if (FINGERPRINTED.has(url.pathname)) event.respondWith(asset(request, url));
+    else if (FINGERPRINTED.has(url.pathname)) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : asset(request, url))));
+    else if (coldSeen) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : fetch(request))));
     return;
   }
   if (url.protocol === "https:" && TILE_HOST.test(url.hostname)) event.respondWith(tile(event, request));
 });
-
-// A tile request's referrer is only the site's address, so ask the page that made it.
-async function fromColdPage(event) {
-  if (isColdUrl(event.request.referrer)) return true;
-  try {
-    const client = event.clientId ? await self.clients.get(event.clientId) : null;
-    return isColdUrl(client && client.url);
-  } catch { return false; }
-}
 
 async function page(request) {
   const hit = await (await caches.open(PAGES)).match("/");
