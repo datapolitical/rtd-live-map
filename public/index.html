@@ -9,12 +9,10 @@
     <script id="early">(function(){try{var u=new URL("/live/stream",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";if("DecompressionStream" in self)u.searchParams.set("gz","1");u.searchParams.set("all","1");var e={buf:[],sink:null,ws:new WebSocket(u),t0:performance.now()};e.ws.binaryType="arraybuffer";performance.mark("ws-start");e.ws.addEventListener("open",function(){performance.mark("ws-open")});e.ws.addEventListener("message",function(m){if(!e.first){e.first=1;e.firstBytes=m.data.byteLength||m.data.length||0;performance.mark("first-message")}if(e.sink)e.sink(m.data);else e.buf.push(m.data)});window.__early=e}catch(_){}})()</script>
     <!-- Leaflet first, then the code that builds the map and starts the tile requests, then the page code. -->
     <script defer src="/vendor/leaflet/leaflet.js" fetchpriority="high"></script>
+    <script defer src="/tile-coverage.js" fetchpriority="high"></script>
     <script defer src="/early-map.js" fetchpriority="high"></script>
     <!--modulepreload-->
     <script type="module" src="/map.js"></script>
-    <link rel="preconnect" href="https://a.tile.openstreetmap.org" crossorigin />
-    <link rel="preconnect" href="https://b.tile.openstreetmap.org" crossorigin />
-    <link rel="preconnect" href="https://c.tile.openstreetmap.org" crossorigin />
     <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="/app.css" />
     <!-- The font stylesheet is switched on by map.js after the first vehicles are drawn. -->

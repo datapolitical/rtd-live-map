@@ -5,8 +5,8 @@
 //    (network, no-cache) and only those fingerprinted files not already cached, all or nothing.
 //  - The new version waits. It takes over on the next open, once the page using the old one is gone;
 //    nothing reloads under a rider. (offline.mjs can ask it to take over at once for a build over 24 h old.)
-//  - Pages and fingerprinted files come from the cache. Map tiles are cached too: stale while revalidate,
-//    the last 300 only, through the browser's normal HTTP cache so OSM's cache headers are honoured.
+//  - Pages and fingerprinted files come from the cache. Map tiles (/tiles/img/) are cached too: stale while revalidate,
+//    the last 300 only, through the browser's normal HTTP cache so the tiles' cache headers are honoured.
 //  - ?cold=1 in the address: that page and everything it requests bypass this helper's caches (see goStraight).
 //  - It never touches /live/ (the relay: WebSocket and everything else), its own files, or any other request.
 //
@@ -18,7 +18,7 @@ const PAGES = `pages-${BUILD.commit}`;
 const TILE_CAP = 300;
 const FINGERPRINTED = new Set(BUILD.files);
 const stats = { tileFromCache: 0, tileFromNetwork: 0, since: Date.now() }; // for the page's debug copy
-const TILE_HOST = /^[abc]\.tile\.openstreetmap\.org$/;
+const TILE_PATH = "/tiles/img/"; // our own loose tiles (the zoom 16 archives are range requests: not ours)
 
 self.addEventListener("install", (event) => {
   event.waitUntil(prepare());
@@ -108,11 +108,11 @@ self.addEventListener("fetch", (event) => {
       return;
     }
     if (request.mode === "navigate" && url.pathname === "/") event.respondWith(page(request));
+    else if (url.pathname.startsWith(TILE_PATH)) event.respondWith(tile(event, request));
     else if (FINGERPRINTED.has(url.pathname)) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : asset(request, url))));
     else if (coldSeen) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : fetch(request))));
     return;
   }
-  if (url.protocol === "https:" && TILE_HOST.test(url.hostname)) event.respondWith(tile(event, request));
 });
 
 async function page(request) {

@@ -9,7 +9,7 @@ const ramp = (base, stops) => ["interpolate", ["exponential", base], ["zoom"], .
 const PALETTES = {
   dark: {
     land: "#0d0e0f", urban: "#111214", park: "#102016", wild: "#0f1511", water: "#0a1d2b",
-    building: "#1a1c1f", buildingLine: "#26292d", hospital: "#2a1518", school: "#25220f", industrial: "#16171a", pedestrian: "#17191b", path: "#4b5058",
+    building: "#1a1c1f", commercial: "#171518", buildingLine: "#26292d", hospital: "#2a1518", school: "#25220f", industrial: "#16171a", pedestrian: "#17191b", path: "#4b5058",
     minor: "#41464d", medium: "#555b63", major: "#6b727b", highway: "#868e98",
     casing: "#060607", bridgeCasing: "#060607",
     rail: "#3a4047", lightRail: "#8693a1", lightRailDash: "#0d0e0f",
@@ -18,7 +18,7 @@ const PALETTES = {
   },
   light: {
     land: "#e9e8e5", urban: "#e2e1de", park: "#cde5c0", wild: "#dde3d8", water: "#aad3df",
-    building: "#d6d1cb", buildingLine: "#c3bdb6", hospital: "#f0d4cf", school: "#f1ecc4", industrial: "#dcdad6", pedestrian: "#efeeec", path: "#b8b6b0",
+    building: "#d6d1cb", commercial: "#ece0dc", buildingLine: "#c3bdb6", hospital: "#f0d4cf", school: "#f1ecc4", industrial: "#dcdad6", pedestrian: "#efeeec", path: "#b8b6b0",
     minor: "#f6f5f2", medium: "#fbfaf8", major: "#ffffff", highway: "#ffffff",
     casing: "#cbc9c4", bridgeCasing: "#b9b7b1",
     rail: "#b3b6b8", lightRail: "#6e7a85", lightRailDash: "#f4f4f2",
@@ -31,6 +31,7 @@ export function makeStyle(name, { tilesUrl, glyphsUrl }) {
   const c = PALETTES[name];
   const notTunnel = ["!", ["has", "is_tunnel"]];
   const road = (kind, extra = []) => ["all", ["==", ["get", "kind"], kind], notTunnel, ...extra];
+  const minZoomOk = ["<=", ["get", "min_zoom"], ["+", ["zoom"], 0.5]];
   const notLink = ["!", ["has", "is_link"]];
   // Two names Chris asked to drop, plus every unnamed feature.
   const hasName = ["all", ["has", "name"], ["!", ["in", ["get", "name"], ["literal", ["Utah Junction", "The Mouse Trap"]]]]];
@@ -87,13 +88,17 @@ export function makeStyle(name, { tilesUrl, glyphsUrl }) {
       filter: ["in", ["get", "kind"], ["literal", ["industrial", "railway", "quarry", "brownfield", "landfill", "military", "aerodrome", "runway", "taxiway"]]], paint: { "fill-color": c.industrial }
     },
     {
+      id: "commercial", type: "fill", source: "pm", "source-layer": "landuse", minzoom: z(13),
+      filter: ["in", ["get", "kind"], ["literal", ["commercial", "retail"]]], paint: { "fill-color": c.commercial }
+    },
+    {
       id: "pedestrian", type: "fill", source: "pm", "source-layer": "landuse", minzoom: z(14),
       filter: ["in", ["get", "kind"], ["literal", ["pedestrian", "platform"]]], paint: { "fill-color": c.pedestrian }
     },
     { id: "water", type: "fill", source: "pm", "source-layer": "water", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": c.water } },
     {
       id: "water-line", type: "line", source: "pm", "source-layer": "water", minzoom: z(10),
-      filter: ["in", ["get", "kind"], ["literal", ["river", "stream", "canal"]]],
+      filter: ["in", ["get", "kind"], ["literal", ["river", "stream", "canal", "ditch", "drain"]]],
       paint: { "line-color": c.water, "line-width": ramp(1.4, [[10, 0.6], [14, 1.6], [16, 3]]) }
     },
     {
@@ -101,7 +106,7 @@ export function makeStyle(name, { tilesUrl, glyphsUrl }) {
       filter: ["==", ["geometry-type"], "Polygon"],
       paint: { "fill-color": c.building, "fill-outline-color": c.buildingLine, "fill-opacity": ramp(1, [[14, 0.5], [16, 1]]) }
     },
-    line("paths", ["all", ["==", ["get", "kind"], "path"], notTunnel], c.path, ramp(1.5, [[15, 0.4], [16, 0.9], [18, 1.8]]), 15, { paint: { "line-dasharray": [3, 2], "line-opacity": 0.9 } }),
+    line("paths", ["all", ["==", ["get", "kind"], "path"], notTunnel], c.path, ramp(1.5, [[15, 0.6], [16, 1.1], [18, 2]]), 15, { paint: { "line-dasharray": [3, 2], "line-opacity": 0.9 } }),
     // Heavy rail: thin and quiet. Light rail is drawn later, above the roads it runs beside.
     line("rail", ["all", ["==", ["get", "kind"], "rail"], ["!", isLight], ["!", ["has", "service"]]], c.rail, ramp(1.5, [[10, 0.4], [14, 1], [16, 1.8]]), 10),
     line("minor-casing", road("minor_road", [notLink, ["!=", ["get", "kind_detail"], "service"]]), c.casing, widthOf("minor", 1, 1.2), 15, { paint: { "line-opacity": 0.7 } }),
@@ -158,47 +163,52 @@ export function makeStyle(name, { tilesUrl, glyphsUrl }) {
       },
       paint: { "text-color": c.labelMedium, "text-halo-color": c.halo, "text-halo-width": 1.6 }
     },
+    // The data's own min_zoom says how important a feature is; a label shows once the map reaches it.
     {
-      id: "water-names", type: "symbol", source: "pm", "source-layer": "water", minzoom: z(12),
-      filter: ["all", hasName, ["in", ["get", "kind"], ["literal", ["lake", "water", "river", "reservoir", "basin"]]]],
-      layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": ramp(1.2, [[12, 11], [16, 13]]), "text-max-width": 6, "symbol-placement": "point" },
-      paint: { "text-color": c.waterLabel, "text-halo-color": c.halo, "text-halo-width": 1.5 }
+      id: "station-dots", type: "circle", source: "pm", "source-layer": "pois", minzoom: z(13),
+      filter: ["in", ["get", "kind"], ["literal", ["station", "bus_station"]]],
+      paint: { "circle-radius": ramp(1.3, [[13, 2.5], [16, 4.5]]), "circle-color": c.stationLabel, "circle-stroke-color": c.halo, "circle-stroke-width": 1 }
     },
     {
-      id: "poi-major", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(14),
-      filter: ["all", hasName, ["in", ["get", "kind"], ["literal", ["hospital", "university", "college", "stadium", "aerodrome", "airport", "zoo", "attraction", "station", "bus_station", "library", "museum", "townhall", "courthouse", "theatre"]]]],
+      id: "poi-nature", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(13),
+      filter: ["all", hasName, minZoomOk, ["in", ["get", "kind"], ["literal", ["park", "nature_reserve", "golf_course", "water", "lake", "reservoir", "cemetery", "recreation_ground", "playground"]]]],
+      layout: {
+        "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"],
+        "text-font": ["case", ["==", ["get", "kind"], "water"], ["literal", ["Noto Sans Italic"]], ["literal", ["Noto Sans Regular"]]],
+        "text-size": ramp(1.2, [[13, 10.5], [16, 12]]), "text-max-width": 7, "text-optional": true
+      },
+      paint: { "text-color": ["match", ["get", "kind"], ["water", "lake", "reservoir"], c.waterLabel, c.parkLabel], "text-halo-color": c.halo, "text-halo-width": 1.5 }
+    },
+    {
+      id: "poi-major", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(13),
+      filter: ["all", hasName, minZoomOk, ["in", ["get", "kind"], ["literal", ["hospital", "university", "college", "stadium", "aerodrome", "airport", "zoo", "attraction", "station", "bus_station", "library", "museum", "townhall", "courthouse", "theatre", "school"]]]],
       layout: {
         "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"],
-        "text-size": ramp(1.2, [[14, 10.5], [16, 12]]), "text-max-width": 7, "text-padding": 6, "text-optional": true
+        "text-size": ramp(1.2, [[13, 10], [16, 12]]), "text-max-width": 7, "text-padding": 6, "text-optional": true,
+        "text-offset": ["match", ["get", "kind"], ["station", "bus_station"], ["literal", [0, 0.9]], ["literal", [0, 0]]]
       },
       paint: { "text-color": ["match", ["get", "kind"], ["station", "bus_station"], c.stationLabel, c.poi], "text-halo-color": c.halo, "text-halo-width": 1.6 }
     },
     {
       id: "poi-minor", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(16),
-      filter: ["all", hasName, ["in", ["get", "kind"], ["literal", ["school", "post_office", "fire_station", "police", "place_of_worship", "hotel", "park", "nature_reserve", "pharmacy", "supermarket", "playground", "golf_course", "cemetery", "recreation_ground"]]]],
+      filter: ["all", hasName, ["in", ["get", "kind"], ["literal", ["post_office", "fire_station", "police", "place_of_worship", "pharmacy", "supermarket", "hotel"]]]],
       layout: {
         "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"],
         "text-size": 11, "text-max-width": 7, "text-padding": 8, "text-optional": true
       },
-      paint: { "text-color": ["match", ["get", "kind"], ["park", "nature_reserve", "golf_course", "recreation_ground", "playground", "cemetery"], c.parkLabel, c.poi], "text-halo-color": c.halo, "text-halo-width": 1.5 }
+      paint: { "text-color": c.poi, "text-halo-color": c.halo, "text-halo-width": 1.5 }
     },
     {
-      id: "park-names", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(14), maxzoom: z(16),
-      filter: ["all", hasName, ["in", ["get", "kind"], ["literal", ["park", "nature_reserve", "golf_course"]]]],
-      layout: { "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-max-width": 7, "text-optional": true },
-      paint: { "text-color": c.parkLabel, "text-halo-color": c.halo, "text-halo-width": 1.5 }
+      id: "parking", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(16),
+      filter: ["==", ["get", "kind"], "parking"],
+      layout: { "text-field": "P", "text-font": ["Noto Sans Medium"], "text-size": 12, "text-optional": true, "text-padding": 10 },
+      paint: { "text-color": c.stationLabel, "text-halo-color": c.halo, "text-halo-width": 1.2 }
     },
     {
-      id: "house-numbers", type: "symbol", source: "pm", "source-layer": "buildings", minzoom: z(16),
-      filter: ["all", ["==", ["geometry-type"], "Point"], ["has", "addr_housenumber"]],
-      layout: { "text-field": ["get", "addr_housenumber"], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 2, "text-optional": true },
-      paint: { "text-color": c.neighbourhood, "text-halo-color": c.halo, "text-halo-width": 1.2 }
-    },
-    {
-      id: "neighbourhoods", type: "symbol", source: "pm", "source-layer": "places", minzoom: z(15), maxzoom: z(17),
+      id: "neighbourhoods", type: "symbol", source: "pm", "source-layer": "places", minzoom: z(14), maxzoom: z(17),
       filter: ["all", hasName, ["in", ["get", "kind"], ["literal", ["neighbourhood", "macrohood"]]]],
       layout: {
-        "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"], "text-size": ramp(1.2, [[15, 11], [16, 13]]),
+        "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"], "text-size": ramp(1.2, [[14, 10.5], [16, 13]]),
         "text-transform": "uppercase", "text-letter-spacing": 0.08, "text-max-width": 7
       },
       paint: { "text-color": c.neighbourhood, "text-halo-color": c.halo, "text-halo-width": 1.5 }

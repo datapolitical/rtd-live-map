@@ -114,5 +114,11 @@ test("sw.js is not fingerprinted, is revalidated, and lists this deploy's files 
   assert.deepEqual(build.files, Object.values(result.files).map((f) => "/" + f).sort());
   const text = readFileSync(path.join(dist, "_headers"), "utf8");
   assert.match(text, /\/sw\.js\n\s+Cache-Control: no-cache/);
-  assert.match(text, /connect-src[^;]*https:\/\/\*\.tile\.openstreetmap\.org/);
+  // Our own tiles are same-origin. The one outside host is OSM's, for the /styles page to measure it beside ours (fetch only: no img-src).
+  assert.doesNotMatch(text, /img-src[^;]*openstreetmap/);
+  assert.match(text, /connect-src[^;]*https:\/\/tile\.openstreetmap\.org/);
+  assert.match(text, /img-src[^;]*blob:/);
+  assert.match(text, /\/tiles\/img\/\*\n\s+Cache-Control: public, max-age=604800/);
+  assert.match(text, /\/tiles\/pm\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/);
+  assert.match(text, /\/tiles\/manifest\/\*\n\s+Cache-Control: no-cache/);
 });

@@ -47,6 +47,7 @@ jobs:
             exit 0
           fi
           COMMIT_SHA="$HEAD_SHA" node scripts/build.mjs
+          GH_TOKEN="${{ github.token }}" scripts/fetch-tiles.sh dist
           npx --yes wrangler@4 pages project create rtd-live-map --production-branch main >/dev/null 2>&1 || true
           out=$(npx --yes wrangler@4 pages deploy dist --project-name rtd-live-map --branch "$HEAD_REF" --commit-dirty=true 2>&1) || { echo "$out"; exit 1; }
           echo "$out"
@@ -72,6 +73,7 @@ jobs:
             exit 0
           fi
           COMMIT_SHA="$GITHUB_SHA" node scripts/build.mjs
+          GH_TOKEN="${{ github.token }}" scripts/fetch-tiles.sh dist
           npx --yes wrangler@4 pages project create rtd-live-map --production-branch main >/dev/null 2>&1 || true
           npx --yes wrangler@4 pages deploy dist --project-name rtd-live-map --branch main --commit-dirty=true
 

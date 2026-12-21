@@ -510,13 +510,7 @@ window.visualViewport?.addEventListener("resize", syncMapViewport);
 window.__leafletMap = map;
 
 if (!window.__earlyMap) {
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    // Required by OSM's tile usage policy (operations.osmfoundation.org/policies/tiles):
-    // visible attribution, standard link back to openstreetmap.org/copyright.
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19,
-    crossOrigin: true
-  }).once("tileload", () => performance.mark("first-tile")).once("load", () => performance.mark("tiles-loaded")).addTo(map);
+  window.__rtdTiles(L, map).once("tileload", () => performance.mark("first-tile")).once("load", () => performance.mark("tiles-loaded"));
 }
 // The font stylesheet is off until the first vehicles are drawn (it would share the link with Leaflet).
 let fontsOn = false;
@@ -2075,7 +2069,7 @@ function timingLines(helper) {
   }
   const mark = (name) => performance.getEntriesByName(name, "mark")[0]?.startTime;
   lines.push(`tiles: first ${rounded(mark("first-tile"))}, all visible ${rounded(mark("tiles-loaded"))} after navigation start`);
-  const tiles = (performance.getEntriesByType?.("resource") || []).filter((r) => /\.tile\.openstreetmap\.org/.test(r.name));
+  const tiles = (performance.getEntriesByType?.("resource") || []).filter((r) => /\/tiles\/(img|pm)\//.test(r.name));
   if (tiles.length) {
     const durations = tiles.map((r) => r.duration).sort((a, b) => a - b);
     lines.push(`tile requests: ${tiles.length}, median ${rounded(durations[Math.floor(durations.length / 2)])}, slowest ${rounded(durations[durations.length - 1])}`);
