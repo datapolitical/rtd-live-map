@@ -1,0 +1,44 @@
+/* Demo page only: base map switcher and its note. */
+.styles-demo .styles-note {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 8px;
+  right: 8px;
+  z-index: 1000;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(11, 10, 9, 0.88);
+  color: #e8e1d6;
+  font: 13px/1.3 "Noto Sans", system-ui, sans-serif;
+  pointer-events: none;
+}
+.styles-demo .leaflet-top.leaflet-left { top: 44px; }
+.styles-demo .styles-switcher {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  display: flex;
+  gap: 8px;
+  padding: 10px 10px calc(env(safe-area-inset-bottom, 0px) + 10px);
+  overflow-x: auto;
+  background: rgba(11, 10, 9, 0.92);
+  -webkit-overflow-scrolling: touch;
+}
+.styles-demo .styles-switcher a {
+  flex: 0 0 auto;
+  padding: 9px 13px;
+  border-radius: 999px;
+  border: 1px solid #4a443d;
+  color: #e8e1d6;
+  text-decoration: none;
+  font: 600 13px/1 "Noto Sans", system-ui, sans-serif;
+  white-space: nowrap;
+}
+.styles-demo .styles-switcher a[aria-current="true"] {
+  background: #e1bc86;
+  border-color: #e1bc86;
+  color: #0b0a09;
+}
+.styles-demo .leaflet-bottom { bottom: 62px; }
