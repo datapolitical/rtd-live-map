@@ -1,0 +1,173 @@
+name: tiles
+
+# Draws the map's own tiles from OpenStreetMap data (Protomaps daily build, ODbL) with MapLibre in headless
+# Chromium. Nothing is committed: the result is stored as a release asset and the deploy jobs in ci.yml fetch it.
+#   - manual (Run workflow), and the first of every month: render everything and publish release "tiles".
+#   - pull requests that touch tiles/: only the side-by-side check against OpenStreetMap (a few dozen tiles).
+# Ordinary pushes never run this.
+
+on:
+  workflow_dispatch:
+    inputs:
+      data_date:
+        description: "Protomaps build date, YYYYMMDD (blank: the date in tiles/DATA_DATE)"
+        required: false
+      publish:
+        description: "Publish the release when done"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "17 5 1 * *"
+  pull_request:
+    paths: ["tiles/**", "public/tile-coverage.js", ".github/workflows/tiles.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tiles-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The RTD district, a little over its edge, to data zoom 15 (zoom 16 tiles are drawn from the zoom 15 data).
+  EXTRACT_BBOX: "-105.36,39.44,-104.54,40.16"
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    outputs:
+      date: ${{ steps.date.outputs.date }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: date
+        run: |
+          d="${{ github.event.inputs.data_date }}"
+          [ -n "$d" ] || d="$(cat tiles/DATA_DATE)"
+          # the daily build for a date from a monthly run may not exist yet: fall back to the one in the repo
+          echo "date=$d" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ steps.date.outputs.date }}-${{ env.EXTRACT_BBOX }}
+      - name: Cut the district from the Protomaps daily build
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bin
+          gh release download v1.31.2 --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir bin
+          tar -xzf bin/*.tar.gz -C bin pmtiles
+          ./bin/pmtiles extract "https://build.protomaps.com/${{ steps.date.outputs.date }}.pmtiles" extract.pmtiles --bbox="$EXTRACT_BBOX" --maxzoom=15
+          ls -l extract.pmtiles
+
+  compare:
+    needs: extract
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ needs.extract.outputs.date }}-${{ env.EXTRACT_BBOX }}
+          fail-on-cache-miss: true
+      - name: Install renderer
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Draw the tiles around three spots
+        working-directory: tiles
+        run: |
+          node compare.mjs list ../compare-list.json
+          TILE_LIST=../compare-list.json node render.mjs ../extract.pmtiles ../fonts-src/fonts ../compare-rendered
+      - name: Stitch with OpenStreetMap
+        working-directory: tiles
+        run: node compare.mjs stitch ../compare-rendered ../compare-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compare
+          path: compare-out/
+
+  render:
+    if: github.event_name != 'pull_request'
+    needs: extract
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ needs.extract.outputs.date }}-${{ env.EXTRACT_BBOX }}
+          fail-on-cache-miss: true
+      - name: Install renderer
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Draw this shard
+        working-directory: tiles
+        env:
+          SHARD: ${{ matrix.shard }}/6
+        run: node render.mjs ../extract.pmtiles ../fonts-src/fonts ../rendered
+      - run: tar -cf shard.tar -C rendered .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard-${{ matrix.shard }}
+          path: shard.tar
+          compression-level: 0
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [extract, render]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          path: shards
+      - name: Merge the shards and pack
+        working-directory: tiles
+        run: |
+          npm install --no-save --no-audit --no-fund pmtiles@4
+          mkdir -p ../rendered
+          for f in ../shards/*/shard.tar; do tar -xf "$f" -C ../rendered; done
+          rm -f ../rendered/metrics-*.json
+          node pack.mjs ../rendered ../site-tiles
+          cp ../site-tiles/pack-report.json ../pack-report.json
+          rm ../site-tiles/pack-report.json
+          echo "files: $(find ../site-tiles -type f | wc -l)"
+          du -sh ../site-tiles/img/* ../site-tiles/pm/*
+          tar -cf ../tiles.tar -C ../site-tiles .
+          ls -l ../tiles.tar
+      - name: Publish release "tiles"
+        if: github.event_name == 'schedule' || github.event.inputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view tiles >/dev/null 2>&1 || gh release create tiles --title "Map tiles" --notes "Pre-rendered map tiles (light and dark, zoom 10-16) for the deploy. Built by the tiles workflow from OpenStreetMap data (Protomaps daily build); the deploy jobs fetch tiles.tar from here."
+          gh release upload tiles tiles.tar pack-report.json --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pack-report
+          path: pack-report.json
