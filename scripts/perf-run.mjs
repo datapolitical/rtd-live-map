@@ -2,8 +2,8 @@
 //   Profiles (Chromium, CDP): none; fast 4G (9 Mbps, 85 ms RTT); slow 4G (1.6 Mbps, 150 ms RTT, CPU 4x slower).
 //   WebKit unthrottled at 402 wide. Each profile: RUNS cold loads (new context, empty cache), each followed by a
 //   warm repeat load in the same context. Then one long run per profile that stays open to watch relay updates.
-// CDP throttling does not touch the WebSocket (Chromium limitation), so socket timings are unthrottled everywhere;
-// requests (HTML, JS, CSS, fonts, tiles) are throttled.
+// Whether CDP throttling also slows WebSocket frames is not guaranteed (see docs/perf-baseline.md);
+// HTML, JS, CSS, fonts and tiles are throttled.
 // Usage: PREVIEW_URL=https://... node scripts/perf-run.mjs [outDir]    (RUNS=7 HOLD_S=75 to change)
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
