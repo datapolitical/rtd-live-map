@@ -34,8 +34,38 @@
   var run = { mode: "default", bytes: 0, tiles: 0, since: 0 };
   var packedOk = !/\.pages\.dev$/.test(location.hostname);
   var pmState = {};
+  // ?reader=legacy: the way zoom 16 was read before the index (PMTiles header, directory, then the tile), kept so the
+  // test can measure the difference on the same archives.
+  var legacy = params.get("reader") === "legacy";
+  function Source(url) { this.url = url; }
+  Source.prototype.getKey = function () { return this.url; };
+  Source.prototype.getBytes = function (offset, length, signal) {
+    var url = this.url;
+    return fetch(url, { signal: signal, cache: run.mode, headers: { range: "bytes=" + offset + "-" + (offset + length - 1) } }).then(function (res) {
+      if (res.status !== 206 && res.status !== 200) throw new Error("range " + res.status);
+      return res.arrayBuffer().then(function (buf) {
+        run.bytes += res.status === 206 ? buf.byteLength : length;
+        return { data: res.status === 206 ? buf : buf.slice(offset, offset + length) };
+      });
+    });
+  };
+  function legacyReader(look) {
+    return Promise.all([
+      import("/vendor/pmtiles.mjs"),
+      fetch("/tiles/manifest/" + look + ".json", { cache: run.mode }).then(function (r) { return r.json(); })
+    ]).then(function (parts) {
+      var lib = parts[0], archives = parts[1].archives, open = {};
+      return function (x, y) {
+        var a = archives.find(function (f) { var b = f.bounds; return !b || (x >= b[0] && x < b[2] && y >= b[1] && y < b[3]); });
+        if (!a) return Promise.resolve(null);
+        var pm = open[a.file] || (open[a.file] = new lib.PMTiles(new Source("/tiles/pm/" + look + "/" + a.file)));
+        return pm.getZxy(16, x, y).then(function (t) { return t ? new Blob([t.data], { type: "image/webp" }) : null; });
+      };
+    });
+  }
   function packedReader(look) {
     if (pmState[look]) return pmState[look];
+    if (legacy) return (pmState[look] = legacyReader(look));
     pmState[look] = fetch("/tiles/manifest/" + look + ".json", { cache: run.mode }).then(function (r) { return r.json(); }).then(function (m) {
       return fetch("/tiles/pm/" + look + "/" + m.index, { cache: run.mode }).then(function (r) { return r.json(); });
     }).then(function (idx) {
@@ -123,7 +153,7 @@
       layer.once("load", finish);
       // The live map reads the zoom 16 index when idle after its first paint, so it is in before the first zoom 16
       // screen: here it is fetched (same cache mode) before the clock starts.
-      var ready = opt.kind === "own" && packedOk && map.getZoom() >= 16 ? packedReader(opt.look).catch(function () {}) : Promise.resolve();
+      var ready = opt.kind === "own" && packedOk && !legacy && map.getZoom() >= 16 ? packedReader(opt.look).catch(function () {}) : Promise.resolve();
       ready.then(function () {
         t0 = performance.now();
         layer.addTo(map);

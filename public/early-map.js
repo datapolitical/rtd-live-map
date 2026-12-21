@@ -5,7 +5,7 @@
 // nothing it needs is a module.
 // Our own map tiles (see tiles/ and .github/workflows/tiles.yml). Light and dark follow the phone's setting.
 // Zoom 10-15 are plain image files, zoom 16 comes out of PMTiles archives by range request; the index that says where
-// each tile sits is fetched when the page is idle after its first paint. Outside the tiles that exist (public/tile-coverage.js)
+// each tile sits arrives with the page (a preload link) and is read when the page is idle after its first paint. Outside the tiles that exist (public/tile-coverage.js)
 // nothing is requested and the map shows its plain background.
 window.__rtdTiles = function (L, map) {
   var coverage = (window.RTD_TILE_COVERAGE || { zooms: {} }).zooms;
@@ -31,8 +31,12 @@ window.__rtdTiles = function (L, map) {
   var reader = null;
   function loadReader(style) {
     if (reader && reader.style === style) return reader.ready;
-    var ready = fetch("/tiles/manifest/" + style + ".json").then(function (r) { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); })
-      .then(function (m) { return fetch("/tiles/pm/" + style + "/" + m.index).then(function (r) { if (!r.ok) throw new Error("index " + r.status); return r.json(); }); })
+    // The deploy puts a preload link for each style's index into index.html (scripts/inject-tile-index.mjs), so the
+    // file travels with the first page load; without it the manifest names the file.
+    var link = document.querySelector('link[data-tile-index="' + style + '"]');
+    var named = link ? Promise.resolve(link.getAttribute("href")) : fetch("/tiles/manifest/" + style + ".json").then(function (r) { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); }).then(function (m) { return "/tiles/pm/" + style + "/" + m.index; });
+    var ready = named
+      .then(function (href) { return fetch(href).then(function (r) { if (!r.ok) throw new Error("index " + r.status); return r.json(); }); })
       .then(function (idx) {
         var where = new Map();
         idx.archives.forEach(function (a) {

@@ -48,6 +48,7 @@ jobs:
           fi
           COMMIT_SHA="$HEAD_SHA" node scripts/build.mjs
           GH_TOKEN="${{ github.token }}" scripts/fetch-tiles.sh dist
+          node scripts/inject-tile-index.mjs dist
           npx --yes wrangler@4 pages project create rtd-live-map --production-branch main >/dev/null 2>&1 || true
           out=$(npx --yes wrangler@4 pages deploy dist --project-name rtd-live-map --branch "$HEAD_REF" --commit-dirty=true 2>&1) || { echo "$out"; exit 1; }
           echo "$out"
@@ -74,6 +75,7 @@ jobs:
           fi
           COMMIT_SHA="$GITHUB_SHA" node scripts/build.mjs
           GH_TOKEN="${{ github.token }}" scripts/fetch-tiles.sh dist
+          node scripts/inject-tile-index.mjs dist
           npx --yes wrangler@4 pages project create rtd-live-map --production-branch main >/dev/null 2>&1 || true
           npx --yes wrangler@4 pages deploy dist --project-name rtd-live-map --branch main --commit-dirty=true
 
@@ -139,6 +141,47 @@ jobs:
         with:
           name: styles-results
           path: styles-results/
+
+  # Measurement only: the tile load test (scripts/tile-bench.mjs) on the custom preview domain, one job per profile.
+  # Fresh browser context per run, OSM / ours light / ours dark at zoom 14-16 over three spots, median and p90.
+  tilebench:
+    timeout-minutes: 60
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [chromium-none, chromium-fast4g, chromium-slow4g, webkit-none]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Wait for the preview domain to serve this deploy
+        run: |
+          for i in $(seq 1 30); do
+            curl -s "https://preview-live.chrisfnicholson.com/" | grep -q "$EXPECTED_COMMIT" && exit 0
+            sleep 10
+          done
+          echo "::error::the preview domain does not serve this commit"
+          exit 1
+        env:
+          EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha }}
+      - run: node scripts/tile-bench.mjs tile-bench
+        env:
+          PREVIEW_URL: https://preview-live.chrisfnicholson.com
+          PROFILE: ${{ matrix.profile }}
+          RUNS_PER_SPOT: 3
+      - run: cat tile-bench/*.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tile-bench-${{ matrix.profile }}
+          path: tile-bench/
 
   # Measurement only: loads the preview under throttled networks (Chromium) and unthrottled (WebKit),
   # cold and warm, and measures the relay and tile servers without a browser. Nothing here fails on a slow number.
