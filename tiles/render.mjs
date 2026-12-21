@@ -64,6 +64,12 @@ window.setup = (style, size) => new Promise((resolve, reject) => {
   window.map = new maplibregl.Map({ container: el, style, center: [0, 0], zoom: 1, interactive: false, attributionControl: false,
     fadeDuration: 0, preserveDrawingBuffer: true, renderWorldCopies: false, canvasContextAttributes: { preserveDrawingBuffer: true } });
   window.mapErrors = [];
+  map.on('styleimagemissing', (e) => {
+    if (!e.id.startsWith('square:')) return;
+    const s = 16, cv = document.createElement('canvas'); cv.width = s; cv.height = s;
+    const g = cv.getContext('2d'); g.fillStyle = e.id.slice(7); g.fillRect(3, 3, 10, 10); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.2; g.strokeRect(3, 3, 10, 10);
+    map.addImage(e.id, g.getImageData(0, 0, s, s), { pixelRatio: 2 });
+  });
   map.on('error', (e) => window.mapErrors.push(String(e && e.error && e.error.message || e)));
   map.once('load', resolve); setTimeout(() => reject(new Error('map load timeout')), 60000);
 });

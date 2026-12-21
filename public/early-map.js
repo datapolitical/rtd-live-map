@@ -90,8 +90,10 @@ window.__rtdTiles = function (L, map) {
     var warm = function () { loadReader(look()).catch(function () { reader = null; }); };
     if (window.requestIdleCallback) setTimeout(function () { window.requestIdleCallback(warm, { timeout: 4000 }); }, 1500); else setTimeout(warm, 3000);
   }
+  // The deploy names the version of the tile set in a meta tag (scripts/inject-tile-index.mjs): new tiles, new addresses.
+  function tileVersion() { var m = document.querySelector('meta[name="tile-version"]'); return m && m.content ? m.content + "/" : ""; }
   var Layer = L.TileLayer.extend({
-    getTileUrl: function (c) { return "/tiles/img/" + look() + "/" + c.z + "/" + c.x + "/" + c.y + ".webp"; },
+    getTileUrl: function (c) { return "/tiles/img/" + tileVersion() + look() + "/" + c.z + "/" + c.x + "/" + c.y + ".webp"; },
     createTile: function (coords, done) {
       if (!has(coords.z, coords.x, coords.y)) {
         var blank = document.createElement("div");

@@ -7,6 +7,7 @@ import path from "node:path";
 import sharp from "sharp";
 
 const SPOTS = [
+  { name: "downtown-16th-stout", lat: 39.7480, lng: -104.9955 },
   { name: "union-station", lat: 39.7527, lng: -104.9996 },
   { name: "colfax-broadway", lat: 39.7401, lng: -104.9870 },
   { name: "aurora-metro-center", lat: 39.7086, lng: -104.8182 }

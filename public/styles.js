@@ -116,7 +116,7 @@
   function tileBlob(opt, c) {
     if (opt.kind === "osm") return getBlob("https://tile.openstreetmap.org/" + c.z + "/" + c.x + "/" + c.y + ".png");
     if (!has(c.z, c.x, c.y)) return Promise.resolve(null);
-    if (c.z < 16) return getBlob("/tiles/img/" + opt.look + "/" + c.z + "/" + c.x + "/" + c.y + ".webp");
+    if (c.z < 16) return getBlob("/tiles/img/" + ((document.querySelector('meta[name="tile-version"]') || {}).content ? document.querySelector('meta[name="tile-version"]').content + "/" : "") + opt.look + "/" + c.z + "/" + c.x + "/" + c.y + ".webp");
     return packedReader(opt.look).then(function (read) { return read(c.x, c.y); });
   }
 

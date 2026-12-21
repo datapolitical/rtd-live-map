@@ -8,5 +8,11 @@ tmp="$(mktemp -d)"
 gh release download tiles --pattern tiles.tar --dir "$tmp"
 mkdir -p "$dist/tiles"
 tar -xf "$tmp/tiles.tar" -C "$dist/tiles"
+# The loose tiles live under a version taken from the tar itself (/tiles/img/<version>/<style>/z/x/y.webp), so a new
+# set of tiles is a new address and no cache (edge, browser, service worker) can serve the old picture.
+version="$(sha256sum "$tmp/tiles.tar" | cut -c1-10)"
+mkdir -p "$dist/tiles/img/$version"
+for style in light dark; do [ -d "$dist/tiles/img/$style" ] && mv "$dist/tiles/img/$style" "$dist/tiles/img/$version/$style"; done
+printf '%s' "$version" > "$dist/tiles/version.txt"
 rm -rf "$tmp"
 echo "tiles: $(find "$dist/tiles" -type f | wc -l) files, $(du -sh "$dist/tiles" | cut -f1); whole deploy: $(find "$dist" -type f | wc -l) files"

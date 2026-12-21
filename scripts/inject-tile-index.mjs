@@ -16,9 +16,12 @@ for (const style of ["light", "dark"]) {
   const media = style === "dark" ? "(prefers-color-scheme: dark)" : "(prefers-color-scheme: light), (prefers-color-scheme: no-preference)";
   links.push(`<link rel="preload" as="fetch" crossorigin href="/tiles/pm/${style}/${m.index}" media="${media}" fetchpriority="low" data-tile-index="${style}" />`);
 }
+// The tile version (scripts/fetch-tiles.sh): the page reads it to build /tiles/img/<version>/... addresses.
+const versionFile = path.join(dist, "tiles", "version.txt");
+if (existsSync(versionFile)) links.unshift(`<meta name="tile-version" content="${readFileSync(versionFile, "utf8").trim()}" />`);
 if (!links.length) { console.log("no tile index: nothing injected"); process.exit(0); }
 const html = readFileSync(indexPath, "utf8");
-if (html.includes("data-tile-index")) { console.log("already injected"); process.exit(0); }
+if (html.includes("tile-version") || html.includes("data-tile-index")) { console.log("already injected"); process.exit(0); }
 if (!html.includes("</head>")) throw new Error("index.html has no </head>");
 writeFileSync(indexPath, html.replace("</head>", `    ${links.join("\n    ")}\n  </head>`));
 console.log(`injected ${links.length} tile index preload link(s) into ${indexPath}`);

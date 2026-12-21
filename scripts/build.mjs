@@ -122,7 +122,7 @@ export function build({ src, dist, commit, builtAt }) {
   for (const p of revalidate) rules.push(`${p}\n  Cache-Control: no-cache`);
   // The map tiles (fetched into dist/tiles after this build, see tiles/ and ci.yml): the loose images for a week,
   // the zoom 16 archives (their names carry a hash of their contents) for good, the list that names them not at all.
-  rules.push("/tiles/img/*\n  Cache-Control: public, max-age=604800");
+  rules.push("/tiles/img/*\n  Cache-Control: public, max-age=31536000, immutable");
   rules.push("/tiles/pm/*\n  Cache-Control: public, max-age=31536000, immutable");
   rules.push("/tiles/manifest/*\n  Cache-Control: no-cache");
   for (const hashed of [...finalName.values()].sort()) rules.push(`/${hashed}\n  Cache-Control: public, max-age=31536000, immutable`);
