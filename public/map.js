@@ -51,6 +51,7 @@ let lastVehicleCount = null;
 let lastHiddenCount = 0;
 let socketDown = false;
 let lastDrawnCount = 0;
+let httpSnapshotAt = null; // performance.now() when the snapshot fetched over HTTP was drawn (null: the socket was first, or it failed)
 let firstMessageAt = null; // performance.now() of the first relay message this page saw
 let socketOpenAt = null; // performance.now() when the socket opened, when this page saw it open
 const PAGE_LOADED_AT = new Date();
@@ -1984,6 +1985,11 @@ const relay = createRelay({
     return message;
   },
   onTrip: onTripReply,
+  onHttpSnapshot: () => {
+    if (snapshotAt !== null) { snapshotAt = null; document.body.classList.remove("showing-snapshot"); }
+    lastUpdateAt = Date.now();
+    if (httpSnapshotAt === null) httpSnapshotAt = performance.now();
+  },
   onAlive: () => {
     if (snapshotAt !== null) { snapshotAt = null; document.body.classList.remove("showing-snapshot"); }
     lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now(); },
@@ -2091,6 +2097,7 @@ function debugInfo(helper = null) {
     `page loaded: ${PAGE_LOADED_AT.toISOString()}`,
     `socket open: ${ms(socketOpenAt)} after navigation start${socketOpenAt == null ? " (already open when the page script ran, or never)" : ""}`,
     `first message: ${ms(firstMessageAt)} after navigation start`,
+    `http snapshot: ${httpSnapshotAt === null ? (early?.snap != null ? "arrived but the socket was first (dropped)" : "none (not arrived, or the relay has no endpoint yet)") : `drawn at ${ms(httpSnapshotAt)}`}, fetch ${ms(performance.getEntriesByName("snapshot-http-start", "mark")[0]?.startTime)} to ${ms(performance.getEntriesByName("snapshot-http-done", "mark")[0]?.startTime)}`,
     `first vehicles drawn: ${ms(perf.firstVehicle)} after navigation start`,
     `load: ${COLD_LOAD ? "COLD (no helper, no snapshot)" : "normal"}`,
     `snapshot on screen: ${snapshotAt === null ? "no" : `yes, saved ${new Date(snapshotAt).toISOString()}`}`,

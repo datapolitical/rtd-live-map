@@ -20,6 +20,11 @@ test("the head script opens the relay socket before map.js, asking for gzip and 
   assert.match(early, /new WebSocket/);
   assert.match(early, /"gz"/);
   assert.match(early, /"all"/);
+  // The same moment, the same origin: the snapshot over plain HTTP, drawn if it beats the socket.
+  assert.match(early, /fetch\("\/live\/snapshot\?all=1"/);
+  assert.match(early, /snapshot-http-start/);
+  assert.match(early, /snapshot-http-done/);
+  assert.ok(early.indexOf("snapshot-http-start") < early.indexOf("new WebSocket(u)") || early.indexOf("fetch(") < early.indexOf("new WebSocket(u)"));
   assert.ok(html.indexOf('id="early"') < html.indexOf('src="/map.js"'));
   // Nothing the browser must wait for sits above it: no stylesheet before the socket opens.
   assert.ok(html.indexOf('id="early"') < html.indexOf('rel="stylesheet"'));

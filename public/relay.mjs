@@ -172,8 +172,10 @@ const RECONNECT_MAX_MS = 30_000;
  *   onTrip(tripId, result)   result: { stops, at } or { error }
  *   onConnection(up)         true on open, false on close
  *   onAlive()                any state message arrived (a tick counts: the relay is alive)
+ *   onHttpSnapshot()         the state came from `early.snap` (the same snapshot fetched over HTTP while the
+ *                            socket was still connecting), before the socket delivered anything
  */
-export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, setTimer = setTimeout, parse = parseFrame }) {
+export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, onHttpSnapshot = () => {}, setTimer = setTimeout, parse = parseFrame }) {
   let socket = null;
   let state = null;
   let closedByPage = false;
@@ -233,12 +235,32 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     if (e.ws.readyState === 1) onConnection(true);
   }
 
+  // The relay's snapshot fetched over HTTP (the page's early script) can arrive before the socket's first
+  // message or after it. It only ever fills an empty state: once any socket message has been applied it
+  // is older than what is on screen and is dropped; and the socket's own first snapshot always replaces it.
+  function offerSnapshot(data) {
+    chain = chain.then(async () => {
+      if (state !== null) return;
+      const message = await parse(data);
+      if (state !== null || !message || message.kind !== "snapshot") return;
+      const next = applyMessage(null, message);
+      if (next === null || next === state) return;
+      state = next;
+      onHttpSnapshot();
+      onState(state);
+    });
+  }
+
   function send(tripId) {
     if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "trip", tripId }));
   }
 
   if (early?.ws && early.ws.readyState <= 1) adopt(early);
   else connect();
+  if (early) {
+    if (early.snap != null) offerSnapshot(early.snap);
+    early.snapSink = offerSnapshot;
+  }
 
   return {
     /** Ask for a trip's stops; answered through onTrip, re-asked after a reconnect while wanted. */

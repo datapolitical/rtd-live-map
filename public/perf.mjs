@@ -2,7 +2,7 @@
 // from a real phone. Loaded by map.js only when the address has ?perf; the normal page never fetches it.
 
 const MARKS = [
-  ["ws-start", "socket opened (start)"], ["ws-open", "socket open"], ["first-message", "first message received"],
+  ["snapshot-http-start", "http snapshot start"], ["snapshot-http-done", "http snapshot done"], ["ws-start", "socket opened (start)"], ["ws-open", "socket open"], ["first-message", "first message received"],
   ["first-decoded", "first message decoded"], ["leaflet-ready", "Leaflet ready"], ["map-created", "map created"],
   ["snapshot-drawn", "last-seen snapshot drawn"], ["first-vehicles", "first vehicles drawn"], ["first-live-vehicles", "first live vehicles drawn"], ["first-tile", "first tile loaded"], ["tiles-loaded", "all visible tiles loaded"],
   ["font-ready", "font ready"]

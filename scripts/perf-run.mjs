@@ -17,13 +17,27 @@ const HOLD_S = Number(process.env.HOLD_S || 75);
 const target = new URL(url); target.searchParams.set("perfrun", "1"); // distinct from real traffic in logs only
 await mkdir(outDir, { recursive: true });
 
+// One real first message from the relay (gzip frame, as the page asks), for the mocked-snapshot profiles.
+async function captureFrame() {
+  try {
+    const ws = new WebSocket(`${target.origin.replace(/^http/, "ws")}/live/stream?gz=1&all=1`, { headers: { Origin: target.origin } });
+    ws.binaryType = "arraybuffer";
+    return await new Promise((resolve) => { const t = setTimeout(() => resolve(null), 20_000); ws.onmessage = (e) => { clearTimeout(t); try { ws.close(); } catch {} resolve(Buffer.from(e.data)); }; ws.onerror = () => resolve(null); });
+  } catch { return null; }
+}
+const capturedFrame = await captureFrame();
+
 const PROFILES = [
   { id: "chromium-none", engine: "chromium", label: "Chromium, no throttle" },
   { id: "chromium-fast4g", engine: "chromium", label: "Chromium, fast 4G (9 Mbps, 85 ms RTT)", net: { latency: 85, down: 9e6 / 8, up: 9e6 / 8 } },
   { id: "chromium-slow4g", engine: "chromium", label: "Chromium, slow 4G (1.6 Mbps, 150 ms RTT, CPU 4x)", net: { latency: 150, down: 1.6e6 / 8, up: 0.75e6 / 8 }, cpu: 4 },
-  { id: "webkit-none", engine: "webkit", label: "WebKit 402 wide, no throttle" }
+  { id: "webkit-none", engine: "webkit", label: "WebKit 402 wide, no throttle" },
+  // The page's HTTP-snapshot path before the relay serves /live/snapshot: the answer is a real socket frame captured
+  // once and handed to the page by the test harness, so this shows the page code path (draw from HTTP first), not network time.
+  { id: "webkit-mock-snapshot", engine: "webkit", label: "WebKit 402 wide, no throttle, /live/snapshot mocked with a captured frame", mockSnapshot: true },
+  { id: "chromium-slow4g-mock-snapshot", engine: "chromium", label: "Chromium, slow 4G, /live/snapshot mocked with a captured frame", net: { latency: 150, down: 1.6e6 / 8, up: 0.75e6 / 8 }, cpu: 4, mockSnapshot: true }
 ];
-const MARKS = ["ws-start", "ws-open", "first-message", "first-decoded", "leaflet-ready", "map-created", "snapshot-drawn", "first-vehicles", "first-live-vehicles", "first-tile", "tiles-loaded", "font-ready"];
+const MARKS = ["snapshot-http-start", "snapshot-http-done", "ws-start", "ws-open", "first-message", "first-decoded", "leaflet-ready", "map-created", "snapshot-drawn", "first-vehicles", "first-live-vehicles", "first-tile", "tiles-loaded", "font-ready"];
 const METRICS = [...MARKS, "responseEnd", "domContentLoaded", "load"];
 
 const median = (a) => { const s = a.filter((x) => x != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
@@ -48,7 +62,7 @@ async function collect(page) {
     }));
     return {
       marks, res, lt: window.__lt || [], updates: window.__updateLog || [],
-      nav: nav ? { responseEnd: Math.round(nav.responseEnd), ttfb: Math.round(nav.responseStart), domContentLoaded: Math.round(nav.domContentLoadedEventEnd), load: Math.round(nav.loadEventEnd), size: nav.transferSize, body: nav.encodedBodySize } : null,
+      nav: nav ? { workerStart: Math.round(nav.workerStart), fetchStart: Math.round(nav.fetchStart), responseEnd: Math.round(nav.responseEnd), ttfb: Math.round(nav.responseStart), domContentLoaded: Math.round(nav.domContentLoadedEventEnd), load: Math.round(nav.loadEventEnd), size: nav.transferSize, body: nav.encodedBodySize } : null,
       markerNodes: document.querySelectorAll(".leaflet-marker-icon").length, badges: document.querySelectorAll(".vehicle-badge").length, domNodes: document.getElementsByTagName("*").length,
       tileImgs: document.querySelectorAll("img.leaflet-tile").length
     };
@@ -57,6 +71,7 @@ async function collect(page) {
 
 async function openPage(browser, prof, ctxOpts) {
   const context = await browser.newContext(ctxOpts);
+  if (prof.mockSnapshot && capturedFrame) await context.route("**/live/snapshot*", (route) => route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "cache-control": "no-store" }, body: capturedFrame }));
   const page = await context.newPage();
   await page.addInitScript(initScript);
   let cdp = null;
@@ -198,6 +213,12 @@ for (const which of ["cold", "warm"]) {
   md += `| loads controlled by the offline helper | ${PROFILES.map((p) => `${all[p.id]?.summary[which].swControlled}/${all[p.id].runs[which]}`).join(" | ")} |\n`;
   md += `| transferred KB | ${PROFILES.map((p) => { const s = all[p.id]?.summary[which].bytes; return s ? `${kb(s.median)} (${s.requests} req)` : "-"; }).join(" | ")} |\n\n`;
 }
+md += "## Page HTML under the offline helper (warm loads), ms from navigation start, median across runs\n\n| profile | controlled | workerStart | responseStart | responseEnd (HTML done) |\n|---|---|---|---|---|\n";
+for (const p of PROFILES) {
+  const w = all[p.id]?.warmRuns || [];
+  md += `| ${p.id} | ${all[p.id]?.summary.warm.swControlled}/${w.length} | ${f(median(w.map((r) => r.nav?.workerStart)))} | ${f(median(w.map((r) => r.nav?.ttfb)))} | ${f(median(w.map((r) => r.nav?.responseEnd)))} |\n`;
+}
+md += "\n";
 for (const p of PROFILES) {
   const a = all[p.id];
   const runs = a.coldRuns.filter((r) => r.marks["first-vehicles"] != null);

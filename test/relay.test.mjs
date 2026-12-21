@@ -130,6 +130,45 @@ test("relay: frames that arrived before the module loaded are applied in order, 
   assert.deepEqual(states, [1, 2]);
 });
 
+test("relay: the HTTP snapshot fills an empty state and the socket's own snapshot then replaces it", async () => {
+  FakeSocket.all = [];
+  const early = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: null, snapSink: null };
+  const states = [];
+  let http = 0;
+  createRelay({ url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, onState: (s) => states.push([s.seq, s.vehicles.list.length]), onTrip() {}, onHttpSnapshot: () => http++ });
+  early.snapSink(JSON.stringify(snapshot(5, [row("a")])));
+  await settle();
+  assert.deepEqual(states, [[5, 1]]);
+  assert.equal(http, 1);
+  early.ws.open();
+  early.sink(JSON.stringify(snapshot(6, [row("a"), row("b")])));
+  await settle();
+  assert.deepEqual(states, [[5, 1], [6, 2]]);
+});
+
+test("relay: an HTTP snapshot that arrives after the socket's first message is dropped, and one that arrived before the module loaded is used", async () => {
+  FakeSocket.all = [];
+  const early = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: null, snapSink: null };
+  const states = [];
+  createRelay({ url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, onState: (s) => states.push(s.seq), onTrip() {} });
+  early.sink(JSON.stringify(snapshot(9, [row("a")])));
+  early.snapSink(JSON.stringify(snapshot(8, [row("a")])));
+  await settle();
+  assert.deepEqual(states, [9]);
+
+  const early2 = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: JSON.stringify(snapshot(3, [row("z")])), snapSink: null };
+  const states2 = [];
+  createRelay({ url: "wss://x/live/stream", early: early2, WebSocketImpl: FakeSocket, onState: (s) => states2.push(s.seq), onTrip() {} });
+  await settle();
+  assert.deepEqual(states2, [3]);
+  // Garbage or a non-snapshot over HTTP changes nothing.
+  const early3 = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: "not json", snapSink: null };
+  const states3 = [];
+  createRelay({ url: "wss://x/live/stream", early: early3, WebSocketImpl: FakeSocket, onState: (s) => states3.push(s.seq), onTrip() {} });
+  await settle();
+  assert.deepEqual(states3, []);
+});
+
 test("relay: a trip request goes out on the open socket and its answer reaches onTrip; tripped replies and errors both arrive", async () => {
   FakeSocket.all = [];
   const trips = [];
