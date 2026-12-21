@@ -18,7 +18,7 @@ const VARIANTS = [
   ["k", "80% with quieter side streets", "Everything 80%; local streets 55% and service roads 40%, so the arterials stand out more."],
   ["l", "80% with calmer highways", "Everything 80%; the amber highways and trunks a further 25% down."],
   ["m", "80% with parks and water lifted", "Everything 80%, then parks and water 35% brighter than that."],
-  ["n", "Recommended: buses pop, streets read", "Arterials 86-90%, collectors 78%, side streets 62%, service roads 50%; highways 74%; colours 15% less saturated; parks and water lifted a little. Badges stand out against the quiet grid, yet every street and its name stays easy to follow."]
+  ["n", "Recommended: buses pop, streets read", "Arterials about 88%, collectors 78%, side streets 62%, service 50%, highways 74%, slightly less saturated. The quiet grid lets badges pop; every street and name still reads."]
 ];
 const SPOTS = { downtown: [39.7450, -104.9940], colfax: [39.7400, -104.9877] };
 

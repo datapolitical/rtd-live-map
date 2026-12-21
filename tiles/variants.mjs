@@ -57,7 +57,7 @@ export const VARIANTS = {
   k: { title: "80% with quieter side streets", note: "Everything 80%; local streets 55% and service roads 40%, so the arterials stand out more.", fn: chain(all(0.8), only(["road-residential"], 0.69), only(["road-service"], 0.5)) },
   l: { title: "80% with calmer highways", note: "Everything 80%; the amber highways and trunks a further 25% down.", fn: chain(all(0.8), only(["road-motorway", "road-trunk"], 0.75)) },
   m: { title: "80% with parks and water lifted", note: "Everything 80%, then parks and water 35% brighter than that.", fn: chain(all(0.8), only(["park", "wild", "water"], 1.35)) },
-  n: { title: "Recommended: buses pop, streets read", note: "Arterials 86-90%, collectors 78%, side streets 62%, service roads 50%; highways 74%; colours 15% less saturated; parks and water lifted a little. Badges stand out against the quiet grid, yet every street and its name stays easy to follow.", fn: PICK }
+  n: { title: "Recommended: buses pop, streets read", note: "Arterials about 88%, collectors 78%, side streets 62%, service 50%, highways 74%, slightly less saturated. The quiet grid lets badges pop; every street and name still reads.", fn: PICK }
 };
 
 export const variantPalette = (id) => {
