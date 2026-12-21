@@ -111,7 +111,13 @@
       function finish() {
         if (done) return;
         done = true;
-        resolve({ ms: Math.round(performance.now() - t0), kb: Math.round(run.bytes / 1024), tiles: run.tiles });
+        var ms = Math.round(performance.now() - t0);
+        // KB over the network: the bodies received when the cache was skipped; with the cache allowed, what the browser
+        // reports as transferred (0 for a tile it already had).
+        var sent = performance.getEntriesByType("resource").filter(function (e) {
+          return e.startTime >= t0 && (e.name.indexOf("/tiles/") >= 0 || e.name.indexOf("tile.openstreetmap.org") >= 0);
+        }).reduce(function (n, e) { return n + (e.transferSize || 0); }, 0);
+        resolve({ ms: ms, kb: Math.round((mode === "reload" ? run.bytes : sent) / 1024), tiles: run.tiles });
       }
       layer.once("load", finish);
       layer.addTo(map);
