@@ -1,0 +1,75 @@
+# Feature parity with the private map
+
+The private map is `public/map.js` in the rtd-departures repository (about 2,300
+lines). This page is its replacement, so every feature
+of that file is listed here with where it stands.
+
+Status: **kept** (works here the same way), **dropped** (Chris's choice),
+**waiting on relay** (the relay, rtd-system-map's Live relay, has to send it first;
+the page works without it and has a TODO at the spot).
+
+## Vehicles and the map
+
+| Feature | Status |
+| --- | --- |
+| Every vehicle live, drawn as a route badge with a service-direction bulge | kept |
+| Route colours | kept (the page's own table, `public/routes.mjs`; unknown route gets the default colour) |
+| FreeRide shown as endpoint-coded dots (white for Union Station, black for Civic Center), offset to the side of the street | kept (which end comes from the headsign or the last few positions; waiting on relay for the relay's own FreeRide end) |
+| Vehicles with no route drawn as small dim dots | kept |
+| Position-age-unknown vehicles marked and worded plainly | kept |
+| Buses RTD gives no trip, with a guessed route: "15?" badge, dashed outline, same badge in station listings | kept (the guess comes from the relay) |
+| Map opens at once at the last view, or downtown the first time | kept |
+| Blue location dot with accuracy circle, live while the page is visible; locate button | kept (nothing waits on location) |
+| Pan, zoom, double-tap zoom on touch, tap through a stack of overlapping badges | kept |
+| Only vehicles near the view are drawn (the relay sends the whole network) | kept |
+| "237 of 271 vehicles - updated 4s ago" status strip, reconnecting note | kept |
+| Closes the socket after a minute hidden, reopens on return | kept |
+| Map moves to keep a followed bus in view | kept |
+
+## The card and the stops
+
+| Feature | Status |
+| --- | --- |
+| Vehicle card: route name, vehicle number, headsign, how full, how old the position is | kept (route name from the relay's route table when it sends one; the page's list is the fallback) |
+| "Likely Route X to Y" and the evidence sentence for an inferred bus | kept |
+| How late or early, near which stop | kept (delay comes from the relay once it sends one; until then a bus whose stops are loaded gets it from them) |
+| Upcoming stops on tap, "Show all N stops", scrolling list | kept (over the open socket, from the relay's trip request) |
+| Stops drawn on the map, tap a stop (list or map) to focus it, "Back to bus" | kept |
+| Route line drawn through the trip's stops | new |
+| Lights up the route of the tapped bus; other routes fade | new (Chris's version of route focus) |
+| Colour vehicles by delay (on time green, late red, early blue, unknown grey) | new, option (works for every bus once the relay sends delay per vehicle; until then only for buses whose stops are loaded) |
+
+## Stations, yards, options
+
+| Feature | Status |
+| --- | --- |
+| Station strip for Union Station, Civic Center and Decatur-Federal with the vehicles at each, and a count marker on the map | kept |
+| Dashed station outlines | kept |
+| Garage checkbox ("Other vehicles parked at garages") | kept (which buses are parked comes from the relay's garage flag once it sends one; until then the page checks the yard outlines) |
+| Platte yard always folded into one count marker | kept (same note) |
+| "Combine overlapping badges" option | kept |
+| Options remembered between visits | kept |
+
+## Not carried over
+
+| Feature | Status |
+| --- | --- |
+| Link out to a private status page | dropped (Chris's choice) |
+| Push alerts ("Alert me before this stop") and the alert deep link | dropped (Chris's choice; may return later) |
+| Board cards and the wall-display (kiosk) mode | dropped (Chris's choice) |
+| Frequent-buses-bright mode | dropped (Chris's choice) |
+| Service alerts | not now (Chris: must be very unobtrusive and must never show a wrong indication, such as a stop "closed" when the bus uses another station at the same stop) |
+| Bunching flags, share a bus | not chosen |
+| Polling a server for the viewport's vehicles; reload-when-a-new-version-ships helper | replaced by the relay's socket (the page has no polling and no server of its own) |
+
+## Waiting on the relay
+
+These need the relay change tracked as rtd-system-map-923, and are read in
+`public/relay.mjs` (the only place that knows the wire format) with a TODO there:
+
+- trips known from RTD's feeds, shown as known rather than guessed
+- the guess sent in the first snapshot
+- garage flags
+- the FreeRide end
+- delay per vehicle
+- the route table (short name, long name, mode, aliases, Loop Extra divisions)
