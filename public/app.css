@@ -1,0 +1,1185 @@
+:root {
+  --bg: #030303;
+  --surface: #0b0a09;
+  --surface-raised: #11100e;
+  --line: rgba(211, 171, 121, 0.16);
+  --line-strong: rgba(211, 171, 121, 0.28);
+  --text: #b99a73;
+  --text-bright: #e1bc86;
+  --muted: #715b43;
+  --urgent: #e4825f;
+  --soon: #d8a35c;
+  --scheduled-bg: #250b09;
+  --scheduled-line: rgba(211, 75, 54, 0.48);
+}
+
+/* Self-hosted so the map renders the same everywhere and needs no font host.
+   Noto Sans, variable weight 400-900; see vendor/fonts/README.md. */
+@font-face {
+  font-family: "Noto Sans";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("/vendor/fonts/NotoSans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("/vendor/fonts/NotoSans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  background:
+    radial-gradient(circle at 48% -30%, rgba(116, 77, 38, 0.11), transparent 46%),
+    var(--bg);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+html {
+  width: 100%;
+  height: 100%;
+}
+
+/* The map and its sibling overlays share this one viewport-sized containing
+   block. A percentage-height body can stop at Safari's layout viewport while
+   the visible viewport (and its safe area) extends farther down the screen,
+   leaving the bottom chrome visibly stranded above a blank band. `dvh`
+   follows the visible viewport; the `vh` line remains the fallback for older
+   browsers. */
+body.map-page {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+  background: #0b0a09;
+}
+
+/* Station vehicles collapse into compact screen-edge summaries while their
+   station is in view; the map carries one aggregate marker for each hub. */
+.map-hub-strip {
+  position: absolute;
+  inset: 0;
+  z-index: 950;
+  display: block;
+  pointer-events: none;
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+}
+
+.map-hub-strip[hidden] {
+  display: none;
+}
+
+.map-hub-section {
+  position: absolute;
+  width: fit-content;
+  min-width: 150px;
+  max-width: clamp(150px, 30vw, 300px);
+  box-sizing: border-box;
+  padding: 6px 8px 7px;
+  border: 1px solid var(--line-strong, #55452f);
+  border-radius: 9px;
+  background: #0b0a09;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.42);
+  color: var(--text-bright, #f5efe6);
+}
+
+/* Stable edge slots keep the station lists readable without chasing map
+   movement or covering the downtown vehicle field. The top controls occupy
+   the first ~44px, so the two top summaries start underneath that chrome. */
+.map-hub-slot-union {
+  top: calc(env(safe-area-inset-top) + 52px);
+  left: calc(env(safe-area-inset-left) + 54px);
+}
+
+.map-hub-slot-civic {
+  top: calc(env(safe-area-inset-top) + 52px);
+  right: calc(env(safe-area-inset-right) + 8px);
+  min-width: 160px;
+}
+
+.map-hub-slot-decatur {
+  bottom: calc(env(safe-area-inset-bottom) + 28px);
+  left: calc(env(safe-area-inset-left) + 54px);
+}
+
+.map-hub-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.map-hub-name {
+  overflow: hidden;
+  color: var(--text-bright, #f5efe6);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-hub-summary-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-height: 17px;
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong, #55452f);
+  border-radius: 999px;
+  color: var(--text-bright, #f5efe6);
+  background: #17130f;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.map-hub-summary-in {
+  color: #8fd8a2;
+}
+
+.map-hub-summary-out {
+  color: #f2bb7e;
+}
+
+.map-hub-summary-at {
+  color: #a9c7ee;
+}
+
+.map-hub-summary-divider {
+  color: var(--muted, #b99a73);
+}
+
+.map-hub-summary-empty {
+  color: var(--muted, #b99a73);
+}
+
+.map-hub-map-marker-icon {
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.map-hub-map-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid #e1bc86;
+  border-radius: 999px;
+  color: #f5efe6;
+  background: #0b0a09;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.map-hub-map-badge {
+  display: inline-flex;
+  min-width: 21px;
+  height: 21px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #0b0a09;
+  background: #e1bc86;
+  font-size: 11px;
+}
+
+/* Station counts use endpoint-specific contrast: DUS is white-on-black,
+   Civic is black-on-white, while Decatur stays in the board's tan accent. */
+.map-hub-map-marker-union .map-hub-map-badge {
+  color: #0b0a09;
+  background: #fff;
+}
+
+.map-hub-map-marker-civic .map-hub-map-badge {
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  color: #fff;
+  background: #0b0a09;
+}
+
+.map-hub-map-marker-decatur .map-hub-map-badge {
+  color: #0b0a09;
+  background: #e1bc86;
+}
+
+.map-hub-count {
+  flex: none;
+  color: var(--muted, #b99a73);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.map-garage-marker-icon {
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.map-garage-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid #e1bc86;
+  border-radius: 999px;
+  color: #f5efe6;
+  background: #0b0a09;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.map-garage-marker strong {
+  display: inline-flex;
+  min-width: 21px;
+  height: 21px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #0b0a09;
+  border-radius: 50%;
+  color: #0b0a09;
+  background: #fff;
+  font-size: 11px;
+}
+
+.map-garage-marker-platte strong {
+  color: #0b0a09;
+  background: #e1bc86;
+}
+
+.map-hub-row {
+  display: grid;
+  grid-template-columns: 37px minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  min-height: 20px;
+  border-top: 2px solid rgba(124, 96, 57, 0.55);
+}
+
+.map-hub-row-label {
+  color: #f0cf9c;
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.map-hub-vehicles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+
+.map-hub-empty {
+  color: var(--muted, #b99a73);
+  font-size: 12px;
+}
+
+.map-hub-vehicle {
+  position: relative;
+  display: inline-flex;
+  width: max-content;
+  min-width: 25px;
+  height: 19px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-hub-badge {
+  position: relative;
+  z-index: 1;
+  min-width: 17px;
+  height: 15px;
+  padding: 0 4px;
+  border: 1px solid #0b0a09;
+  border-radius: 9px;
+  color: #0b0a09;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.map-hub-free {
+  width: 13px;
+  height: 13px;
+  border: 2px solid #0b0a09;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.map-hub-free.vehicle-freeride-union,
+.vehicle-freeride-marker.vehicle-freeride-union {
+  background: #fff;
+  border-color: #0b0a09;
+}
+
+.map-hub-free.vehicle-freeride-civic,
+.vehicle-freeride-marker.vehicle-freeride-civic {
+  background: #0b0a09;
+  border-color: #fff;
+}
+
+.vehicle-freeride-marker.vehicle-freeride-unknown {
+  background: #6f6c66;
+  border-color: #fff;
+  border-style: dashed;
+}
+
+.map-hub-free.vehicle-freeride-unknown {
+  background: #6f6c66;
+  border-color: #fff;
+  border-style: dashed;
+}
+
+/* An unrouted vehicle at a hub: same dot geometry as .map-hub-free, red so it
+   reads as "counted, but no service to name" rather than as a route badge. */
+.map-hub-unassigned {
+  width: 13px;
+  height: 13px;
+  border: 2px solid #0b0a09;
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: #c1392b;
+}
+
+.map-hub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 5px;
+}
+
+@media (max-width: 520px) {
+  .map-hub-strip {
+    gap: 4px;
+  }
+
+  .map-hub-slot-union,
+  .map-hub-slot-civic {
+    /* The desktop minimums cannot both fit beside the 54px left control
+       gutter on a narrow phone. Share the remaining width instead, letting
+       the vehicle row wrap inside the card rather than making the cards
+       collide or run off the right edge. */
+    width: calc(50% - 32px);
+    min-width: 0;
+    max-width: none;
+    padding-inline: 5px;
+  }
+
+  .map-hub-count {
+    display: none;
+  }
+
+  .map-hub-row {
+    grid-template-columns: 31px minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .map-hub-vehicle {
+    width: 22px;
+  }
+
+  /* Leave a little more of the live status visible beside the required map
+     credit on phones. The credit remains readable, but does not consume
+     nearly two-thirds of the narrow bottom edge. */
+  .leaflet-control-attribution {
+    font-size: 9px;
+    padding-inline: 4px;
+  }
+}
+
+/* Hugs the true bottom edge beside Leaflet's attribution rather than floating
+   over the vehicle field. `env(safe-area-inset-*)` matches the convention
+   already used in styles.css/mobile.css, including the notch/home-indicator
+   case when this runs installed as a standalone app. */
+.map-status {
+  position: absolute;
+  top: auto;
+  bottom: env(safe-area-inset-bottom);
+  left: calc(env(safe-area-inset-left) + 54px);
+  z-index: 1000;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border-radius: 3px 3px 0 0;
+  background: rgba(11, 10, 9, 0.85);
+  border: 1px solid var(--line-strong);
+  color: var(--text-bright);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+  /* Keep a bounded fallback width even before the attribution alignment pass
+     runs, or when a browser does not expose a Leaflet attribution element. */
+  max-width: calc(100% - 104px);
+}
+
+.map-status[data-state="error"] {
+  color: var(--urgent);
+  border-color: var(--urgent);
+}
+
+/* Shares the status pill's row (hence the matching `top`) at the true top
+   edge, opposite side from it — clear of Leaflet's zoom controls since
+   those are top-left only. Sitting on that row rather than below it is
+   what lets the panel drop below everything instead of covering the
+   vehicle count — which you want to watch change as you tick the box. A
+   sibling of #map rather than a Leaflet control, so its clicks never reach
+   the map underneath: no accidental pans, no closing an open card. */
+.map-options {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 10px);
+  right: calc(env(safe-area-inset-right) + 10px);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+}
+
+.map-options-toggle {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(11, 10, 9, 0.85);
+  color: var(--text-bright);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+
+.map-options-toggle[aria-expanded="true"] {
+  background: var(--surface-raised, #11100e);
+  border-color: var(--text-bright, #f5efe6);
+}
+
+.map-options-panel {
+  width: 210px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(11, 10, 9, 0.94);
+  color: var(--text-bright);
+  backdrop-filter: blur(4px);
+}
+
+.map-options-panel[hidden] {
+  display: none;
+}
+
+.map-options-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  /* The whole row is the tap target — a bare 13px checkbox is a miserable
+     thing to hit on a phone. */
+  cursor: pointer;
+}
+
+.map-options-row input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #2f8fff;
+  flex: none;
+}
+
+.map-options-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* Dark-theme overrides for Leaflet's default (light) chrome. */
+.leaflet-container {
+  background: #0b0a09;
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+}
+
+/* Keep Leaflet's own controls in the same safe-area coordinate system as the
+   sibling map overlays. */
+.leaflet-top {
+  top: env(safe-area-inset-top);
+}
+
+.leaflet-left {
+  left: env(safe-area-inset-left);
+}
+
+.leaflet-right {
+  right: env(safe-area-inset-right);
+}
+
+.leaflet-bar,
+.leaflet-bar a {
+  background: var(--surface, #11100e);
+  border-color: var(--line-strong);
+  color: var(--text-bright);
+}
+
+.leaflet-bar a:hover {
+  background: #1a1815;
+}
+
+/* A familiar crosshair/target control for returning to the browser's current
+   location. It sits below Leaflet's +/- buttons and stays out of the map's
+   status/options overlays. */
+.map-location-control {
+  border: 0;
+  box-shadow: none;
+}
+
+.map-location-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 6px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface, #11100e);
+  color: var(--text-bright);
+  cursor: pointer;
+}
+
+.map-location-button:hover,
+.map-location-button:focus-visible {
+  background: #1a1815;
+}
+
+.map-location-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.map-location-button svg {
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+}
+
+.map-location-button circle,
+.map-location-button path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.map-location-button.is-loading svg {
+  animation: map-location-ripple 900ms ease-in-out infinite alternate;
+}
+
+@keyframes map-location-ripple {
+  from { opacity: 0.45; transform: scale(0.88); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* The live blue dot follows the familiar Apple Maps treatment: system-blue
+   center, white rim, a quiet ripple, and a real GPS-accuracy circle drawn by
+   Leaflet underneath it. */
+.current-location-icon {
+  border: 0;
+  background: transparent;
+}
+
+.current-location-marker {
+  position: relative;
+  display: block;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.current-location-marker::before {
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(10, 132, 255, 0.32);
+  border-radius: 50%;
+  background: rgba(10, 132, 255, 0.16);
+  content: "";
+}
+
+.current-location-ripple {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: rgba(10, 132, 255, 0.28);
+  animation: current-location-ripple 2.25s ease-out infinite;
+}
+
+.current-location-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #0a84ff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+  z-index: 1;
+}
+
+@keyframes current-location-ripple {
+  0% { opacity: 0.64; transform: scale(0.58); }
+  70%, 100% { opacity: 0; transform: scale(1.46); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .current-location-ripple {
+    animation: none;
+    opacity: 0.32;
+  }
+}
+
+.leaflet-control-attribution {
+  height: 20px;
+  box-sizing: border-box;
+  line-height: 20px;
+  background: rgba(11, 10, 9, 0.75) !important;
+  color: var(--muted) !important;
+}
+
+/* Leaflet's bottom chrome otherwise sits under an iPhone home indicator while
+   the sibling status bar already honors the safe-area inset. */
+.leaflet-bottom {
+  bottom: env(safe-area-inset-bottom);
+}
+
+.leaflet-control-attribution a {
+  color: var(--text) !important;
+}
+
+/* The vehicle info card: one fixed box at the top of the screen, the same
+   place for every vehicle, rather than a popup anchored near whichever one
+   you tapped.
+
+   `top` clears the map controls and the station summaries above it. The
+   summary cards are intentionally kept visible while a vehicle card is open,
+   so the card starts below their reserved top band instead of obscuring them.
+
+   This is a plain element outside the Leaflet map, not a Leaflet popup —
+   which is what makes "it never moves" true by construction instead of by
+   continuously correcting a popup's latlng against the map underneath it.
+   See the info-card section in map.js. */
+.vehicle-card {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 164px);
+  left: calc(env(safe-area-inset-left) + 10px);
+  right: auto;
+  width: fit-content;
+  max-width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px));
+  box-sizing: border-box;
+  z-index: 1000;
+  padding: 10px 34px 10px 12px; /* right padding leaves room for the close button */
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: rgba(11, 10, 9, 0.94);
+  color: var(--text-bright);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  /* Long stop lists scroll inside the card instead of growing it down over
+     the map — the card's own height stays predictable. Only the stop list
+     scrolls (see .vehicle-card-stops-list), so a phone never gets a scroller
+     inside a scroller. */
+  max-height: 46vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vehicle-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.vehicle-card-head {
+  flex: none;
+}
+
+.vehicle-card[hidden] {
+  display: none;
+}
+
+.vehicle-card-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.vehicle-card-close:hover {
+  color: var(--text-bright);
+}
+
+.vehicle-card-route {
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.vehicle-card-number {
+  color: var(--text-bright);
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+.vehicle-card-headsign {
+  color: var(--text);
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.vehicle-card-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.vehicle-card-stops {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Expanded, the card takes its full width so it doesn't jump sideways as
+   longer stop names scroll past. */
+.vehicle-card:has(.vehicle-card-stops-expanded) {
+  width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px));
+}
+
+.vehicle-card-stops-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+
+.vehicle-card-stops-toggle {
+  flex: none;
+  margin-top: 6px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-bright);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vehicle-card-stops-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.vehicle-card-stops-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 24px;
+  margin-bottom: 4px;
+}
+
+.vehicle-card-stops-label {
+  color: var(--text);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.vehicle-card-back-to-bus {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-bright);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vehicle-card-stop-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vehicle-card-stop-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.vehicle-card-stop-selected,
+.vehicle-card-stop-selected:hover {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 3px 0 0 var(--text-bright);
+}
+
+.vehicle-card-stop-selected .vehicle-card-stop-name,
+.vehicle-card-stop-selected .vehicle-card-stop-time {
+  color: var(--text-bright);
+}
+
+.vehicle-card-stop-name {
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.vehicle-card-stop-next .vehicle-card-stop-name,
+.vehicle-card-stop-next .vehicle-card-stop-time {
+  color: var(--text-bright);
+  font-weight: 700;
+}
+
+.vehicle-card-stop-time {
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* The open card's remaining stops, drawn on the map (see drawTripStops in
+   map.js). */
+.trip-stop-dot {
+  cursor: pointer;
+}
+
+.leaflet-tooltip.trip-stop-tooltip {
+  padding: 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(11, 10, 9, 0.94);
+  color: var(--text-bright);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.leaflet-tooltip-top.trip-stop-tooltip::before {
+  border-top-color: rgba(11, 10, 9, 0.94);
+}
+
+/* The normal vehicle marker is a route-number badge with a small, overlapping
+   baby-bump bulge attached to the service-direction side. It starts as a pale
+   route-color tint at the pill and fades to white at the outer edge. FreeRide
+   substitutes the compact rainbow dart below so every shuttle remains visible
+   without filling the 16th Street corridor with FREE pills. */
+/* Sits centered inside a much larger (invisible) Leaflet icon box — see
+   ICON_BOX_PX in map.js — purely to give a touch tap some forgiveness
+   around the visually smaller badge; FreeRide's tiny direction-specific side
+   offset is applied to the Leaflet marker position. */
+.vehicle-marker-wrap {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  isolation: isolate;
+}
+
+.vehicle-freeride-bearing {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+}
+
+.vehicle-freeride-marker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #0b0a09;
+  border-radius: 50%;
+  box-sizing: border-box;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.76));
+}
+
+/* Vehicles the feed gave no position-fix time for (see positionUncertain in
+   map.js / flagPositionCertainty in server.mjs). Still fully shown and
+   tappable — just visibly distinguished so a position that might be a
+   stale or default coordinate doesn't read as confidently as a live GPS
+   fix. Dashed outline + reduced opacity rather than a different color, so
+   the route color still reads normally. */
+.vehicle-uncertain .vehicle-badge {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+.vehicle-uncertain .vehicle-freeride-marker {
+  opacity: 0.62;
+  filter: saturate(0.3) drop-shadow(0 0 1px #0b0a09);
+}
+
+/* The vehicle whose card is open. The card is pinned to the screen rather
+   than tethered to the marker, so this ring is the only thing connecting
+   the two — it has to survive the badge being dimmed for uncertainty, hence
+   the opacity reset. */
+.vehicle-selected .vehicle-badge {
+  opacity: 1;
+  border-color: var(--text-bright, #f5efe6);
+  box-shadow:
+    0 0 0 2px rgba(11, 10, 9, 0.9),
+    0 0 0 4px var(--text-bright, #f5efe6);
+}
+
+.vehicle-selected .vehicle-freeride-marker {
+  opacity: 1;
+  filter:
+    drop-shadow(0 0 1px #0b0a09)
+    drop-shadow(0 0 2px var(--text-bright, #f5efe6))
+    drop-shadow(0 0 4px var(--text-bright, #f5efe6));
+}
+
+.vehicle-badge {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 2px 6px;
+  min-width: 10px;
+  text-align: center;
+  border: 1.5px solid #0b0a09;
+  border-radius: 10px;
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* A bus RTD's feed has no trip for, matched to a scheduled route by
+   src/trip-inference.mjs. Same route colour as a real assignment, but a dashed
+   outline (border width unchanged, so BADGE_CHROME_PX still predicts the box)
+   marks it as a likely match, not RTD's assignment. */
+.vehicle-inferred .vehicle-badge {
+  border-style: dashed;
+  border-color: #0b0a09;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85), 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.vehicle-card-inference {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.map-hub-badge-inferred {
+  border-style: dashed;
+}
+
+.vehicle-badge-shell {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 0;
+  display: inline-flex;
+  width: max-content;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  isolation: isolate;
+}
+
+.vehicle-unassigned .vehicle-badge-shell {
+  transform: translate(-50%, -50%) scale(0.7);
+}
+
+.vehicle-direction-bulge {
+  /* Start as a rounded bulge where it joins the pill, then finish in a sharp
+     90-degree direction point. The pill hides the inner half, leaving a
+     curved shoulder that tapers into the service direction rather than a
+     second, circular cap. */
+  --bump-radius: 15px;
+  /* Keep the shoulder tucked beneath the pill, as with the original round
+     bump. Only the direction point should emerge beyond the badge. */
+  --bump-inset: 9px;
+  /* Let the point reach the full 10px marker allowance, but start its taper
+     deep under the badge so the rounded shoulder remains hidden. */
+  --bump-diameter: 34px;
+  --bump-tip-depth: 19px;
+  --bump-inner-tip-depth: 17px;
+  position: absolute;
+  z-index: 0;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #0b0a09;
+  clip-path: var(--bump-shape);
+  content: "";
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+}
+
+.vehicle-direction-bulge::before {
+  /* Paint the route-tinted center inside the clipped black silhouette. This
+     preserves a continuous outline around the new point; a clipped CSS
+     border would leave its diagonal edges unoutlined. */
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: var(--bump-fill);
+  clip-path: var(--bump-inner-shape);
+  content: "";
+}
+
+.vehicle-direction-east .vehicle-direction-bulge {
+  top: 0;
+  left: calc(100% - var(--bump-radius) - var(--bump-inset));
+  width: var(--bump-diameter);
+  height: 100%;
+  --bump-shape: polygon(0 0, calc(100% - var(--bump-tip-depth)) 0, 100% 50%, calc(100% - var(--bump-tip-depth)) 100%, 0 100%);
+  --bump-inner-shape: polygon(0 0, calc(100% - var(--bump-inner-tip-depth)) 0, 100% 50%, calc(100% - var(--bump-inner-tip-depth)) 100%, 0 100%);
+  --bump-fill: linear-gradient(to right, color-mix(in srgb, var(--vehicle-color, #e1bc86) 40%, #fff), #fff);
+}
+
+.vehicle-direction-west .vehicle-direction-bulge {
+  top: 0;
+  right: calc(100% - var(--bump-radius) - var(--bump-inset));
+  width: var(--bump-diameter);
+  height: 100%;
+  --bump-shape: polygon(var(--bump-tip-depth) 0, 100% 0, 100% 100%, var(--bump-tip-depth) 100%, 0 50%);
+  --bump-inner-shape: polygon(var(--bump-inner-tip-depth) 0, 100% 0, 100% 100%, var(--bump-inner-tip-depth) 100%, 0 50%);
+  --bump-fill: linear-gradient(to left, color-mix(in srgb, var(--vehicle-color, #e1bc86) 40%, #fff), #fff);
+}
+
+.vehicle-direction-north .vehicle-direction-bulge {
+  top: calc(var(--bump-inset) - var(--bump-radius));
+  left: 0;
+  width: 100%;
+  height: var(--bump-diameter);
+  --bump-shape: polygon(0 var(--bump-tip-depth), 50% 0, 100% var(--bump-tip-depth), 100% 100%, 0 100%);
+  --bump-inner-shape: polygon(0 var(--bump-inner-tip-depth), 50% 0, 100% var(--bump-inner-tip-depth), 100% 100%, 0 100%);
+  --bump-fill: linear-gradient(to top, color-mix(in srgb, var(--vehicle-color, #e1bc86) 40%, #fff), #fff);
+}
+
+.vehicle-direction-south .vehicle-direction-bulge {
+  top: calc(100% - var(--bump-inset) - var(--bump-radius));
+  left: 0;
+  width: 100%;
+  height: var(--bump-diameter);
+  --bump-shape: polygon(0 0, 100% 0, 100% calc(100% - var(--bump-tip-depth)), 50% 100%, 0 calc(100% - var(--bump-tip-depth)));
+  --bump-inner-shape: polygon(0 0, 100% 0, 100% calc(100% - var(--bump-inner-tip-depth)), 50% 100%, 0 calc(100% - var(--bump-inner-tip-depth)));
+  --bump-fill: linear-gradient(to bottom, color-mix(in srgb, var(--vehicle-color, #e1bc86) 40%, #fff), #fff);
+}
+
+.vehicle-uncertain .vehicle-direction-bulge {
+  opacity: 0.45;
+}
+
+/* Tapping a bus lights up its route: every other route's vehicles fade. */
+.vehicle-marker-wrap.vehicle-faded {
+  opacity: 0.22;
+  transition: opacity 0.2s ease;
+}
+
+.vehicle-marker-wrap {
+  transition: opacity 0.2s ease;
+}
