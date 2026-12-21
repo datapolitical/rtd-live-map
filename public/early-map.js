@@ -28,6 +28,27 @@ window.__rtdTiles = function (L, map) {
   var packed = !/\.pages\.dev$/.test(location.hostname);
   // Zoom 16: one small hashed file (the index) lists where every tile sits in its archive, so a tile costs one
   // range request. It is fetched when the map is idle after the first paint, for the style in use only.
+  // Zoom 16 tiles kept per tile (see the reader below).
+  var KEPT = "tiles16", KEPT_CAP = 300, keptPuts = 0;
+  var skipKept = /[?&]cold=1(?:&|#|$)/.test(location.search);
+  function keptTile(style, w, fetchRange) {
+    if (!window.caches) return fetchRange();
+    var key = location.origin + "/tiles16/" + style + "/" + w[0] + "/" + w[1] + "/" + w[2];
+    return caches.open(KEPT).then(function (cache) {
+      return (skipKept ? Promise.resolve(null) : cache.match(key)).then(function (hit) {
+        if (hit) return hit.arrayBuffer();
+        return fetchRange().then(function (buf) {
+          if (buf.byteLength === w[2]) {
+            cache.put(key, new Response(buf.slice(0), { headers: { "content-type": "image/webp" } })).then(function () {
+              if (++keptPuts % 25) return;
+              return cache.keys().then(function (keys) { return Promise.all(keys.slice(0, Math.max(0, keys.length - KEPT_CAP)).map(function (k) { return cache.delete(k); })); });
+            }).catch(function () {});
+          }
+          return buf;
+        });
+      });
+    }).catch(fetchRange);
+  }
   var reader = null;
   function loadReader(style) {
     if (reader && reader.style === style) return reader.ready;
@@ -57,13 +78,9 @@ window.__rtdTiles = function (L, map) {
               return res.arrayBuffer().then(function (buf) { return res.status === 206 ? buf : buf.slice(w[1], w[1] + w[2]); });
             });
           };
-          // With the offline helper running the page, the tile comes from it (kept there, so a repeat visit is a cache hit;
-          // the browser does not reuse range requests). Anything else from it and the page reads the range itself.
-          if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) return direct();
-          return fetch("/tiles16/" + style + "/" + w[0] + "/" + w[1] + "/" + w[2]).then(function (res) {
-            if (res.status !== 200 || res.headers.get("x-rtd-tile16") !== "1") return direct();
-            return res.arrayBuffer();
-          }, direct);
+          // The browser does not reuse range requests from its HTTP cache, so each tile's bytes are kept in the Cache
+          // API under their own address (the last 300): a repeat visit reads them from there. ?cold=1 skips the copy.
+          return keptTile(style, w, direct);
         };
       });
     reader = { style: style, ready: ready };

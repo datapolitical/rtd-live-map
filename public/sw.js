@@ -7,9 +7,6 @@
 //    nothing reloads under a rider. (offline.mjs can ask it to take over at once for a build over 24 h old.)
 //  - Pages and fingerprinted files come from the cache. Map tiles (/tiles/img/) are cached too: stale while revalidate,
 //    the last 300 only, through the browser's normal HTTP cache so the tiles' cache headers are honoured.
-//  - Zoom 16 tiles are read out of big archives by range request, which browsers do not reuse from their HTTP cache.
-//    The page asks this helper for /tiles16/<style>/<archive>/<offset>/<length> instead; the helper makes the range
-//    request once and keeps the tile's bytes under that address (the last 300 only), so a repeat visit is a cache hit.
 //  - ?cold=1 in the address: that page and everything it requests bypass this helper's caches (see goStraight).
 //  - It never touches /live/ (the relay: WebSocket and everything else), its own files, or any other request.
 //
@@ -21,8 +18,6 @@ const PAGES = `pages-${BUILD.commit}`;
 const TILE_CAP = 300;
 const FINGERPRINTED = new Set(BUILD.files);
 const stats = { tileFromCache: 0, tileFromNetwork: 0, since: Date.now() }; // for the page's debug copy
-const TILES16 = "tiles16";
-const TILE16_PATH = "/tiles16/";
 const TILE_PATH = "/tiles/img/"; // our own loose tiles (the zoom 16 archives are range requests: not ours)
 
 self.addEventListener("install", (event) => {
@@ -105,7 +100,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin === self.location.origin) {
     if (url.pathname === "/live" || url.pathname.startsWith("/live/") || url.pathname.startsWith("/sw")) return; // the relay and our own files: never ours
-    if (url.pathname.startsWith(TILE16_PATH)) { event.respondWith(tile16(event, url)); return; }
     if (isColdUrl(url.search)) {
       coldSeen = true;
       coldUntil = Date.now() + COLD_WINDOW_MS;
@@ -157,38 +151,4 @@ async function tile(event, request) {
   }
   stats.tileFromNetwork++;
   return refresh;
-}
-
-// Zoom 16: /tiles16/<style>/<archive>/<offset>/<length>[?nocache=1] answers with that tile's bytes. The archive is read
-// by one range request; the bytes are kept under the synthetic address. ?nocache=1 (or a ?cold=1 page) skips the saved
-// copy and the browser's cache, but still saves what it fetched. Anything unexpected answers 502 and the page reads the
-// range itself.
-async function tile16(event, url) {
-  const [style, file, off, len] = url.pathname.slice(TILE16_PATH.length).split("/");
-  const offset = Number(off), length = Number(len);
-  if (!/^[a-z]+$/.test(style || "") || !/^[\w.-]+$/.test(file || "") || !(offset >= 0) || !(length > 0) || length > 4e6) return new Response(null, { status: 502 });
-  const key = url.origin + url.pathname;
-  const direct = url.searchParams.has("nocache") || (await fromColdPage(event));
-  const cache = await caches.open(TILES16);
-  if (!direct) {
-    const hit = await cache.match(key);
-    if (hit) { stats.tileFromCache++; return hit; }
-  }
-  stats.tileFromNetwork++;
-  let res;
-  try {
-    res = await fetch(`/tiles/pm/${style}/${file}`, { cache: direct ? "no-store" : "default", headers: { range: `bytes=${offset}-${offset + length - 1}` } });
-  } catch { return new Response(null, { status: 502 }); }
-  if (res.status !== 206 && res.status !== 200) return new Response(null, { status: 502 });
-  const buf = await res.arrayBuffer();
-  const bytes = res.status === 206 ? buf : buf.slice(offset, offset + length);
-  if (bytes.byteLength !== length) return new Response(null, { status: 502 });
-  const make = (source) => new Response(bytes, { status: 200, headers: { "content-type": "image/webp", "x-rtd-tile16": "1", "x-rtd-source": source } });
-  await cache.delete(key); // re-adding moves it to the end, so the oldest are dropped first
-  await cache.put(key, make("cache"));
-  event.waitUntil((async () => {
-    const keys = await cache.keys();
-    for (const old of keys.slice(0, Math.max(0, keys.length - TILE_CAP))) await cache.delete(old);
-  })());
-  return make("network");
 }
