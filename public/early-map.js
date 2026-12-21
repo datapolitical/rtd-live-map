@@ -49,15 +49,15 @@ window.__rtdTiles = function (L, map) {
       });
     }).catch(fetchRange);
   }
-  var reader = null;
+  var reader = null, healed = false;
   function loadReader(style) {
     if (reader && reader.style === style) return reader.ready;
     // The deploy puts a preload link for each style's index into index.html (scripts/inject-tile-index.mjs), so the
     // file travels with the first page load; without it the manifest names the file.
-    var link = document.querySelector('link[data-tile-index="' + style + '"]');
-    var named = link ? Promise.resolve(link.getAttribute("href")) : fetch("/tiles/manifest/" + style + ".json").then(function (r) { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); }).then(function (m) { return "/tiles/pm/" + style + "/" + m.index; });
+    var link = healed ? null : document.querySelector('link[data-tile-index="' + style + '"]');
+    var named = link ? Promise.resolve(link.getAttribute("href")) : fetch("/tiles/manifest/" + style + ".json", { cache: "no-cache" }).then(function (r) { if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("manifest " + r.status); return r.json(); }).then(function (m) { return "/tiles/pm/" + style + "/" + m.index; });
     var ready = named
-      .then(function (href) { return fetch(href).then(function (r) { if (!r.ok) throw new Error("index " + r.status); return r.json(); }); })
+      .then(function (href) { return fetch(href).then(function (r) { if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("index " + r.status); return r.json(); }); })
       .then(function (idx) {
         var where = new Map();
         idx.archives.forEach(function (a) {
@@ -91,7 +91,30 @@ window.__rtdTiles = function (L, map) {
     if (window.requestIdleCallback) setTimeout(function () { window.requestIdleCallback(warm, { timeout: 4000 }); }, 1500); else setTimeout(warm, 3000);
   }
   // The deploy names the version of the tile set in a meta tag (scripts/inject-tile-index.mjs): new tiles, new addresses.
-  function tileVersion() { var m = document.querySelector('meta[name="tile-version"]'); return m && m.content ? m.content + "/" : ""; }
+  var versionMeta = document.querySelector('meta[name="tile-version"]');
+  var version = versionMeta && versionMeta.content ? versionMeta.content : "";
+  function tileVersion() { return version ? version + "/" : ""; }
+  // A page opened from the phone's saved copy can name a tile set the site no longer has. /tile-version.txt (a tiny
+  // file, never cached) names the current one: if it differs, switch the tiles to it without a reload, and ask the
+  // helper to fetch the current page so the next open is current too. Runs shortly after the start and when a tile fails.
+  var checkedAt = 0, checking = false;
+  function heal() {
+    var now = Date.now();
+    if (checking || now - checkedAt < 10000) return;
+    checking = true; checkedAt = now;
+    fetch("/tile-version.txt", { cache: "no-store" }).then(function (r) {
+      if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("version " + r.status);
+      return r.text();
+    }).then(function (text) {
+      var current = text.trim();
+      if (!/^[0-9a-f]{6,64}$/.test(current) || current === version) return;
+      version = current;
+      healed = true; reader = null;
+      if (versionMeta) versionMeta.content = current;
+      layer.redraw();
+      try { navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.update(); }).catch(function () {}); } catch (_) { /* no helper */ }
+    }).catch(function () {}).then(function () { checking = false; });
+  }
   var Layer = L.TileLayer.extend({
     getTileUrl: function (c) { return "/tiles/img/" + tileVersion() + look() + "/" + c.z + "/" + c.x + "/" + c.y + ".webp"; },
     createTile: function (coords, done) {
@@ -121,6 +144,8 @@ window.__rtdTiles = function (L, map) {
     // Kept as short as before, the status bar shares its row.
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   });
+  layer.on("tileerror", heal);
+  setTimeout(heal, 1200);
   function ground() { map.getContainer().style.background = GROUND[look()]; }
   ground();
   var change = function () { ground(); layer.redraw(); };

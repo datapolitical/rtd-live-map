@@ -117,7 +117,7 @@ export function build({ src, dist, commit, builtAt }) {
   // Headers: security headers everywhere; Cache-Control per file, never stacked from two rules.
   const base = readFileSync(path.join(src, "_headers"), "utf8");
   const common = base.split(/\n\s*\n/)[0].split("\n").filter((line) => !/^\s*Cache-Control:/i.test(line)).join("\n");
-  const revalidate = ["/", "/index.html", "/styles.html", "/sw.js", "/sw-off", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
+  const revalidate = ["/", "/index.html", "/styles.html", "/404.html", "/tile-version.txt", "/sw.js", "/sw-off", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
   const rules = [common];
   for (const p of revalidate) rules.push(`${p}\n  Cache-Control: no-cache`);
   // The map tiles (fetched into dist/tiles after this build, see tiles/ and ci.yml): the loose images for a week,

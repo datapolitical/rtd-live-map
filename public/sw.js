@@ -130,13 +130,18 @@ async function asset(request, url) {
 function keepable(res) {
   return !!res && res.status === 200 && !res.redirected && ["basic", "cors", "default"].includes(res.type);
 }
+// A tile request must come back as an image: a host's fallback page (text/html) is not a tile, is never kept,
+// and is answered as the 404 it is so the page can see the tile is missing.
+const isImage = (res) => /^image\//i.test(res.headers.get("content-type") || "");
 
 async function tile(event, request) {
   if (await fromColdPage(event)) return fetch(request, { cache: "no-store" });
   const cache = await caches.open(TILES);
-  const hit = await cache.match(request.url);
+  let hit = await cache.match(request.url);
+  if (hit && !isImage(hit)) { await cache.delete(request.url); hit = undefined; }
   const refresh = fetch(request).then(async (res) => {
-    if (keepable(res)) {
+    if (res.ok && !isImage(res)) return new Response(null, { status: 404 });
+    if (keepable(res) && isImage(res)) {
       await cache.delete(request.url); // re-adding moves it to the end, so the oldest are dropped first
       await cache.put(request.url, res.clone());
       const keys = await cache.keys();

@@ -18,8 +18,11 @@ for (const style of ["light", "dark"]) {
 }
 // The tile version (scripts/fetch-tiles.sh): the page reads it to build /tiles/img/<version>/... addresses.
 const versionFile = path.join(dist, "tiles", "version.txt");
+if (existsSync(versionFile)) writeFileSync(path.join(dist, "tile-version.txt"), readFileSync(versionFile, "utf8").trim()); // read by the page to find the current set (never cached)
 if (existsSync(versionFile)) links.unshift(`<meta name="tile-version" content="${readFileSync(versionFile, "utf8").trim()}" />`);
 if (!links.length) { console.log("no tile index: nothing injected"); process.exit(0); }
+const headersPath = path.join(dist, "_headers");
+if (existsSync(headersPath) && !readFileSync(headersPath, "utf8").includes("/tile-version.txt")) writeFileSync(headersPath, readFileSync(headersPath, "utf8") + "\n/tile-version.txt\n  Cache-Control: no-cache\n");
 const html = readFileSync(indexPath, "utf8");
 if (html.includes("tile-version") || html.includes("data-tile-index")) { console.log("already injected"); process.exit(0); }
 if (!html.includes("</head>")) throw new Error("index.html has no </head>");

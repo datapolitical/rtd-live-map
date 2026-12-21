@@ -180,6 +180,23 @@ test("map tiles: served stale while revalidating, only the last 300 kept", async
   assert.ok(kept.some((r) => r.url === tileUrl(319)) && !kept.some((r) => r.url === tileUrl(1)), "the oldest tiles go first");
 });
 
+test("a tile request answered with an HTML page is never kept and comes back as a 404", async () => {
+  const site = makeSite(buildDeploy(A));
+  const cacheStorage = makeCaches();
+  const realFetch = site.fetch;
+  site.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(new URL(input, ORIGIN), init);
+    if (new URL(request.url).pathname.startsWith("/tiles/img/old/")) return new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } });
+    return realFetch(input, init);
+  };
+  const sw = startWorker(site, cacheStorage);
+  await sw.install();
+  const res = await sw.fetchEvent(`${ORIGIN}/tiles/img/old/dark/15/1/1.webp`);
+  assert.ok(res.intercepted);
+  assert.notEqual(res.text, "<html></html>");
+  assert.equal((await (await cacheStorage.open("tiles")).keys()).length, 0, "nothing kept");
+});
+
 test("a half-finished deploy (page from another build) is refused, so the old version keeps running", async () => {
   const deployA = buildDeploy(A);
   const deployB = buildDeploy(B);
