@@ -29,12 +29,13 @@ export function toggleHub(expanded, hubId) {
 /**
  * Which vehicles are drawn individually: every one not collapsed into a hub marker, plus the
  * ones whose hub is expanded. `assignments` maps vehicle key to { hub }; the hub marker's count
- * is unaffected (it always counts all assigned vehicles).
+ * is unaffected (it always counts all assigned vehicles). `pinnedKey` is a vehicle whose card is
+ * open (or being opened from a station box): it keeps its marker even inside a collapsed hub.
  */
-export function drawnVehicles(vehicles, assignments, expanded, keyOf) {
+export function drawnVehicles(vehicles, assignments, expanded, keyOf, pinnedKey = null) {
   return vehicles.filter((vehicle) => {
     const assignment = assignments.get(keyOf(vehicle));
-    return !assignment || expanded.has(assignment.hub.id);
+    return !assignment || expanded.has(assignment.hub.id) || (pinnedKey != null && keyOf(vehicle) === pinnedKey);
   });
 }
 

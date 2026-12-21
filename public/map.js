@@ -116,6 +116,7 @@ function visibleVehicles(vehicles) {
 // repaints immediately off what's already in hand instead of making you wait
 // out a poll to see the effect.
 let lastVehiclePayload = null;
+let pendingPinKey = null; // a station-box badge was tapped: draw that vehicle's marker for the tap
 
 const optionsRoot = document.getElementById("map-options");
 const optionsToggle = document.getElementById("map-options-toggle");
@@ -1099,7 +1100,7 @@ map.on("zoomstart", () => {
 });
 
 // Most markers are route-number badges — always upright and legible — with
-// a broad white bulge attached to the badge's service-direction side. FreeRide vehicles use
+// a solid triangular pointer attached flush to the badge's service-direction side. FreeRide vehicles use
 // endpoint-coded circles instead: white with a black border for Union Station
 // and black with a white border for Civic Center.
 // This is deliberately the trip's broad direction (Eastbound, Westbound,
@@ -1245,21 +1246,22 @@ function sortHubVehicles(vehicles) {
 }
 
 function hubVehicleHtml(vehicle, hub, direction) {
+  const key = hubEscape(vehicleKey(vehicle));
   const { color, textColor, label, freeRide, inferred } = vehicleIconStyle(vehicle);
   if (freeRide) {
     const target = freeRideTarget(vehicle, hub, direction);
-    return `<span class="map-hub-vehicle" aria-label="FreeRide vehicle to ${hub?.name || target}"><span class="map-hub-free vehicle-freeride-${target}"></span></span>`;
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="FreeRide vehicle to ${hub?.name || target}"><span class="map-hub-free vehicle-freeride-${target}"></span></span>`;
   }
   // No route to badge — a deadhead or layover sitting in the catchment. It
   // still gets an entry, as a plain dot, because the hub's count includes it
   // and a listing shorter than the number above it reads as a broken box.
   if (!label) {
-    return `<span class="map-hub-vehicle" aria-label="Unassigned vehicle"><span class="map-hub-unassigned"></span></span>`;
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="Unassigned vehicle"><span class="map-hub-unassigned"></span></span>`;
   }
   if (inferred) {
-    return `<span class="map-hub-vehicle" aria-label="Likely route ${hubEscape(label.replace(/\?$/, ""))}, from schedule match"><span class="map-hub-badge map-hub-badge-inferred" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="Likely route ${hubEscape(label.replace(/\?$/, ""))}, from schedule match"><span class="map-hub-badge map-hub-badge-inferred" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
   }
-  return `<span class="map-hub-vehicle" aria-label="${hubEscape(label)}"><span class="map-hub-badge" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
+  return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="${hubEscape(label)}"><span class="map-hub-badge" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
 }
 
 // Every vehicle in the row gets an entry, routed or not: this listing and the
@@ -1295,7 +1297,26 @@ function toggleHubExpansion(hubId) {
   if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
 }
 
+// A vehicle badge in a station box opens that vehicle's card, the same one a tap on the map
+// opens. Inside a collapsed hub the vehicle has no marker yet, so it is drawn for the tap.
+function openCardFromBadge(key) {
+  pendingPinKey = key;
+  try {
+    if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
+  } finally {
+    pendingPinKey = null;
+  }
+  const marker = markers.get(key);
+  if (marker) openClickedCard(key, marker, null);
+}
+
 mapHubStrip.addEventListener("click", (event) => {
+  const badge = event.target.closest?.("[data-vehicle-key]");
+  if (badge) {
+    event.stopPropagation();
+    openCardFromBadge(badge.dataset.vehicleKey);
+    return;
+  }
   const section = event.target.closest?.("[data-hub-id]");
   if (section) toggleHubExpansion(section.dataset.hubId);
 });
@@ -1769,7 +1790,7 @@ function renderVehicles(allVehicles) {
   const stationVehicles = hubAssignments(vehicles);
   // The relay sends the whole network; only what is near the view is drawn as markers.
   const nearView = map.getBounds().pad(0.4);
-  const mapVehicles = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey).filter((vehicle) => {
+  const mapVehicles = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey, pendingPinKey || selected?.key).filter((vehicle) => {
     const key = vehicleKey(vehicle);
     return (key === selected?.key || nearView.contains([vehicle.lat, vehicle.lng]));
   });
