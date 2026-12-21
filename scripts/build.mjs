@@ -36,7 +36,8 @@ export function build({ src, dist, commit, builtAt }) {
   cpSync(src, dist, { recursive: true });
   const posix = (file) => path.relative(dist, file).split(path.sep).join("/");
   const files = walk(dist);
-  const hashable = new Set(files.filter((f) => HASHED.test(f)).map(posix));
+  // vendor/demo/ is the base map demo page's libraries, loaded by name from /styles.html; they stay unhashed.
+  const hashable = new Set(files.filter((f) => HASHED.test(f) && !posix(f).startsWith("vendor/demo/")).map(posix));
   const finalName = new Map(); // old relative path -> hashed relative path
 
   const resolveRef = (fromRel, spec) => {
@@ -87,6 +88,8 @@ export function build({ src, dist, commit, builtAt }) {
   for (const rel of [...hashable]) hashedPath(rel);
 
   // Unhashed text files that can refer to hashed ones (the page).
+  const stylesPath = path.join(dist, "styles.html");
+  if (existsSync(stylesPath)) writeFileSync(stylesPath, rewrite("styles.html", readFileSync(stylesPath, "utf8")));
   const indexPath = path.join(dist, "index.html");
   let html = rewrite("index.html", readFileSync(indexPath, "utf8"));
   html = html.replace(/(<meta name="build-info" content=")[^"]*(")/, `$1${commit};${builtAt}$2`);

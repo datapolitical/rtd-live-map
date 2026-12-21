@@ -31,7 +31,7 @@ test("every local reference in dist exists and none names an unhashed script or 
   const hashedName = /\.[0-9a-f]{8}\.(m?js|css|woff2)$/;
   let checked = 0;
   for (const file of walk(dist)) {
-    if (!/\.(html|m?js|css)$/.test(file) || /leaflet\.[0-9a-f]{8}\.js$/.test(file)) continue;
+    if (!/\.(html|m?js|css)$/.test(file) || /leaflet\.[0-9a-f]{8}\.js$/.test(file) || file.includes(`${path.sep}vendor${path.sep}demo${path.sep}`)) continue;
     const rel = path.relative(dist, file);
     for (const ref of refs(readFileSync(file, "utf8"))) {
       if (!/^(\/(?!\/)|\.\.?\/)/.test(ref)) continue;
@@ -42,7 +42,7 @@ test("every local reference in dist exists and none names an unhashed script or 
     }
   }
   assert.ok(checked > 15, `only ${checked} references checked`);
-  const unhashed = walk(dist).filter((f) => /\.(m?js|css)$/.test(f) && !hashedName.test(f));
+  const unhashed = walk(dist).filter((f) => /\.(m?js|css)$/.test(f) && !hashedName.test(f) && !f.includes(`${path.sep}vendor${path.sep}demo${path.sep}`));
   assert.deepEqual(unhashed, [], "scripts or stylesheets left without a hash in their name");
 });
 
