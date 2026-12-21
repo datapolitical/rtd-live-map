@@ -87,7 +87,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     extras.layout = await page.evaluate(() => {
       const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) }; };
       const status = document.getElementById("map-status");
-      return { band: r(".map-hub-band"), zoom: r(".leaflet-control-zoom"), locate: r(".map-location-button"), gear: r("#map-options-toggle"), statusHidden: status ? status.hidden : null };
+      return { band: r(".map-hub-band"), zoom: r(".leaflet-control-zoom"), locate: r(".map-location-button"), gear: r("#map-options-toggle"), statusText: status ? status.textContent : null };
     });
     // Real markers, one close crop per heading found on screen.
     const found = await page.evaluate(() => {

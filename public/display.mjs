@@ -19,22 +19,19 @@ export function hubEscape(value) {
 
 // --- Connection status --------------------------------------------------------
 
-export const STALE_AFTER_S = 30;
-
 /**
- * The small pill at the bottom of the map, or null when there is nothing to say. Fresh data
- * shows nothing; data whose last relay update is over STALE_AFTER_S old shows its age; a down
- * socket shows "Reconnecting…". `title` carries the full text (with the vehicle count) for
- * hover and screen readers; the count is never drawn.
+ * The bottom bar's words: how long ago the relay last updated, or "Reconnecting…" while the
+ * socket is down. The vehicle count is never drawn; `title` carries the full text, with the
+ * count, for hover and screen readers.
  */
 export function statusPill({ ageSeconds, socketDown = false, shown = 0, total = 0 }) {
-  const stale = Number.isFinite(ageSeconds) && ageSeconds > STALE_AFTER_S;
-  if (!socketDown && !stale) return null;
-  const age = !Number.isFinite(ageSeconds) ? "" : ageSeconds >= 120 ? `${Math.floor(ageSeconds / 60)}m ago` : `${Math.round(ageSeconds)}s ago`;
-  const text = socketDown ? "Reconnecting…" : `Updated ${age}`;
+  const known = Number.isFinite(ageSeconds);
+  const sec = known ? Math.max(0, Math.round(ageSeconds)) : null;
+  const age = !known ? "" : sec < 5 ? "updated just now" : `updated ${sec}s ago`;
+  const text = socketDown ? "Reconnecting…" : age || "Waiting for data…";
   const counts = total > shown ? `${shown} of ${total} vehicles` : `${shown} vehicles`;
-  const title = socketDown ? `Reconnecting to live data. ${counts}${age ? `, last updated ${age}` : ""}` : `${counts}. Last updated ${age}`;
-  return { text, title, state: socketDown ? "error" : "stale" };
+  const title = `${counts}${socketDown ? " · reconnecting" : ""}${age ? ` · ${age}` : ""}`;
+  return { text, title, state: socketDown ? "error" : "" };
 }
 
 // --- Hub expansion ------------------------------------------------------------

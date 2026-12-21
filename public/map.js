@@ -28,8 +28,8 @@ function setStatus(text, state, accessibleText = text) {
   else delete statusEl.dataset.state;
 }
 
-// Ticks independently of whether updates are arriving, so a stale page shows its age. Nothing
-// is drawn while data is fresh (see statusPill in display.mjs).
+// Ticks independently of whether updates are arriving, so a stale page shows its age
+// (see statusPill in display.mjs; the vehicle count is not shown).
 let lastUpdateAt = null;
 let lastVehicleCount = null;
 let lastHiddenCount = 0;
@@ -42,11 +42,7 @@ function renderStatus() {
     shown: lastVehicleCount,
     total: lastVehicleCount + lastHiddenCount
   });
-  if (!pill) {
-    statusEl.hidden = true;
-    return;
-  }
-  setStatus(pill.text, pill.state === "error" ? "error" : undefined, pill.title);
+  setStatus(pill.text, pill.state || undefined, pill.title);
 }
 setInterval(renderStatus, 1000);
 
@@ -424,6 +420,16 @@ if (TOUCH_DEVICE) {
   }, { passive: true, capture: true });
 }
 
+// Pins the status bar's right edge to Leaflet's attribution so the two share the bottom row.
+function alignStatusToAttribution() {
+  const attribution = map.getContainer().querySelector(".leaflet-control-attribution");
+  if (!attribution) return;
+  const mapRect = map.getContainer().getBoundingClientRect();
+  const attributionRect = attribution.getBoundingClientRect();
+  statusEl.style.left = `${Math.max(0, Math.ceil(mapRect.left))}px`;
+  statusEl.style.right = `${Math.max(0, Math.ceil(mapRect.right - attributionRect.left))}px`;
+}
+
 // Dynamic browser bars can change a phone's visible viewport without a
 // conventional window resize. The CSS page uses `dvh` to follow that space;
 // Leaflet still needs to be told that its container changed so its tiles and
@@ -434,6 +440,7 @@ function syncMapViewport() {
   viewportSyncFrame = requestAnimationFrame(() => {
     viewportSyncFrame = null;
     map.invalidateSize();
+    alignStatusToAttribution();
     renderStatus();
   });
 }
@@ -452,6 +459,8 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19
 }).addTo(map);
 
+
+requestAnimationFrame(alignStatusToAttribution);
 
 let routeNames = new Map(); // the relay's route table: names, mode, aliases
 const longNameOf = (routeId) => routeLongName(routeId, routeNames);

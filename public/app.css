@@ -478,32 +478,44 @@ body.map-page {
   .map-hub-vehicle {
     width: 22px;
   }
+
+  /* Leave a little more of the live status visible beside the required map
+     credit on phones. The credit remains readable, but does not consume
+     nearly two-thirds of the narrow bottom edge. */
+  .leaflet-control-attribution {
+    font-size: 9px;
+    padding-inline: 4px;
+  }
 }
 
-/* A small pill, shown only while the data is stale or the connection is down
-   (see statusPill in display.mjs); nothing at all while it is fresh. */
+/* Hugs the true bottom edge beside Leaflet's attribution rather than floating
+   over the vehicle field. `env(safe-area-inset-*)` matches the convention
+   already used in styles.css/mobile.css, including the notch/home-indicator
+   case when this runs installed as a standalone app. */
 .map-status {
   position: absolute;
-  bottom: calc(env(safe-area-inset-bottom) + 26px);
-  left: calc(env(safe-area-inset-left) + 10px);
+  top: auto;
+  bottom: env(safe-area-inset-bottom);
+  left: calc(env(safe-area-inset-left) + 54px);
   z-index: 1000;
-  height: 22px;
+  height: 20px;
   box-sizing: border-box;
-  padding: 0 10px;
-  border-radius: 11px;
+  padding: 0 8px;
+  border-radius: 3px 3px 0 0;
   background: rgba(11, 10, 9, 0.85);
   border: 1px solid var(--line-strong);
   color: var(--text-bright);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 20px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   backdrop-filter: blur(4px);
   pointer-events: none;
-}
-
-.map-status[hidden] {
-  display: none;
+  /* Keep a bounded fallback width even before the attribution alignment pass
+     runs, or when a browser does not expose a Leaflet attribution element. */
+  max-width: calc(100% - 104px);
 }
 
 .map-status[data-state="error"] {
@@ -731,6 +743,9 @@ body.map-page {
 }
 
 .leaflet-control-attribution {
+  height: 20px;
+  box-sizing: border-box;
+  line-height: 20px;
   background: rgba(11, 10, 9, 0.75) !important;
   color: var(--muted) !important;
 }

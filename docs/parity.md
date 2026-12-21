@@ -21,7 +21,7 @@ the page works without it and has a TODO at the spot).
 | Tap a route badge in a station box (Union Station, Civic Center, Decatur): opens the same vehicle card as tapping the vehicle on the map, without folding or opening the box | new |
 | Settings gear in the left column under the locate button, same size and style | moved (was top right) |
 | Station boxes (Union Station, Civic Center) as one full-width band flush with the top edge, under the iPhone safe area; the left controls sit below it | moved |
-| Bottom status line with the vehicle count | replaced: no count, no bar while data is fresh; a small pill ("Updated 45s ago", "Reconnecting…") only when the last relay update is over 30 s old; full text in the title; the map credit stays at Leaflet's default size |
+| Bottom status line | kept, without the vehicle count: "updated just now" / "updated 45s ago" always shown, "Reconnecting…" while the socket is down; the full text with the count is in the title |
 | Map opens at once at the last view, or downtown the first time | kept |
 | Blue location dot with accuracy circle, live while the page is visible; locate button | kept (nothing waits on location) |
 | Pan, zoom, double-tap zoom on touch, tap through a stack of overlapping badges | kept |
