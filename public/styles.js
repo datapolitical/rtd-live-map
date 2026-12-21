@@ -82,13 +82,22 @@
       return function (x, y) {
         var w = where.get(x * 131072 + y);
         if (!w) return Promise.resolve(null);
-        return fetch("/tiles/pm/" + look + "/" + w[0], { cache: run.mode, headers: { range: "bytes=" + w[1] + "-" + (w[1] + w[2] - 1) } }).then(function (res) {
-          if (res.status !== 206 && res.status !== 200) throw new Error("range " + res.status);
-          return res.arrayBuffer().then(function (buf) {
-            run.bytes += res.status === 206 ? buf.byteLength : w[2];
-            return new Blob([res.status === 206 ? buf : buf.slice(w[1], w[1] + w[2])], { type: "image/webp" });
+        var direct = function () {
+          return fetch("/tiles/pm/" + look + "/" + w[0], { cache: run.mode, headers: { range: "bytes=" + w[1] + "-" + (w[1] + w[2] - 1) } }).then(function (res) {
+            if (res.status !== 206 && res.status !== 200) throw new Error("range " + res.status);
+            return res.arrayBuffer().then(function (buf) {
+              run.bytes += res.status === 206 ? buf.byteLength : w[2];
+              return new Blob([res.status === 206 ? buf : buf.slice(w[1], w[1] + w[2])], { type: "image/webp" });
+            });
           });
-        });
+        };
+        // The same path the live map takes for a returning visitor: the offline helper keeps each tile under its own address.
+        // A cold run (cache skipped) still goes through it, so the tile is kept for the warm run.
+        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) return direct();
+        return fetch("/tiles16/" + look + "/" + w[0] + "/" + w[1] + "/" + w[2] + (run.mode === "reload" ? "?nocache=1" : "")).then(function (res) {
+          if (res.status !== 200 || res.headers.get("x-rtd-tile16") !== "1") return direct();
+          return res.arrayBuffer().then(function (buf) { run.bytes += buf.byteLength; return new Blob([buf], { type: "image/webp" }); });
+        }, direct);
       };
     });
     return pmState[look];
@@ -202,7 +211,20 @@
   }
   pick.addEventListener("change", function () { choose(pick.value); });
   document.getElementById("styles-again").addEventListener("click", function () { choose(pick.value); });
-  choose(params.get("style") && OPTIONS.some(function (o) { return o.id === params.get("style"); }) ? params.get("style") : OPTIONS[0].id);
+  // The returning visitor has the offline helper running the page: register it and let it take over before measuring
+  // (the first load of a fresh browser has none, so only zoom 16 changes: it is the one the helper keeps for repeats).
+  var workerReady = Promise.resolve();
+  if ("serviceWorker" in navigator && params.get("sw") !== "0" && !legacy) {
+    workerReady = navigator.serviceWorker.register("/sw.js").then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+      if (navigator.serviceWorker.controller) return;
+      return new Promise(function (resolve) {
+        navigator.serviceWorker.addEventListener("controllerchange", function () { resolve(); });
+        reg.active.postMessage({ type: "skip-waiting" });
+        setTimeout(resolve, 5000);
+      });
+    }).catch(function () {});
+  }
+  workerReady.then(function () { choose(params.get("style") && OPTIONS.some(function (o) { return o.id === params.get("style"); }) ? params.get("style") : OPTIONS[0].id); });
 
   // Sample vehicles: the live marker markup (see markerIcon in map.js) at fixed spots around Union Station.
   [["A", 39.7536, -105.0004, "east"], ["16", 39.7499, -104.9953, "west"], ["20", 39.7561, -104.9958, "north"], ["0", 39.7478, -105.0001, "south"],

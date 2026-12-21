@@ -51,10 +51,19 @@ window.__rtdTiles = function (L, map) {
         return function (x, y) {
           var w = where.get(x * 131072 + y);
           if (!w) return Promise.resolve(null);
-          return fetch("/tiles/pm/" + style + "/" + w[0], { headers: { range: "bytes=" + w[1] + "-" + (w[1] + w[2] - 1) } }).then(function (res) {
-            if (res.status !== 206 && res.status !== 200) throw new Error("range " + res.status);
-            return res.arrayBuffer().then(function (buf) { return res.status === 206 ? buf : buf.slice(w[1], w[1] + w[2]); });
-          });
+          var direct = function () {
+            return fetch("/tiles/pm/" + style + "/" + w[0], { headers: { range: "bytes=" + w[1] + "-" + (w[1] + w[2] - 1) } }).then(function (res) {
+              if (res.status !== 206 && res.status !== 200) throw new Error("range " + res.status);
+              return res.arrayBuffer().then(function (buf) { return res.status === 206 ? buf : buf.slice(w[1], w[1] + w[2]); });
+            });
+          };
+          // With the offline helper running the page, the tile comes from it (kept there, so a repeat visit is a cache hit;
+          // the browser does not reuse range requests). Anything else from it and the page reads the range itself.
+          if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) return direct();
+          return fetch("/tiles16/" + style + "/" + w[0] + "/" + w[1] + "/" + w[2]).then(function (res) {
+            if (res.status !== 200 || res.headers.get("x-rtd-tile16") !== "1") return direct();
+            return res.arrayBuffer();
+          }, direct);
         };
       });
     reader = { style: style, ready: ready };
