@@ -25,7 +25,7 @@
     <link rel="stylesheet" href="/app.css" />
     <!-- Opens the relay socket now, before anything else loads; map.js adopts it (relay.mjs, createRelay).
          Its sha256 is in _headers; test/page.test.mjs fails when the two drift apart. -->
-    <script id="early">(function(){try{var u=new URL("/live/stream",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";if("DecompressionStream" in self)u.searchParams.set("gz","1");u.searchParams.set("all","1");var e={buf:[],sink:null,ws:new WebSocket(u),t0:performance.now()};e.ws.binaryType="arraybuffer";e.ws.addEventListener("message",function(m){if(e.sink)e.sink(m.data);else e.buf.push(m.data)});window.__early=e}catch(_){}})()</script>
+    <script id="early">(function(){try{var u=new URL("/live/stream",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";if("DecompressionStream" in self)u.searchParams.set("gz","1");u.searchParams.set("all","1");var e={buf:[],sink:null,ws:new WebSocket(u),t0:performance.now()};e.ws.binaryType="arraybuffer";performance.mark("ws-start");e.ws.addEventListener("open",function(){performance.mark("ws-open")});e.ws.addEventListener("message",function(m){if(!e.first){e.first=1;e.firstBytes=m.data.byteLength||m.data.length||0;performance.mark("first-message")}if(e.sink)e.sink(m.data);else e.buf.push(m.data)});window.__early=e}catch(_){}})()</script>
     <script defer src="/vendor/leaflet/leaflet.js"></script>
   </head>
   <body class="mobile-page map-page">

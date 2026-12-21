@@ -4,7 +4,7 @@
 // with the relay's first message, and the map moves when a location arrives.
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
-import { createRelay, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
+import { createRelay, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { createFreeRideTracker } from "/freeride.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
@@ -15,6 +15,12 @@ import {
 
 // Route colours and the Platte yard outline are modules of this page (routes.mjs, facilities.mjs),
 // so nothing is fetched to colour a badge. Route names come from the relay (see onRelayState).
+
+// Performance marks (read by ?perf=1, see perf.mjs, and by scripts/perf-run.mjs). Each is one cheap call.
+performance.mark("leaflet-ready");
+let decodedOnce = false;
+let decodeMs = 0; // how long the last frame took to gunzip and parse
+const updateLog = (window.__updateLog = []); // one row per relay state: when, decode ms, process ms, sizes
 
 const statusEl = document.getElementById("map-status");
 const statusTextEl = document.getElementById("map-status-text");
@@ -173,6 +179,7 @@ const map = L.map("map", {
   // Zooming out further would draw the whole network at once.
   minZoom: 9
 }).setView(initialCenter, initialZoom);
+performance.mark("map-created");
 
 // Keep the last location we know about so the locate control can return to
 // the same place. A click may refresh this with a newer browser fix.
@@ -457,7 +464,8 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   // visible attribution, standard link back to openstreetmap.org/copyright.
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   maxZoom: 19
-}).addTo(map);
+}).once("tileload", () => performance.mark("first-tile")).once("load", () => performance.mark("tiles-loaded")).addTo(map);
+document.fonts?.load('400 14px "Noto Sans"').then(() => performance.mark("font-ready"), () => {});
 
 
 requestAnimationFrame(alignStatusToAttribution);
@@ -1823,7 +1831,7 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) perf.firstVehicle = Math.round(performance.now());
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); }
 }
 
 // --- The relay ----------------------------------------------------------------
@@ -1860,6 +1868,13 @@ function applyFallbacks(vehicle, freeRideTargets) {
 }
 
 function onRelayState(state) {
+  const startedAt = performance.now();
+  processRelayState(state);
+  const row = { at: Math.round(startedAt), decodeMs: Math.round(decodeMs * 10) / 10, processMs: Math.round((performance.now() - startedAt) * 10) / 10, vehicles: state.vehicles.list.length, markers: markers.size };
+  if (updateLog.length < 200) updateLog.push(row);
+}
+
+function processRelayState(state) {
   const uncertain = new Set(state.vehicles.uncertain || []);
   if (state.routes) routeNames = routeNamesFrom(state.routes);
   const vehicles = state.vehicles.list.map((row) => vehicleFromRow(row, { uncertain }));
@@ -1884,6 +1899,13 @@ const relay = createRelay({
   url: relayUrl.href,
   early: window.__early,
   onState: onRelayState,
+  parse: async (data) => {
+    const t = performance.now();
+    const message = await parseFrame(data);
+    decodeMs = performance.now() - t;
+    if (!decodedOnce) { decodedOnce = true; performance.mark("first-decoded"); }
+    return message;
+  },
   onTrip: onTripReply,
   onAlive: () => { lastUpdateAt = Date.now(); },
   onConnection: (up) => {
@@ -1918,3 +1940,6 @@ document.addEventListener("visibilitychange", () => {
   if (lastUpdateAt !== null && Date.now() - lastUpdateAt > STALE_RECONNECT_MS) relay.close();
   relay.reopen();
 });
+
+// ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
+if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");
