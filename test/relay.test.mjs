@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
+import test from "node:test";
+import { COL, applyMessage, createRelay, parseFrame, tripDelayMinutes, tripStopsFrom, vehicleFromRow } from "../public/relay.mjs";
+import { createFreeRideTracker, targetFromHeadsign } from "../public/freeride.mjs";
+
+const row = (id, extra = {}) => [id, extra.route ?? "15", extra.trip ?? `trip-${id}`, null, extra.lon ?? -104.99, extra.lat ?? 39.74, 90, 1000, ("occ" in extra ? extra.occ : 1), "stop-1", null, 4, extra.headsign ?? "Union Station"];
+const snapshot = (seq, list, extra = {}) => ({ v: 2, kind: "snapshot", seq, at: 5000, vehicles: { at: 1000, list, ...extra } });
+// A delta row as the relay encodes it: position as micro-degree offsets from the last row, time as an offset from the feed time.
+const deltaRow = (old, next) => [next[0], next[1] === old[1] ? null : next[1], next[2] === old[2] ? null : next[2], next[3],
+  Math.round((next[4] - old[4]) * 1e5), Math.round((next[5] - old[5]) * 1e5), next[6], next[7] - 1010, next[8], next[9] === old[9] ? null : next[9], next[10], next[11]];
+
+test("a snapshot becomes the state; a tick leaves it alone", () => {
+  const state = applyMessage(null, snapshot(7, [row("a"), row("b")], { uncertain: ["b"] }));
+  assert.equal(state.seq, 7);
+  assert.equal(state.vehicles.list.length, 2);
+  assert.deepEqual(state.vehicles.uncertain, ["b"]);
+  assert.equal(applyMessage(state, { v: 2, kind: "tick", seq: 7, at: 6000 }), state);
+  assert.equal(applyMessage(state, { v: 3, kind: "snapshot", seq: 9 }), state, "an unknown schema is ignored, not drawn");
+});
+
+test("an update moves a vehicle by offsets, keeps its headsign, drops the gone, and refreshes seen times", () => {
+  const a = row("a");
+  const b = row("b");
+  const c = row("c");
+  const state = applyMessage(null, snapshot(1, [a, b, c]));
+  const moved = [...a];
+  moved[4] = -104.9881;
+  moved[5] = 39.7412;
+  moved[7] = 1012;
+  const next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 6000, vehiclesAt: 1010, changed: [deltaRow(a, moved)], seen: [["b", 1011]], gone: ["c"] });
+  const byId = new Map(next.vehicles.list.map((r) => [r[0], r]));
+  assert.equal(next.seq, 2);
+  assert.deepEqual([...byId.keys()].sort(), ["a", "b"]);
+  assert.equal(byId.get("a")[COL.lon], -104.9881);
+  assert.equal(byId.get("a")[COL.lat], 39.7412);
+  assert.equal(byId.get("a")[COL.at], 1012);
+  assert.equal(byId.get("a")[COL.headsign], "Union Station", "the headsign rides only on snapshots");
+  assert.equal(byId.get("b")[COL.at], 1011);
+});
+
+test("a new vehicle in an update arrives with its route and trip", () => {
+  const state = applyMessage(null, snapshot(1, [row("a")]));
+  const fresh = row("z", { route: "FREE", trip: "t-z" });
+  const next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 6000, vehiclesAt: 1010, changed: [[fresh[0], fresh[1], fresh[2], null, Math.round(fresh[4] * 1e5), Math.round(fresh[5] * 1e5), 90, 1000 - 1010, 1, "s", null, 4]] });
+  const z = next.vehicles.list.find((r) => r[0] === "z");
+  assert.equal(z[COL.route], "FREE");
+  assert.equal(z[COL.trip], "t-z");
+  assert.equal(z[COL.lon], fresh[4]);
+});
+
+test("an update with no snapshot, or after a gap in seq, cannot be applied (the page reconnects)", () => {
+  const update = { v: 2, kind: "update", seq: 5, at: 1, vehiclesAt: 1, changed: [] };
+  assert.equal(applyMessage(null, update), null);
+  assert.equal(applyMessage(applyMessage(null, snapshot(3, [])), update), null);
+});
+
+test("frames: text parses, gzip binary parses, junk is null", async () => {
+  const message = snapshot(1, [row("a")]);
+  assert.deepEqual(await parseFrame(JSON.stringify(message)), message);
+  const bytes = gzipSync(JSON.stringify(message));
+  assert.deepEqual(await parseFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), message);
+  assert.equal(await parseFrame("not json"), null);
+  assert.equal(await parseFrame(new ArrayBuffer(4)), null);
+});
+
+test("trip stops are renamed for the card, sorted, and times stay in milliseconds", () => {
+  const stops = tripStopsFrom({ type: "trip", tripId: "t", at: 1, stops: [
+    { stopId: 2, stopName: "B", stopSequence: 2, status: "Scheduled", predictedArrival: 1_700_000_300_000, predictedDeparture: null, scheduledArrival: 1_700_000_240_000, scheduledDeparture: null, lat: 39.7, lng: -104.9 },
+    { stopId: "1", stopName: "A", stopSequence: 1, status: null, predictedArrival: null, predictedDeparture: null, scheduledArrival: 1_700_000_000_000, scheduledDeparture: null, lat: null, lng: null },
+    { stopId: "x", stopName: "no sequence", stopSequence: null }
+  ] });
+  assert.deepEqual(stops.map((s) => s.stopSequence), [1, 2]);
+  assert.equal(stops[1].stopId, "2");
+  assert.equal(stops[1].predictedArrivalTime, 1_700_000_300_000);
+  assert.equal(stops[0].predictedArrivalTime, null);
+  assert.equal(stops[0].lat, null);
+  assert.deepEqual(tripStopsFrom({ error: "unavailable" }), []);
+});
+
+test("delay comes from the first stop that has both a predicted and a scheduled time", () => {
+  const now = 1_700_000_000_000;
+  const stops = [
+    { stopSequence: 1, predictedArrivalTime: now - 600_000, scheduledArrivalTime: now - 700_000 }, // already passed
+    { stopSequence: 2, predictedArrivalTime: null, scheduledArrivalTime: now + 60_000 },
+    { stopSequence: 3, predictedArrivalTime: now + 300_000, scheduledArrivalTime: now + 120_000 }
+  ];
+  assert.equal(tripDelayMinutes(stops, now), 3);
+  assert.equal(tripDelayMinutes([{ predictedArrivalTime: now + 60_000, scheduledArrivalTime: now + 180_000 }], now), -2);
+  assert.equal(tripDelayMinutes([{ predictedArrivalTime: null, scheduledArrivalTime: now + 1 }], now), null);
+});
+
+test("a relay row becomes the card's vehicle: fleet number, route, headsign, occupancy words, uncertainty", () => {
+  const v = vehicleFromRow(row("1515", { occ: 3 }), { uncertain: new Set(["1515"]) });
+  assert.equal(v.id, "1515");
+  assert.equal(v.routeId, "15");
+  assert.equal(v.tripId, "trip-1515");
+  assert.equal(v.timestamp, 1_000_000);
+  assert.equal(v.headsign, "Union Station");
+  assert.equal(v.occupancyLabel, "Standing room only");
+  assert.equal(v.positionUncertain, true);
+  assert.equal(vehicleFromRow(row("x", { occ: null })).occupancyLabel, null);
+  assert.equal(vehicleFromRow(row("y").slice(0, 12)).headsign, "", "public-feed rows carry no headsign");
+});
+
+// A socket that records what is sent and lets the test push frames.
+class FakeSocket {
+  constructor(url) { this.url = url; this.readyState = 0; this.sent = []; this.handlers = {}; FakeSocket.all.push(this); }
+  addEventListener(type, fn) { (this.handlers[type] ??= []).push(fn); }
+  send(text) { this.sent.push(JSON.parse(text)); }
+  close() { this.readyState = 3; this.emit("close", {}); }
+  open() { this.readyState = 1; this.emit("open", {}); }
+  emit(type, event) { for (const fn of this.handlers[type] ?? []) fn(event); }
+  push(message) { this.emit("message", { data: JSON.stringify(message) }); }
+}
+FakeSocket.all = [];
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("relay: frames that arrived before the module loaded are applied in order, then live ones", async () => {
+  FakeSocket.all = [];
+  const early = { ws: new FakeSocket("wss://x/live/stream"), buf: [JSON.stringify(snapshot(1, [row("a")]))], sink: null };
+  early.ws.readyState = 1;
+  const states = [];
+  const connection = [];
+  createRelay({ url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, onState: (s) => states.push(s.seq), onTrip() {}, onConnection: (up) => connection.push(up) });
+  assert.deepEqual(connection, [true]);
+  assert.equal(FakeSocket.all.length, 1, "no second socket is opened");
+  early.sink(JSON.stringify({ v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1000, changed: [], seen: [] }));
+  await settle();
+  assert.deepEqual(states, [1, 2]);
+});
+
+test("relay: a trip request goes out on the open socket and its answer reaches onTrip; tripped replies and errors both arrive", async () => {
+  FakeSocket.all = [];
+  const trips = [];
+  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, onState() {}, onTrip: (id, result) => trips.push([id, result]) });
+  const socket = FakeSocket.all[0];
+  relay.requestTrip("t1");
+  assert.deepEqual(socket.sent, [], "nothing is sent before the socket is open");
+  socket.open();
+  assert.deepEqual(socket.sent, [{ type: "trip", tripId: "t1" }], "a request made while connecting goes out on open");
+  socket.push({ type: "trip", tripId: "t1", at: 5, stops: [{ stopId: "1", stopName: "A", stopSequence: 1, predictedArrival: 2_000_000_000_000 }] });
+  socket.push({ type: "trip", tripId: "t2", error: "unavailable" });
+  await settle();
+  assert.equal(trips[0][0], "t1");
+  assert.equal(trips[0][1].stops[0].stopName, "A");
+  assert.deepEqual(trips[1], ["t2", { error: "unavailable" }]);
+});
+
+test("relay: a seq gap closes the socket and a new one is opened for a fresh snapshot", async () => {
+  FakeSocket.all = [];
+  const timers = [];
+  createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn, ms) => timers.push([fn, ms]), onState() {}, onTrip() {} });
+  const socket = FakeSocket.all[0];
+  socket.open();
+  socket.push(snapshot(1, [row("a")]));
+  socket.push({ v: 2, kind: "update", seq: 9, at: 1, vehiclesAt: 1, changed: [] });
+  await settle();
+  assert.equal(socket.readyState, 3);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0][1], 1000);
+  timers[0][0]();
+  assert.equal(FakeSocket.all.length, 2);
+});
+
+test("relay: a wanted trip is asked again after a reconnect; a forgotten one is not", () => {
+  FakeSocket.all = [];
+  const timers = [];
+  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
+  FakeSocket.all[0].open();
+  relay.requestTrip("keep");
+  relay.requestTrip("drop");
+  relay.forgetTrip("drop");
+  FakeSocket.all[0].close();
+  timers[0]();
+  FakeSocket.all[1].open();
+  assert.deepEqual(FakeSocket.all[1].sent, [{ type: "trip", tripId: "keep" }]);
+});
+
+test("relay: close() stays closed until reopen()", () => {
+  FakeSocket.all = [];
+  const timers = [];
+  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
+  FakeSocket.all[0].open();
+  relay.close();
+  assert.equal(timers.length, 0, "a page-initiated close does not retry");
+  relay.reopen();
+  assert.equal(FakeSocket.all.length, 2);
+});
+
+test("FreeRide: the headsign names the end; otherwise the approach over a few positions does", () => {
+  assert.equal(targetFromHeadsign("Union Station"), "union");
+  assert.equal(targetFromHeadsign("Civic Center Station"), "civic");
+  assert.equal(targetFromHeadsign(""), null);
+  const tracker = createFreeRideTracker();
+  const free = (id, lat, lng, headsign = "") => ({ id, routeId: "FREE", lat, lng, headsign });
+  assert.equal(tracker.update([free("1", 39.74, -104.99, "Union Station")]).get("1"), "union");
+  // No headsign: moving from near Civic Center toward Union Station (north-west along 16th St).
+  tracker.update([free("2", 39.7395, -104.9905)], 1);
+  const targets = tracker.update([free("2", 39.7490, -104.9980)], 2);
+  assert.equal(targets.get("2"), "union");
+  assert.equal(tracker.update([{ id: "3", routeId: "15", lat: 1, lng: 1 }]).size, 0, "only FREE vehicles are tracked");
+});
+
+
+// --- The relay's route guess (columns 12-16, only on `?all=1` sockets) ---------------------------
+const guess = { source: "gtfs-block", confidence: "medium", tripId: "t9", startsInMin: 3, previousRouteId: "15" };
+const noTrip = (id, extra = {}) => [id, null, null, null, -104.99, 39.74, 90, 1000, 1, "", null, 0, "", "Unknown", "101E", "Union Station", guess, ...(extra.tail ?? [])];
+
+test("a no-trip row carries its guess: route, headsign and evidence reach the vehicle; the feed's own route stays empty", () => {
+  const v = vehicleFromRow(noTrip("bus-7"));
+  assert.equal(v.routeId, "");
+  assert.equal(v.tripId, "");
+  assert.equal(v.inferredRouteId, "101E");
+  assert.equal(v.inferredHeadsign, "Union Station");
+  assert.equal(v.inference.source, "gtfs-block");
+  assert.equal(v.directionName, "Unknown");
+  const plain = vehicleFromRow(row("a"));
+  assert.equal(plain.inferredRouteId, "");
+  assert.equal(plain.inference, null);
+  assert.equal(plain.delayMin, null, "delay is the relay's to send; none yet");
+});
+
+test("an update on an all socket keeps the guess until the relay changes it, and drops it once the bus has a real trip", () => {
+  const old = noTrip("bus-7");
+  const state = applyMessage(null, snapshot(1, [old]));
+  const same = [old[0], null, null, null, 0, 0, 90, 5, 1, null, null, 0, "", "Unknown"];
+  let next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1005, changed: [same] });
+  assert.equal(next.vehicles.list[0][COL.inferredRoute], "101E");
+  assert.equal(next.vehicles.list[0][COL.directionName], "Unknown");
+  const regained = [old[0], "15", "trip-1", null, 0, 0, 90, 5, 1, "s", null, 1, "Colfax", "East"];
+  next = applyMessage(next, { v: 2, kind: "update", seq: 3, at: 1, vehiclesAt: 1010, changed: [regained] });
+  assert.equal(next.vehicles.list[0][COL.inferredRoute], null);
+  assert.equal(next.vehicles.list[0][COL.route], "15");
+  const moved = [old[0], null, null, null, 0, 0, 90, 5, 1, null, null, 0, "", "Unknown", "20", "Downtown", guess];
+  next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1005, changed: [moved] });
+  assert.equal(next.vehicles.list[0][COL.inferredRoute], "20");
+});
+
+test("the route table rides on the snapshot and survives updates", () => {
+  const routes = [{ shortName: "15", longName: "Colfax", mode: "BUS", aliases: [] }];
+  const state = applyMessage(null, { ...snapshot(1, [row("a")]), routes });
+  assert.deepEqual(state.routes, routes);
+  const next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1000, changed: [] });
+  assert.deepEqual(next.routes, routes);
+  assert.equal(applyMessage(null, snapshot(1, [])).routes, null);
+});
