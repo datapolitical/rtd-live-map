@@ -7,7 +7,7 @@
 //    nothing reloads under a rider. (offline.mjs can ask it to take over at once for a build over 24 h old.)
 //  - Pages and fingerprinted files come from the cache. Map tiles are cached too: stale while revalidate,
 //    the last 300 only, through the browser's normal HTTP cache so OSM's cache headers are honoured.
-//  - ?cold=1 in the address: that page and everything it requests bypass this helper's caches (see goStraight).
+//  - ?cold=1 in the address: that page and everything it requests is left to the browser (see below).
 //  - It never touches /live/ (the relay: WebSocket and everything else), its own files, or any other request.
 //
 // build.mjs fills in the line marked @build with this deploy's commit and its fingerprinted files.
@@ -57,43 +57,26 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// ?cold=1 is the test door: a load with it, and everything that load requests, goes straight to the network
-// with no cache of any kind, so a run measures what a first-time visitor gets. Nothing is unregistered or emptied.
+// ?cold=1 is the test door: a load with it, and everything that load requests, is not answered by this helper at
+// all. The browser fetches it itself, so the page's resource timing shows the real transfer (an answer made here, even
+// a straight pass to the network, reports 0 ms and no transfer in WebKit, so it could not be told from a cache hit).
+// Nothing is unregistered or emptied.
 const isColdUrl = (text) => /[?&]cold=1(?:&|#|$)/.test(text || "");
+const coldClients = new Set(); // page ids that began with a cold navigation
+let coldUntil = 0; // a cold navigation was just seen: requests that cannot be tied to a page count as its own for a while
+const COLD_WINDOW_MS = 30_000;
+// Decided at once (a worker must call respondWith before its handler returns), so no client lookup is waited for.
+function coldRequest(event, url) {
+  if (isColdUrl(event.request.referrer)) return true;
+  if (event.clientId && coldClients.has(event.clientId)) return true;
+  return Date.now() < coldUntil;
+}
 // Which side answered, for the page's own checks (scripts/webkit-check.mjs reads it from the responses).
 function tag(res, source) {
   if (res.type !== "basic" && res.type !== "default") return res;
   const headers = new Headers(res.headers);
   headers.set("x-rtd-source", source);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
-}
-// Answered with the network's own response, not a rebuilt copy: a copy made here reports no transfer at all in
-// the page's resource timing (a real iPhone showed 0 ms for every file), which would hide that it came from the network.
-const goStraight = (request) => straight(request);
-const straight = (request) => fetch(request.mode === "navigate" ? request.url : new Request(request, { cache: "no-store" }), request.mode === "navigate" ? { cache: "no-store" } : undefined);
-
-// A request's referrer is often just "about:client" inside a worker, so the page that made it is looked up
-// by its client id (remembered, so only the first request of a page pays for the lookup).
-const coldClients = new Map();
-let coldSeen = false;
-let coldUntil = 0; // a cold navigation was just answered: requests that cannot be tied to a page count as its own for a while
-const COLD_WINDOW_MS = 30_000;
-async function fromColdPage(event) {
-  if (isColdUrl(event.request.referrer)) return true;
-  const id = event.clientId;
-  if (id && coldClients.has(id)) return coldClients.get(id);
-  let known = false;
-  let cold = false;
-  try {
-    const client = id ? await self.clients.get(id) : null;
-    if (client && client.url) { known = true; cold = isColdUrl(client.url); }
-  } catch { /* unknown */ }
-  // Some engines name no client for a module's request, or still give the page's previous address while it
-  // navigates: right after a cold navigation, those count as cold too (this door is for measuring only).
-  if (!known) return Date.now() < coldUntil;
-  if (cold) coldSeen = true;
-  coldClients.set(id, cold);
-  return cold || Date.now() < coldUntil;
 }
 
 self.addEventListener("fetch", (event) => {
@@ -102,19 +85,20 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin === self.location.origin) {
     if (url.pathname === "/live" || url.pathname.startsWith("/live/") || url.pathname.startsWith("/sw")) return; // the relay and our own files: never ours
-    if (isColdUrl(url.search)) {
-      coldSeen = true;
+    if (request.mode === "navigate" && isColdUrl(url.search)) {
       coldUntil = Date.now() + COLD_WINDOW_MS;
-      if (event.resultingClientId) coldClients.set(event.resultingClientId, true);
-      event.respondWith(goStraight(request));
+      if (event.resultingClientId) coldClients.add(event.resultingClientId);
       return;
     }
+    if (isColdUrl(url.search) || coldRequest(event, url)) return;
     if (request.mode === "navigate" && url.pathname === "/") event.respondWith(page(request));
-    else if (FINGERPRINTED.has(url.pathname)) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : asset(request, url))));
-    else if (coldSeen) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : fetch(request))));
+    else if (FINGERPRINTED.has(url.pathname)) event.respondWith(asset(request, url));
     return;
   }
-  if (url.protocol === "https:" && TILE_HOST.test(url.hostname)) event.respondWith(tile(event, request));
+  if (url.protocol === "https:" && TILE_HOST.test(url.hostname)) {
+    if (coldRequest(event, url)) return;
+    event.respondWith(tile(event, request));
+  }
 });
 
 async function page(request) {
@@ -134,7 +118,6 @@ function keepable(res) {
 }
 
 async function tile(event, request) {
-  if (await fromColdPage(event)) return fetch(request, { cache: "no-store" });
   const cache = await caches.open(TILES);
   const hit = await cache.match(request.url);
   const refresh = fetch(request).then(async (res) => {

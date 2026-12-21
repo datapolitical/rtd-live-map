@@ -211,7 +211,7 @@ test("the kill switch and registration code exist in the page's helper module", 
   assert.match(text, /24 \* 3600 \* 1000/);
 });
 
-test("?cold=1: that load and what it requests bypass every cache, straight to the network with no-store; a normal load does not", async () => {
+test("?cold=1: that load and what it requests are left to the browser (not answered by the worker); a normal load is answered from the cache", async () => {
   const deploy = buildDeploy(A);
   const site = makeSite(deploy);
   const sw = startWorker(site, makeCaches());
@@ -219,29 +219,15 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   await sw.activate();
   const mapJs = Object.values(deploy.result.files).find((f) => f.startsWith("map."));
 
-  site.requests.length = 0; site.caches.length = 0;
-  const page = await sw.fetchEvent(`${ORIGIN}/?cold=1&perf=1`, { mode: "navigate" });
-  assert.ok(page.intercepted && page.text.includes(A));
-  assert.equal(page.source, null);
-  const asset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/?cold=1` });
-  assert.ok(asset.intercepted);
-  assert.equal(asset.source, null);
-  sw.sandbox.clientUrl = `${ORIGIN}/?cold=1`;
-  const tile = await sw.fetchEvent("https://a.tile.openstreetmap.org/14/1/1.png", { clientUrl: true });
-  assert.ok(tile.intercepted);
-  assert.deepEqual(site.requests, ["/", `/${mapJs}`, "https://a.tile.openstreetmap.org/14/1/1.png"], "every cold request went to the network");
-  assert.ok(site.caches.every(([, mode]) => mode === "no-store"), JSON.stringify(site.caches));
-  // A module script's referrer can read "about:client" inside the worker: the page is found by its client id.
-  const viaClient = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true });
-  assert.equal(viaClient.source, null);
-  // An engine that names no client for a module's request: counts as the cold page's own right after its navigation.
-  sw.sandbox.clientUrl = null;
-  const unnamed = await sw.fetchEvent(`${ORIGIN}/${mapJs}`);
-  assert.equal(unnamed.source, null);
-
   site.requests.length = 0;
+  const page = await sw.fetchEvent(`${ORIGIN}/?cold=1&perf=1`, { mode: "navigate" });
+  assert.equal(page.intercepted, false);
+  assert.equal((await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/?cold=1` })).intercepted, false);
+  assert.equal((await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true })).intercepted, false, "named by its client id or by the cold window");
+  assert.equal((await sw.fetchEvent("https://a.tile.openstreetmap.org/14/1/1.png", { clientUrl: true })).intercepted, false);
+  assert.deepEqual(site.requests, [], "the worker fetched nothing for a cold load");
+
   sw.sandbox.now = Date.now() + 120_000; // the cold window is over
-  sw.sandbox.clientUrl = `${ORIGIN}/?perf=1`;
   const warmPage = await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
   const warmAsset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true, clientId: "c2" });
   assert.deepEqual(site.requests, [], "a normal load is answered from the cache");
