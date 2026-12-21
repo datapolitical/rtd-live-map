@@ -22,7 +22,7 @@ async function open(query) {
   await page.goto(`${base}/dark-options?${query}`, { waitUntil: "load" });
   return { context, page, errors };
 }
-const tilesIn = (page, id) => page.evaluate((i) => [...document.querySelectorAll(`#panel-${i} img.leaflet-tile`)].filter((t) => t.complete && t.naturalWidth > 0).length, id);
+const tilesIn = (page, id) => page.evaluate((i) => [...document.querySelectorAll(`#panel-${i} img.leaflet-tile`)].filter((t) => t.complete && t.naturalWidth > 1).length, id);
 
 for (const id of IDS) {
   const { context, page, errors } = await open(`only=${id}&z=15&spot=downtown`);
