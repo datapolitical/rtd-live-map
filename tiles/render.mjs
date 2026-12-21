@@ -3,7 +3,7 @@
 //   <out>/<style>/<z>/<x>/<y>.webp      style: dark | light, 512 px files over a 256 px ground tile
 // Which tiles to draw comes from public/tile-coverage.mjs (or TILE_LIST=file.json, a list of {z,x,y}).
 // SHARD=i/n draws every n-th meta render, so the work can be split across jobs.
-// Usage: node render.mjs <extract.pmtiles> <fontsDir> <outDir>
+// Usage: node render.mjs <extract.pmtiles> <fontsDir> <outDir> <stops.json from make-stops.py>
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -17,7 +17,9 @@ import { makeStyle } from "./style.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const coverageText = fs.readFileSync(path.join(here, "../public/tile-coverage.js"), "utf8");
 const coverage = JSON.parse(coverageText.slice(coverageText.indexOf("{"), coverageText.lastIndexOf("}") + 1));
-const [extractFile, fontsDir, outDir] = process.argv.slice(2).map((p) => path.resolve(p));
+const [extractFile, fontsDir, outDir, stopsFile] = process.argv.slice(2).map((p) => path.resolve(p));
+const stops = JSON.parse(fs.readFileSync(stopsFile, "utf8"));
+const stopsGeoJson = JSON.stringify({ type: "FeatureCollection", features: stops.bus.map((c) => ({ type: "Feature", properties: { kind: "bus" }, geometry: { type: "Point", coordinates: c } })) });
 const META = 4, PAD = 64, TILE = 256, DPR = 2;
 const STYLES = (process.env.STYLES || "dark,light").split(",");
 const [shardIndex, shardCount] = (process.env.SHARD || "0/1").split("/").map(Number);
@@ -86,6 +88,7 @@ const server = http.createServer(async (req, res) => {
   const p = decodeURIComponent(url.pathname);
   try {
     if (p === "/") { res.writeHead(200, { "content-type": "text/html" }); return res.end(PAGE); }
+    if (p === "/stops.json") { res.writeHead(200, { "content-type": "application/json" }); return res.end(stopsGeoJson); }
     if (p.startsWith("/lib/")) {
       const f = path.join(here, "node_modules/maplibre-gl/dist", path.basename(p));
       res.writeHead(200, { "content-type": p.endsWith(".css") ? "text/css" : "text/javascript" });
@@ -126,7 +129,7 @@ async function renderCombo(styleName, dpr = DPR) {
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror", e.message));
   await page.goto(origin + "/");
-  const style = makeStyle(styleName, { tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf` });
+  const style = makeStyle(styleName, { tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json` });
   await page.evaluate(([s, n]) => window.setup(s, n), [style, size]);
   let done = 0;
   for (const meta of metas.values()) {

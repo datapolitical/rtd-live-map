@@ -18,24 +18,27 @@ const PALETTES = {
     },
     rail: "#8a8a8a", railTie: "#f2efe9", lightRail: "#4d4d4d", lightRailTie: "#f2efe9",
     labelRoad: "#333333", labelHighway: "#3a2a12", halo: "#ffffff", haloSoft: "#f8f5ef",
-    place: "#444444", neighbourhood: "#7d7d7d", poi: "#5a4a6e", waterLabel: "#4d80c7", parkLabel: "#2f7a3a", stationLabel: "#2145c4", station: "#6b6bc4"
+    place: "#444444", neighbourhood: "#7d7d7d", poi: "#5a4a6e", waterLabel: "#4d80c7", parkLabel: "#2f7a3a", stationLabel: "#2145c4", station: "#6b6bc4",
+    stop: "#555a63", stopLine: "#ffffff"
   },
-  // Dark: same classes, same order of hues, dark-gray land (not black), arterials clearly brighter and warmer than
-  // local streets, a saturated blue for rail, light labels with dark halos, no pure white, moderate chroma.
+  // Dark: same classes, black land, streets light enough to read against the blue, green and tan vehicle markers
+  // (local streets light-mid gray, arterials lighter and warmer), dark green parks, dark blue water, light labels
+  // with black halos. Nothing in the map uses the markers' blue, green or tan.
   dark: {
-    land: "#26282c", urban: "#282a2f", park: "#2e4332", wild: "#2a3a2f", water: "#2f5778",
-    building: "#2d3035", buildingLine: "#34373d", hospital: "#3a302f", school: "#38362a", commercial: "#322d2f", industrial: "#2b2a2f", pedestrian: "#2f3237", path: "#8f6a63",
+    land: "#000000", urban: "#030304", park: "#0e2a18", wild: "#0a1f10", water: "#0a2b4a",
+    building: "#101114", buildingLine: "#191a1e", hospital: "#241a1a", school: "#211f12", commercial: "#17141a", industrial: "#131218", pedestrian: "#15161a", path: "#a0766e",
     road: {
-      motorway: ["#e09a45", "#5a3a14"], trunk: ["#d47a5a", "#55291c"], primary: ["#cfa762", "#4f3d17"], secondary: ["#b8b574", "#47461a"],
-      tertiary: ["#80858d", "#16171a"], residential: ["#52565d", "#1a1b1e"], service: ["#42454b", "#1c1d20"]
+      motorway: ["#ffb347", "#241606"], trunk: ["#ff9a76", "#2a120a"], primary: ["#ffd48a", "#251c08"], secondary: ["#f6e6c8", "#201a0e"],
+      tertiary: ["#d4d7dc", "#0a0a0b"], residential: ["#a7abb2", "#08080a"], service: ["#7f838a", "#08080a"]
     },
-    rail: "#6b7078", railTie: "#26282c", lightRail: "#3d8bff", lightRailTie: "#26282c",
-    labelRoad: "#d9dce1", labelHighway: "#f0d3a6", halo: "#1b1c1f", haloSoft: "#202225",
-    place: "#d3d6db", neighbourhood: "#8e949c", poi: "#b3a6cc", waterLabel: "#8fbfe6", parkLabel: "#93c49e", stationLabel: "#8db8ff", station: "#6f9cf0"
+    rail: "#8a8f98", railTie: "#000000", lightRail: "#c58cff", lightRailTie: "#000000",
+    labelRoad: "#eceef2", labelHighway: "#ffe2b3", halo: "#000000", haloSoft: "#000000",
+    place: "#e4e7ec", neighbourhood: "#9aa0a8", poi: "#c9bddf", waterLabel: "#8fbfe6", parkLabel: "#93c49e", stationLabel: "#c58cff", station: "#c58cff",
+    stop: "#e9eaee", stopLine: "#000000"
   }
 };
 
-export function makeStyle(name, { tilesUrl, glyphsUrl }) {
+export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
   const c = PALETTES[name];
   const notTunnel = ["!", ["has", "is_tunnel"]];
   const minZoomOk = ["<=", ["get", "min_zoom"], ["+", ["zoom"], 0.5]];
@@ -202,25 +205,27 @@ export function makeStyle(name, { tilesUrl, glyphsUrl }) {
       layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-letter-spacing": 0.05, "symbol-spacing": 300, "text-padding": 1, "text-max-angle": 45 },
       paint: { "text-color": c.waterLabel, "text-halo-color": c.haloSoft, "text-halo-width": 1.3 }
     },
-    // Stops: a square (drawn by the renderer's styleimagemissing hook) and the name in blue. Placed last: they win.
+    // Stops: rail stations are squares (drawn by the renderer's styleimagemissing hook), no names; bus stops are small
+    // round dots from the GTFS feed at zoom 15 and 16 only. Placed last.
     {
-      id: "station-squares", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(14),
+      id: "station-squares", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(13),
       filter: ["any", stopPlatform, ["all", ["==", ["get", "kind"], "station"], hasName]],
       layout: { "icon-image": `square:${c.station}`, "icon-size": 1, "icon-allow-overlap": true, "icon-ignore-placement": true }
     },
-    {
-      id: "station-names", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(14),
-      filter: ["any", stopPlatform, ["all", ["==", ["get", "kind"], "station"], hasName]],
-      layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"], "text-size": 12, "text-max-width": 7, "text-offset": [0, 0.9], "text-padding": 2 },
-      paint: { "text-color": c.stationLabel, "text-halo-color": c.halo, "text-halo-width": 1.5 }
-    }
+    ...(stopsUrl ? [{
+      id: "bus-stops", type: "circle", source: "stops", minzoom: z(15), filter: ["==", ["get", "kind"], "bus"],
+      paint: {
+        "circle-radius": ramp(1.5, [[15, 1.7], [16, 2.8], [18, 4]]), "circle-color": c.stop,
+        "circle-stroke-color": c.stopLine, "circle-stroke-width": ramp(1.5, [[15, 0.5], [16, 0.9]])
+      }
+    }] : [])
   ];
 
   return {
     version: 8,
     name: `rtd-${name}`,
     glyphs: glyphsUrl,
-    sources: { pm: { type: "vector", tiles: [tilesUrl], minzoom: 0, maxzoom: 15 } },
+    sources: { pm: { type: "vector", tiles: [tilesUrl], minzoom: 0, maxzoom: 15 }, ...(stopsUrl ? { stops: { type: "geojson", data: stopsUrl } } : {}) },
     layers
   };
 }

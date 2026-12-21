@@ -81,11 +81,17 @@ jobs:
           npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
           git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Bus stops from RTD's GTFS feed
+        run: |
+          mkdir -p gtfs
+          curl -fsSL --retry 3 -o gtfs.zip https://www.rtd-denver.com/files/gtfs/google_transit.zip
+          unzip -o -q gtfs.zip stops.txt routes.txt trips.txt stop_times.txt -d gtfs
+          python3 tiles/make-stops.py gtfs stops.json
       - name: Draw the tiles around three spots
         working-directory: tiles
         run: |
           node compare.mjs list ../compare-list.json
-          TILE_LIST=../compare-list.json node render.mjs ../extract.pmtiles ../fonts-src/fonts ../compare-rendered
+          TILE_LIST=../compare-list.json node render.mjs ../extract.pmtiles ../fonts-src/fonts ../compare-rendered ../stops.json
       - name: Stitch with OpenStreetMap
         working-directory: tiles
         run: node compare.mjs stitch ../compare-rendered ../compare-out
@@ -119,11 +125,17 @@ jobs:
           npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
           git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Bus stops from RTD's GTFS feed
+        run: |
+          mkdir -p gtfs
+          curl -fsSL --retry 3 -o gtfs.zip https://www.rtd-denver.com/files/gtfs/google_transit.zip
+          unzip -o -q gtfs.zip stops.txt routes.txt trips.txt stop_times.txt -d gtfs
+          python3 tiles/make-stops.py gtfs stops.json
       - name: Draw this shard
         working-directory: tiles
         env:
           SHARD: ${{ matrix.shard }}/6
-        run: node render.mjs ../extract.pmtiles ../fonts-src/fonts ../rendered
+        run: node render.mjs ../extract.pmtiles ../fonts-src/fonts ../rendered ../stops.json
       - run: tar -cf shard.tar -C rendered .
       - uses: actions/upload-artifact@v4
         with:
