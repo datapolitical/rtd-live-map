@@ -5,7 +5,8 @@
 //   - OSM tile fetch times from tile.openstreetmap.org and the a/b/c subdomains
 // Usage: node scripts/perf-net.mjs https://rtd-live-map.pages.dev [seconds] [out.json]
 import https from "node:https";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
 const base = process.argv[2] || process.env.PREVIEW_URL;
@@ -80,5 +81,6 @@ await new Promise((resolve) => {
   }
 }
 console.log(JSON.stringify({ ...out, socket: { ...out.socket, frames: undefined, framesShown: out.socket.frames.length } }, null, 1));
+if (outFile) await mkdir(path.dirname(outFile), { recursive: true });
 if (outFile) await writeFile(outFile, JSON.stringify(out, null, 2));
 process.exit(0);
