@@ -2040,7 +2040,46 @@ if (window.__early?.ws) {
 }
 
 const SOCKET_STATES = ["connecting", "open", "closing", "closed"];
-function debugInfo() {
+// Tiles the offline helper answered from its cache and from the network (it counts since it last started).
+function helperStats() {
+  const worker = navigator.serviceWorker?.controller;
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), 400);
+    channel.port1.onmessage = (event) => { clearTimeout(timer); resolve(event.data); };
+    worker.postMessage({ type: "stats" }, [channel.port2]);
+  });
+}
+
+// Kept fresh in the background so the copy (which must happen inside the tap) can use it at once.
+let helperSnapshot = null;
+setTimeout(() => helperStats().then((stats) => { helperSnapshot = stats; }), 4000);
+setInterval(() => helperStats().then((stats) => { helperSnapshot = stats; }), 15_000);
+
+function timingLines(helper) {
+  const rounded = (value) => (Number.isFinite(value) && value >= 0 ? `${Math.round(value)} ms` : "n/a");
+  const lines = [];
+  const nav = performance.getEntriesByType?.("navigation")?.[0];
+  if (nav) {
+    lines.push(
+      `page request: DNS ${rounded(nav.domainLookupEnd - nav.domainLookupStart)}, connect ${rounded(nav.connectEnd - nav.connectStart)}, TLS ${nav.secureConnectionStart ? rounded(nav.connectEnd - nav.secureConnectionStart) : "n/a"}, first byte ${rounded(nav.responseStart - nav.requestStart)} (at ${rounded(nav.responseStart)}), HTML done ${rounded(nav.responseEnd)}, protocol ${nav.nextHopProtocol || "n/a"}`
+    );
+  }
+  const mark = (name) => performance.getEntriesByName(name, "mark")[0]?.startTime;
+  lines.push(`tiles: first ${rounded(mark("first-tile"))}, all visible ${rounded(mark("tiles-loaded"))} after navigation start`);
+  const tiles = (performance.getEntriesByType?.("resource") || []).filter((r) => /\.tile\.openstreetmap\.org/.test(r.name));
+  if (tiles.length) {
+    const durations = tiles.map((r) => r.duration).sort((a, b) => a - b);
+    lines.push(`tile requests: ${tiles.length}, median ${rounded(durations[Math.floor(durations.length / 2)])}, slowest ${rounded(durations[durations.length - 1])}`);
+  }
+  lines.push(helper ? `tiles from the helper's cache: ${helper.tileFromCache}, from the network: ${helper.tileFromNetwork} (since it started ${new Date(helper.since).toISOString()})` : "tiles from the helper's cache: n/a (helper not running this page)");
+  const connection = navigator.connection;
+  if (connection) lines.push(`connection: ${connection.effectiveType || "n/a"}, rtt ${connection.rtt ?? "n/a"} ms, downlink ${connection.downlink ?? "n/a"} Mb/s`);
+  return lines;
+}
+
+function debugInfo(helper = null) {
   const ms = (value) => (value == null ? "n/a" : `${Math.round(value)} ms`);
   const marks = performance.getEntriesByType?.("mark") || [];
   const early = window.__early;
@@ -2064,6 +2103,7 @@ function debugInfo() {
     `last relay update: ${lastUpdateAt === null ? "none yet" : `${new Date(lastUpdateAt).toISOString()} (${Math.round((Date.now() - lastUpdateAt) / 1000)} s ago)`}`,
     `vehicles: ${lastDrawnCount} drawn, ${lastHiddenCount} hidden, ${(lastVehicleCount ?? 0) + lastHiddenCount} total`,
     `expanded hubs: ${expandedHubs.size ? [...expandedHubs].join(", ") : "none"}`,
+    ...timingLines(helper),
     `viewport: ${innerWidth}x${innerHeight} @${window.devicePixelRatio}x`,
     `user agent: ${navigator.userAgent}`,
     `standalone: ${navigator.standalone === true || matchMedia("(display-mode: standalone)").matches ? "yes (home screen)" : "no"}`
@@ -2090,7 +2130,8 @@ async function copyText(text) {
 
 let copiedTimer = null;
 buildEl.addEventListener("click", async () => {
-  const ok = await copyText(debugInfo());
+  const ok = await copyText(debugInfo(helperSnapshot)); // sync: Safari wants the copy inside the tap
+  helperStats().then((stats) => { helperSnapshot = stats; });
   const short = BUILD_COMMIT.slice(0, 7) || "dev";
   buildEl.textContent = ok ? "Copied" : "Copy failed";
   buildEl.dataset.copied = ok ? "yes" : "no";

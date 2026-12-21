@@ -17,6 +17,7 @@ const TILES = "tiles";
 const PAGES = `pages-${BUILD.commit}`;
 const TILE_CAP = 300;
 const FINGERPRINTED = new Set(BUILD.files);
+const stats = { tileFromCache: 0, tileFromNetwork: 0, since: Date.now() }; // for the page's debug copy
 const TILE_HOST = /^[abc]\.tile\.openstreetmap\.org$/;
 
 self.addEventListener("install", (event) => {
@@ -50,6 +51,7 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "stats" && event.ports && event.ports[0]) { event.ports[0].postMessage(stats); return; }
   if (event.data && event.data.type === "skip-waiting") {
     event.waitUntil(self.skipWaiting().then(() => self.clients.claim()));
   }
@@ -121,8 +123,10 @@ async function tile(event, request) {
     return res;
   });
   if (hit) {
+    stats.tileFromCache++;
     event.waitUntil(refresh.catch(() => {}));
     return hit;
   }
+  stats.tileFromNetwork++;
   return refresh;
 }
