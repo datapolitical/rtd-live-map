@@ -87,7 +87,7 @@ function startWorker(site, cacheStorage) {
     return { intercepted: true, source: res.headers.get("x-rtd-source"), text: await res.text() };
   };
   return {
-    install: () => lifecycle("install"), activate: () => lifecycle("activate"), fetchEvent,
+    listeners, install: () => lifecycle("install"), activate: () => lifecycle("activate"), fetchEvent,
     message: async (data) => { let p; listeners.message({ data, waitUntil: (x) => { p = x; } }); await p; }, sandbox
   };
 }
@@ -222,8 +222,15 @@ test("?cold=1: that load and what it requests are left to the browser (not answe
   site.requests.length = 0;
   const page = await sw.fetchEvent(`${ORIGIN}/?cold=1&perf=1`, { mode: "navigate" });
   assert.equal(page.intercepted, false);
-  assert.equal((await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/?cold=1` })).intercepted, false);
-  assert.equal((await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true })).intercepted, false, "named by its client id or by the cold window");
+  // Assets are sent on to the same file with a throwaway query (so no HTTP cache answers), never fetched by the worker.
+  for (const opts of [{ referrer: `${ORIGIN}/?cold=1` }, { clientUrl: true }]) {
+    const ev = { clientId: opts.clientUrl ? "c1" : undefined, request: new Request(`${ORIGIN}/${mapJs}`, opts.referrer ? { referrer: opts.referrer } : {}), responded: null, waitUntil() {}, respondWith(p) { this.responded = p; } };
+    sw.listeners.fetch(ev);
+    const res = await ev.responded;
+    assert.equal(res.status, 302);
+    assert.match(res.headers.get("location"), new RegExp(`/${mapJs.replace(".", "\\.")}\\?coldbust=\\d+`));
+  }
+  assert.equal((await sw.fetchEvent(`${ORIGIN}/${mapJs}?coldbust=1`, { clientUrl: true })).intercepted, false, "the sent-on request goes straight through");
   assert.equal((await sw.fetchEvent("https://a.tile.openstreetmap.org/14/1/1.png", { clientUrl: true })).intercepted, false);
   assert.deepEqual(site.requests, [], "the worker fetched nothing for a cold load");
 

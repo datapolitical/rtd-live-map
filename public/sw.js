@@ -60,11 +60,12 @@ self.addEventListener("message", (event) => {
 // ?cold=1 is the test door: a load with it, and everything that load requests, is not answered by this helper at
 // all. The browser fetches it itself, so the page's resource timing shows the real transfer (an answer made here, even
 // a straight pass to the network, reports 0 ms and no transfer in WebKit, so it could not be told from a cache hit).
-// Nothing is unregistered or emptied.
+// Asset requests are redirected to the same file with a throwaway query to get past the HTTP cache. Nothing is unregistered or emptied.
 const isColdUrl = (text) => /[?&]cold=1(?:&|#|$)/.test(text || "");
 const coldClients = new Set(); // page ids that began with a cold navigation
 let coldUntil = 0; // a cold navigation was just seen: requests that cannot be tied to a page count as its own for a while
 const COLD_WINDOW_MS = 30_000;
+let coldCounter = 0;
 // Decided at once (a worker must call respondWith before its handler returns), so no client lookup is waited for.
 function coldRequest(event, url) {
   if (isColdUrl(event.request.referrer)) return true;
@@ -90,7 +91,13 @@ self.addEventListener("fetch", (event) => {
       if (event.resultingClientId) coldClients.add(event.resultingClientId);
       return;
     }
-    if (isColdUrl(url.search) || coldRequest(event, url)) return;
+    if (url.searchParams.has("coldbust")) return; // already sent round: this fetch is the browser's own, straight to the network
+    if (isColdUrl(url.search) || coldRequest(event, url)) {
+      // Sent to the same file under a new query, so the browser's own HTTP cache cannot answer it; the redirect's
+      // target is fetched by the browser itself, which is what keeps its resource timing honest.
+      if (request.mode !== "navigate") { url.searchParams.set("coldbust", `${Date.now()}${++coldCounter}`); event.respondWith(Response.redirect(url.href, 302)); }
+      return;
+    }
     if (request.mode === "navigate" && url.pathname === "/") event.respondWith(page(request));
     else if (FINGERPRINTED.has(url.pathname)) event.respondWith(asset(request, url));
     return;
