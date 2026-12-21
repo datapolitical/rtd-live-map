@@ -158,3 +158,17 @@ test("a pinned vehicle (open card, or a tapped station-box badge) keeps its mark
   assert.deepEqual(drawnVehicles(vs, assignments, expanded, keyOf, null).map(keyOf), ["d"]);
   assert.deepEqual(drawnVehicles(vs, assignments, expanded, keyOf, "nope").map(keyOf), ["d"]);
 });
+
+test("status pill: nothing while fresh, age when stale, reconnecting when the socket is down; never the count", async () => {
+  const { statusPill } = await import("../public/display.mjs");
+  assert.equal(statusPill({ ageSeconds: 3, shown: 269, total: 355 }), null);
+  assert.equal(statusPill({ ageSeconds: 30, shown: 1, total: 1 }), null, "30 s is still fresh");
+  const stale = statusPill({ ageSeconds: 45, shown: 269, total: 355 });
+  assert.equal(stale.text, "Updated 45s ago");
+  assert.match(stale.title, /269 of 355 vehicles/);
+  assert.doesNotMatch(stale.text, /\d+ ?(of|\/) ?\d+|vehicles/);
+  assert.equal(statusPill({ ageSeconds: 200, shown: 2, total: 2 }).text, "Updated 3m ago");
+  const down = statusPill({ ageSeconds: 2, socketDown: true, shown: 5, total: 5 });
+  assert.equal(down.text, "Reconnecting…");
+  assert.equal(down.state, "error");
+});

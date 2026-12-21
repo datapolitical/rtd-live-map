@@ -409,6 +409,39 @@ body.map-page {
   background: #c1392b;
 }
 
+/* One band across the very top, flush with the edge and under the safe area, so no map
+   shows above or between the boxes. */
+.map-hub-band {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: stretch;
+  padding-top: env(safe-area-inset-top);
+  box-sizing: border-box;
+  background: #0b0a09;
+  border-bottom: 1px solid var(--line-strong, #55452f);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.map-hub-band .map-hub-section {
+  position: static;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.map-hub-band .map-hub-section + .map-hub-section {
+  border-left: 1px solid var(--line-strong, #55452f);
+}
+
 .map-hub-list {
   display: flex;
   flex-direction: column;
@@ -445,44 +478,32 @@ body.map-page {
   .map-hub-vehicle {
     width: 22px;
   }
-
-  /* Leave a little more of the live status visible beside the required map
-     credit on phones. The credit remains readable, but does not consume
-     nearly two-thirds of the narrow bottom edge. */
-  .leaflet-control-attribution {
-    font-size: 9px;
-    padding-inline: 4px;
-  }
 }
 
-/* Hugs the true bottom edge beside Leaflet's attribution rather than floating
-   over the vehicle field. `env(safe-area-inset-*)` matches the convention
-   already used in styles.css/mobile.css, including the notch/home-indicator
-   case when this runs installed as a standalone app. */
+/* A small pill, shown only while the data is stale or the connection is down
+   (see statusPill in display.mjs); nothing at all while it is fresh. */
 .map-status {
   position: absolute;
-  top: auto;
-  bottom: env(safe-area-inset-bottom);
-  left: calc(env(safe-area-inset-left) + 54px);
+  bottom: calc(env(safe-area-inset-bottom) + 26px);
+  left: calc(env(safe-area-inset-left) + 10px);
   z-index: 1000;
-  height: 20px;
+  height: 22px;
   box-sizing: border-box;
-  padding: 0 8px;
-  border-radius: 3px 3px 0 0;
+  padding: 0 10px;
+  border-radius: 11px;
   background: rgba(11, 10, 9, 0.85);
   border: 1px solid var(--line-strong);
   color: var(--text-bright);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 20px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   backdrop-filter: blur(4px);
   pointer-events: none;
-  /* Keep a bounded fallback width even before the attribution alignment pass
-     runs, or when a browser does not expose a Leaflet attribution element. */
-  max-width: calc(100% - 104px);
+}
+
+.map-status[hidden] {
+  display: none;
 }
 
 .map-status[data-state="error"] {
@@ -490,37 +511,27 @@ body.map-page {
   border-color: var(--urgent);
 }
 
-/* Shares the status pill's row (hence the matching `top`) at the true top
-   edge, opposite side from it — clear of Leaflet's zoom controls since
-   those are top-left only. Sitting on that row rather than below it is
-   what lets the panel drop below everything instead of covering the
-   vehicle count — which you want to watch change as you tick the box. A
-   sibling of #map rather than a Leaflet control, so its clicks never reach
-   the map underneath: no accidental pans, no closing an open card. */
+/* The settings gear: a Leaflet control in the left column under the locate button
+   (see map.js), the same 34px square as it. The panel opens to its right. */
 .map-options {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) + 10px);
-  right: calc(env(safe-area-inset-right) + 10px);
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  position: relative;
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
 }
 
 .map-options-toggle {
-  width: 32px;
-  height: 32px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
   padding: 0;
-  border-radius: 8px;
+  place-items: center;
   border: 1px solid var(--line-strong);
-  background: rgba(11, 10, 9, 0.85);
+  border-radius: 4px;
+  background: var(--surface, #11100e);
   color: var(--text-bright);
-  font-size: 17px;
+  font-size: 19px;
   line-height: 1;
   cursor: pointer;
-  backdrop-filter: blur(4px);
 }
 
 .map-options-toggle[aria-expanded="true"] {
@@ -529,6 +540,9 @@ body.map-page {
 }
 
 .map-options-panel {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 8px);
   width: 210px;
   padding: 10px 12px;
   border-radius: 8px;
@@ -576,7 +590,8 @@ body.map-page {
 /* Keep Leaflet's own controls in the same safe-area coordinate system as the
    sibling map overlays. */
 .leaflet-top {
-  top: env(safe-area-inset-top);
+  /* Below the station band (--top-band is its height, safe area included) */
+  top: max(env(safe-area-inset-top), var(--top-band, 0px));
 }
 
 .leaflet-left {
@@ -716,9 +731,6 @@ body.map-page {
 }
 
 .leaflet-control-attribution {
-  height: 20px;
-  box-sizing: border-box;
-  line-height: 20px;
   background: rgba(11, 10, 9, 0.75) !important;
   color: var(--muted) !important;
 }
@@ -747,7 +759,7 @@ body.map-page {
    See the info-card section in map.js. */
 .vehicle-card {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 164px);
+  top: calc(max(env(safe-area-inset-top), var(--top-band, 0px)) + 176px);
   left: calc(env(safe-area-inset-left) + 10px);
   right: auto;
   width: fit-content;

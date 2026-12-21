@@ -9,7 +9,7 @@ import { createFreeRideTracker } from "/freeride.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
-  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, hubEscape, isRail,
+  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, hubEscape, isRail, statusPill,
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
@@ -21,47 +21,32 @@ const statusTextEl = document.getElementById("map-status-text");
 
 function setStatus(text, state, accessibleText = text) {
   statusTextEl.textContent = text;
+  statusEl.hidden = false;
   statusEl.title = accessibleText;
   statusEl.setAttribute("aria-label", accessibleText);
   if (state) statusEl.dataset.state = state;
   else delete statusEl.dataset.state;
 }
 
-// Ticks independently of whether fetches are succeeding, so staleness is
-// always visible — a frozen "47s ago" is an honest signal something's
-// wrong, instead of a vehicle count that silently stops updating with no
-// way to tell it's stale.
+// Ticks independently of whether updates are arriving, so a stale page shows its age. Nothing
+// is drawn while data is fresh (see statusPill in display.mjs).
 let lastUpdateAt = null;
 let lastVehicleCount = null;
 let lastHiddenCount = 0;
-let lastNote = "";
-function freshnessLabel() {
-  if (lastUpdateAt === null) return "";
-  const sec = Math.round((Date.now() - lastUpdateAt) / 1000);
-  return sec < 5 ? "updated just now" : `updated ${sec}s ago`;
-}
+let socketDown = false;
 function renderStatus() {
   if (lastVehicleCount === null) return; // still on the initial "Loading vehicles…" text
-  // "237 of 271" rather than a bare 237 whenever the out-of-service filter
-  // is holding something back — a count that silently omits a third of the
-  // fleet is the kind of thing you'd otherwise only notice by wondering
-  // where everything went.
-  const count =
-    lastHiddenCount > 0
-      ? `${lastVehicleCount} of ${lastVehicleCount + lastHiddenCount} vehicles`
-      : `${lastVehicleCount} vehicles`;
-  const freshness = freshnessLabel();
-  const fullStatus = `${count}${lastNote} · ${freshness}`;
-  // The full source/fallback note is useful on desktop, but it cannot fit in
-  // the small strip left beside OSM attribution on a phone. Keep the live
-  // count and freshness visible there and retain the full explanation in the
-  // native title/accessible text.
-  const compactCount = lastHiddenCount > 0
-    ? `${lastVehicleCount}/${lastVehicleCount + lastHiddenCount}`
-    : String(lastVehicleCount);
-  const compactStatus = `${compactCount} · ${freshness}`;
-  const compact = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 520px)").matches;
-  setStatus(compact ? compactStatus : fullStatus, undefined, fullStatus);
+  const pill = statusPill({
+    ageSeconds: lastUpdateAt === null ? NaN : (Date.now() - lastUpdateAt) / 1000,
+    socketDown,
+    shown: lastVehicleCount,
+    total: lastVehicleCount + lastHiddenCount
+  });
+  if (!pill) {
+    statusEl.hidden = true;
+    return;
+  }
+  setStatus(pill.text, pill.state === "error" ? "error" : undefined, pill.title);
 }
 setInterval(renderStatus, 1000);
 
@@ -361,6 +346,20 @@ function recenterOnCurrentLocation(button) {
   locationControl.addTo(map);
 }
 
+// The settings gear sits in the left column, directly below the locate button. The element
+// stays the one in index.html (its panel and checkboxes are wired by id below); Leaflet only
+// places it, so it stacks under the other controls and shares their spacing.
+{
+  const gearControl = L.control({ position: "topleft" });
+  gearControl.onAdd = () => {
+    const container = document.getElementById("map-options");
+    L.DomEvent.disableClickPropagation(container);
+    L.DomEvent.disableScrollPropagation(container);
+    return container;
+  };
+  gearControl.addTo(map);
+}
+
 // iOS Safari does not reliably synthesize Leaflet's `dblclick` event for a
 // two-finger-independent double tap. Use the touch stream directly on touch
 // devices, and disable Leaflet's parallel handler so one gesture cannot zoom
@@ -425,23 +424,6 @@ if (TOUCH_DEVICE) {
   }, { passive: true, capture: true });
 }
 
-// Leaflet measures #map once, at construction. Nothing in this file used to
-// tell it the box had changed — correct on a phone only because the viewport
-// never changes size there without a reload. It does change on rotation, and
-// it changes when this map is an iframe in a pane that appears or resizes.
-function alignStatusToAttribution() {
-  const attribution = map.getContainer().querySelector(".leaflet-control-attribution");
-  if (!attribution) return;
-  const mapRect = map.getContainer().getBoundingClientRect();
-  const attributionRect = attribution.getBoundingClientRect();
-  // Explicitly pin both horizontal edges. With only `right` set, a long
-  // fallback message makes an absolutely positioned element use its
-  // shrink-to-fit width and spill off the left side before ellipsis can take
-  // effect.
-  statusEl.style.left = `${Math.max(0, Math.ceil(mapRect.left))}px`;
-  statusEl.style.right = `${Math.max(0, Math.ceil(mapRect.right - attributionRect.left))}px`;
-}
-
 // Dynamic browser bars can change a phone's visible viewport without a
 // conventional window resize. The CSS page uses `dvh` to follow that space;
 // Leaflet still needs to be told that its container changed so its tiles and
@@ -452,7 +434,6 @@ function syncMapViewport() {
   viewportSyncFrame = requestAnimationFrame(() => {
     viewportSyncFrame = null;
     map.invalidateSize();
-    alignStatusToAttribution();
     renderStatus();
   });
 }
@@ -471,7 +452,6 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19
 }).addTo(map);
 
-requestAnimationFrame(alignStatusToAttribution);
 
 let routeNames = new Map(); // the relay's route table: names, mode, aliases
 const longNameOf = (routeId) => routeLongName(routeId, routeNames);
@@ -1357,6 +1337,8 @@ function renderHubMarkers(grouped, bounds) {
   }
 }
 
+const BAND_HUBS = new Set(["union", "civic"]);
+
 function renderHubStrip(vehicles, assignments) {
   const grouped = new Map(HUBS.map((hub) => [hub.id, { hub, rows: new Map() }]));
   const bounds = map.getBounds();
@@ -1370,15 +1352,21 @@ function renderHubStrip(vehicles, assignments) {
   }
 
   const sections = [];
+  const band = [];
   for (const { hub, rows } of grouped.values()) {
     if (!bounds.contains([hub.lat, hub.lng]) || !hubIsVisible(hub, rows)) continue;
     const counts = hubCounts(rows);
     const detailHtml = `<div class="map-hub-list">${hubRowsHtml(rows, hub)}</div>`;
-    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading"><span class="map-hub-name">${hubEscape(hub.name)}</span></div>${detailHtml}</section>`);
+    (BAND_HUBS.has(hub.id) ? band : sections).push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading"><span class="map-hub-name">${hubEscape(hub.name)}</span></div>${detailHtml}</section>`);
   }
   renderHubMarkers(grouped, bounds);
-  mapHubStrip.innerHTML = sections.join("");
-  mapHubStrip.hidden = sections.length === 0;
+  // Union Station and Civic Center share one full-width band flush with the top edge;
+  // the left controls start below it (--top-band, read by app.css).
+  const bandHtml = band.length ? `<div class="map-hub-band">${band.join("")}</div>` : "";
+  mapHubStrip.innerHTML = bandHtml + sections.join("");
+  mapHubStrip.hidden = !bandHtml && sections.length === 0;
+  const bandEl = mapHubStrip.querySelector(".map-hub-band");
+  document.documentElement.style.setProperty("--top-band", bandEl ? `${bandEl.offsetHeight}px` : "0px");
 }
 
 // Vehicles report their true position, always — nothing here nudges a badge
@@ -1899,9 +1887,10 @@ const relay = createRelay({
   onTrip: onTripReply,
   onAlive: () => { lastUpdateAt = Date.now(); },
   onConnection: (up) => {
-    if (up) { lastNote = ""; return; }
+    socketDown = !up;
+    if (up) { renderStatus(); return; }
     if (lastVehicleCount === null) setStatus("Connecting…");
-    else { lastNote = " · reconnecting"; renderStatus(); }
+    else renderStatus();
   }
 });
 

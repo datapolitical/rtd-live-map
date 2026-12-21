@@ -69,7 +69,7 @@ for (const width of WIDTHS) {
 }
 
 // --- Close-ups at 402 wide ------------------------------------------------------
-const extras = { markers: null, hubExpanded: null, stationBadge: null, notes: [] };
+const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: null, notes: [] };
 {
   const context = await browser.newContext({ viewport: { width: 402, height: 800 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
   const page = await context.newPage();
@@ -81,6 +81,14 @@ const extras = { markers: null, hubExpanded: null, stationBadge: null, notes: []
   };
   try {
     await ready();
+    // The whole top of the page (station band and the left controls under it) and the bottom edge.
+    await page.screenshot({ path: out("top-402.png"), clip: { x: 0, y: 0, width: 402, height: 320 } });
+    await page.screenshot({ path: out("bottom-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
+    extras.layout = await page.evaluate(() => {
+      const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) }; };
+      const status = document.getElementById("map-status");
+      return { band: r(".map-hub-band"), zoom: r(".leaflet-control-zoom"), locate: r(".map-location-button"), gear: r("#map-options-toggle"), statusHidden: status ? status.hidden : null };
+    });
     // Real markers, one close crop per heading found on screen.
     const found = await page.evaluate(() => {
       const seen = new Map();
