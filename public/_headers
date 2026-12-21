@@ -1,6 +1,6 @@
 /*
   Cache-Control: public, max-age=0, must-revalidate
-  Content-Security-Policy: default-src 'self'; connect-src 'self' https://tiles.openfreemap.org https://protomaps.github.io wss://rtd-live-map.pages.dev wss://*.rtd-live-map.pages.dev wss://live.chrisfnicholson.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tiles.openfreemap.org; script-src 'self' 'sha256-RvYNrt19qUrzH6X40c8iww1nUwHkHxUGg348jtB/HtQ='; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://tiles.openfreemap.org https://protomaps.github.io wss://rtd-live-map.pages.dev wss://*.rtd-live-map.pages.dev wss://live.chrisfnicholson.com; img-src 'self' data: blob: https://tiles-r2.chrisfnicholson.com https://*.tile.openstreetmap.org https://tiles.openfreemap.org; script-src 'self' 'sha256-RvYNrt19qUrzH6X40c8iww1nUwHkHxUGg348jtB/HtQ='; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
   Permissions-Policy: geolocation=(self), camera=(), microphone=()

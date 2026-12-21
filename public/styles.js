@@ -53,6 +53,17 @@
     });
   });
 
+  // The same archives (2x WebP q80) served from R2 by a Worker on its own domain that answers /NAME/z/x/y.webp
+  // and keeps every tile in Cloudflare's cache, so R2 is read only on a miss.
+  var R2_HOST = "https://tiles-r2.chrisfnicholson.com/";
+  ["dark", "light"].forEach(function (look) {
+    STYLES.push({
+      id: "ownr2-" + look + "-2x-webp-q80", label: "Own " + look + " 2x R2", dark: look === "dark", kind: "own-r2", look: look,
+      url: "/tiles/own-pm/" + look + "/2x/webp-q80/",
+      note: "Our own " + look + " raster tiles, 2x WebP q80, from R2 through a caching Worker"
+    });
+  });
+
   var params = new URLSearchParams(location.search);
   var chosen = STYLES.find(function (s) { return s.id === params.get("style"); }) || STYLES[0];
   var center = [39.7527, -104.9996]; // Union Station
@@ -154,6 +165,24 @@
     start = Promise.resolve().then(function () {
       libsReady();
       var t = L.tileLayer(chosen.url, {
+        attribution: OWN_ATTR, tileSize: 256, minNativeZoom: 10, maxNativeZoom: 16, maxZoom: 18,
+        errorTileUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+      });
+      t.once("load", done);
+      t.addTo(map);
+    });
+  } else if (chosen.kind === "own-r2") {
+    start = fetch(chosen.url + "archives.json").then(function (r) { return r.json(); }).then(function (manifest) {
+      libsReady();
+      var R2Layer = L.TileLayer.extend({
+        getTileUrl: function (c) {
+          var z = this._getZoomForUrl();
+          var a = manifest.archives.find(function (x) { return z >= x.minZoom && z <= x.maxZoom; });
+          if (!a) return "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+          return R2_HOST + chosen.look + "-2x-" + a.file.replace(/\.pmtiles$/, "") + "/" + z + "/" + c.x + "/" + c.y + ".webp";
+        }
+      });
+      var t = new R2Layer("", {
         attribution: OWN_ATTR, tileSize: 256, minNativeZoom: 10, maxNativeZoom: 16, maxZoom: 18,
         errorTileUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
       });
