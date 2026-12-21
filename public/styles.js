@@ -34,30 +34,31 @@
   var run = { mode: "default", bytes: 0, tiles: 0, since: 0 };
   var packedOk = !/\.pages\.dev$/.test(location.hostname);
   var pmState = {};
-  function Source(url) { this.url = url; }
-  Source.prototype.getKey = function () { return this.url; };
-  Source.prototype.getBytes = function (offset, length, signal) {
-    var url = this.url;
-    return fetch(url, { signal: signal, cache: run.mode, headers: { range: "bytes=" + offset + "-" + (offset + length - 1) } }).then(function (res) {
-      if (res.status !== 206 && res.status !== 200) throw new Error("range " + res.status);
-      return res.arrayBuffer().then(function (buf) {
-        run.bytes += res.status === 206 ? buf.byteLength : length; // a server that ignores ranges sends all of it; count what was asked for
-        return { data: res.status === 206 ? buf : buf.slice(offset, offset + length) };
-      });
-    });
-  };
   function packedReader(look) {
     if (pmState[look]) return pmState[look];
-    pmState[look] = Promise.all([
-      import("/vendor/pmtiles.mjs"),
-      fetch("/tiles/manifest/" + look + ".json", { cache: run.mode }).then(function (r) { return r.json(); })
-    ]).then(function (parts) {
-      var lib = parts[0], archives = parts[1].archives, open = {};
+    pmState[look] = fetch("/tiles/manifest/" + look + ".json", { cache: run.mode }).then(function (r) { return r.json(); }).then(function (m) {
+      return fetch("/tiles/pm/" + look + "/" + m.index, { cache: run.mode }).then(function (r) { return r.json(); });
+    }).then(function (idx) {
+      var where = new Map();
+      idx.archives.forEach(function (a) {
+        var x = 0, y = 0, end = 0;
+        for (var i = 0; i < a.x.length; i++) {
+          x += a.x[i]; y += a.y[i];
+          var off = end + a.o[i];
+          where.set(x * 131072 + y, [a.file, off, a.l[i]]);
+          end = off + a.l[i];
+        }
+      });
       return function (x, y) {
-        var a = archives.find(function (f) { var b = f.bounds; return !b || (x >= b[0] && x < b[2] && y >= b[1] && y < b[3]); });
-        if (!a) return Promise.resolve(null);
-        var pm = open[a.file] || (open[a.file] = new lib.PMTiles(new Source("/tiles/pm/" + look + "/" + a.file)));
-        return pm.getZxy(16, x, y).then(function (t) { return t ? new Blob([t.data], { type: "image/webp" }) : null; });
+        var w = where.get(x * 131072 + y);
+        if (!w) return Promise.resolve(null);
+        return fetch("/tiles/pm/" + look + "/" + w[0], { cache: run.mode, headers: { range: "bytes=" + w[1] + "-" + (w[1] + w[2] - 1) } }).then(function (res) {
+          if (res.status !== 206 && res.status !== 200) throw new Error("range " + res.status);
+          return res.arrayBuffer().then(function (buf) {
+            run.bytes += res.status === 206 ? buf.byteLength : w[2];
+            return new Blob([res.status === 206 ? buf : buf.slice(w[1], w[1] + w[2])], { type: "image/webp" });
+          });
+        });
       };
     });
     return pmState[look];
@@ -106,7 +107,7 @@
       map.getContainer().style.background = opt.ground;
       var layer = makeLayer(opt);
       current = { opt: opt, layer: layer };
-      var t0 = performance.now();
+      var t0;
       var done = false;
       function finish() {
         if (done) return;
@@ -120,8 +121,14 @@
         resolve({ ms: ms, kb: Math.round((mode === "reload" ? run.bytes : sent) / 1024), tiles: run.tiles });
       }
       layer.once("load", finish);
-      layer.addTo(map);
-      setTimeout(finish, 30000);
+      // The live map reads the zoom 16 index when idle after its first paint, so it is in before the first zoom 16
+      // screen: here it is fetched (same cache mode) before the clock starts.
+      var ready = opt.kind === "own" && packedOk && map.getZoom() >= 16 ? packedReader(opt.look).catch(function () {}) : Promise.resolve();
+      ready.then(function () {
+        t0 = performance.now();
+        layer.addTo(map);
+        setTimeout(finish, 30000);
+      });
     });
   }
 

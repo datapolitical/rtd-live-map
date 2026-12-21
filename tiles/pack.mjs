@@ -6,7 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { buildPMTiles } from "./pmtiles-writer.mjs";
+import zlib from "node:zlib";
+import { buildPMTiles, zxyToTileId } from "./pmtiles-writer.mjs";
 
 const [renderedDir, outDir] = process.argv.slice(2).map((p) => path.resolve(p));
 const SPLIT_BYTES = 20 * 1024 * 1024;
@@ -131,19 +132,36 @@ for (const style of fs.readdirSync(renderedDir)) {
   const dest = path.join(outDir, "pm", style);
   fs.mkdirSync(dest, { recursive: true });
   const archives = [];
+  const indexArchives = [];
   for (const area of splitBySize(packed, SPLIT_BYTES, MAX_ARCHIVE_BYTES)) {
-    const buf = buildPMTiles(area.tiles, { tileType: WEBP, rawTiles: true });
+    const layout = {};
+    const buf = buildPMTiles(area.tiles, { tileType: WEBP, rawTiles: true, layout });
+    const byId = new Map(layout.tiles.map((t) => [t.tileId, t]));
     const file = `z${PACK_FROM}${area.suffix}-${createHash("sha256").update(buf).digest("hex").slice(0, 12)}.pmtiles`;
     fs.writeFileSync(path.join(dest, file), buf);
+    // Columns for the direct index: tile x and y (deltas), byte offset (delta from the end of the previous tile), length.
+    const cols = { x: [], y: [], o: [], l: [] };
+    let px = 0, py = 0, pend = 0;
+    for (const t of [...area.tiles].sort((a, b) => zxyToTileId(a.z, a.x, a.y) - zxyToTileId(b.z, b.x, b.y))) {
+      const e = byId.get(zxyToTileId(t.z, t.x, t.y));
+      cols.x.push(t.x - px); cols.y.push(t.y - py); cols.o.push(e.offset - pend); cols.l.push(e.length);
+      px = t.x; py = t.y; pend = e.offset + e.length;
+    }
+    indexArchives.push({ file, ...cols });
     archives.push({
       file, minZoom: Math.min(...area.tiles.map((t) => t.z)), maxZoom: Math.max(...area.tiles.map((t) => t.z)),
       ...(area.bounds ? { refZoom: area.refZoom, bounds: area.bounds } : {}), _bytes: buf.length
     });
   }
+  // One small hashed file holds every archive's tile positions, so the page reads a tile with one range request.
+  const indexJson = JSON.stringify({ version: 1, archives: indexArchives });
+  const indexFile = `index-${createHash("sha256").update(indexJson).digest("hex").slice(0, 12)}.json`;
+  fs.writeFileSync(path.join(dest, indexFile), indexJson);
   fs.mkdirSync(path.join(outDir, "manifest"), { recursive: true });
-  fs.writeFileSync(path.join(outDir, "manifest", `${style}.json`), JSON.stringify({ version: 1, ext: "webp", archives: archives.map(({ _bytes, ...a }) => a) }) + "\n");
+  fs.writeFileSync(path.join(outDir, "manifest", `${style}.json`), JSON.stringify({ version: 2, ext: "webp", index: indexFile, archives: archives.map(({ _bytes, ...a }) => a) }) + "\n");
   report[style] = {
     looseFiles: loose, looseMB: +(looseBytes / 1048576).toFixed(1), packedTiles: packed.length,
+    indexKB: +(Buffer.byteLength(indexJson) / 1024).toFixed(1), indexGzipKB: +(zlib.gzipSync(indexJson).length / 1024).toFixed(1), indexBrotliKB: +(zlib.brotliCompressSync(indexJson).length / 1024).toFixed(1),
     archives: archives.length, archiveMB: archives.map((a) => +(a._bytes / 1048576).toFixed(1))
   };
 }

@@ -83,9 +83,10 @@ shows its plain background.
 
 - Zoom 10-15 are loose files under `/tiles/img/<style>/<z>/<x>/<y>.webp`.
 - Zoom 16 is packed into a few PMTiles archives under 25 MiB each (Cloudflare Pages' file
-  limit) at `/tiles/pm/<style>/`, named in `/tiles/manifest/<style>.json`. The reader
-  (`public/vendor/pmtiles.mjs`) is loaded only when the map first reaches zoom 16, and the
-  archives are read by range request, which works on the custom domains but not on
+  limit) at `/tiles/pm/<style>/`, named in `/tiles/manifest/<style>.json`. That file names one
+  small hashed index (`index-<hash>.json`, every tile's archive, byte offset and length)
+  that the page fetches when idle after its first paint, for the style in use; a zoom 16
+  tile is then one range request into its archive. Range requests work on the custom domains but not on
   `*.pages.dev` (there the map stops at zoom 15).
 - Nothing is committed. The `tiles` workflow (Actions, Run workflow; also the first of each
   month) draws everything and publishes it as the asset `tiles.tar` of the release `tiles`;

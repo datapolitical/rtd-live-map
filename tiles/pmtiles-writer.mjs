@@ -216,6 +216,11 @@ export function buildPMTiles(tiles, options = {}) {
   view.setInt32(119, Math.round(centerLon * 1e7), true);
   view.setInt32(123, Math.round(centerLat * 1e7), true);
 
+  // For a direct index: where each tile's bytes sit in the file (tileDataOffset + the tile's offset in the data).
+  if (options.layout) {
+    options.layout.tiles = entryList.map((e) => ({ tileId: e.tileId, offset: tileDataOffset + e.offset, length: e.length }));
+  }
+
   compressedRoot.copy(buf, rootDirOffset);
   compressedMeta.copy(buf, metaOffset);
   if (compressedLeaves.length) compressedLeaves.copy(buf, leafDirOffset);

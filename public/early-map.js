@@ -4,8 +4,8 @@
 // pick; map.js adopts window.__earlyMap and carries on from there. A classic script on purpose:
 // nothing it needs is a module.
 // Our own map tiles (see tiles/ and .github/workflows/tiles.yml). Light and dark follow the phone's setting.
-// Zoom 10-15 are plain image files, zoom 16 comes out of PMTiles archives by range request; the reader for those
-// is fetched only when the map first reaches zoom 16. Outside the tiles that exist (public/tile-coverage.js)
+// Zoom 10-15 are plain image files, zoom 16 comes out of PMTiles archives by range request; the index that says where
+// each tile sits is fetched when the page is idle after its first paint. Outside the tiles that exist (public/tile-coverage.js)
 // nothing is requested and the map shows its plain background.
 window.__rtdTiles = function (L, map) {
   var coverage = (window.RTD_TILE_COVERAGE || { zooms: {} }).zooms;
@@ -26,24 +26,39 @@ window.__rtdTiles = function (L, map) {
   // The archives are read by range request, which Cloudflare's *.pages.dev addresses do not honour (they send the
   // whole file); there the map stops at zoom 15 and scales it up.
   var packed = !/\.pages\.dev$/.test(location.hostname);
+  // Zoom 16: one small hashed file (the index) lists where every tile sits in its archive, so a tile costs one
+  // range request. It is fetched when the map is idle after the first paint, for the style in use only.
   var reader = null;
   function loadReader(style) {
     if (reader && reader.style === style) return reader.ready;
-    var archives = {};
-    var ready = Promise.all([
-      import("/vendor/pmtiles.mjs"),
-      fetch("/tiles/manifest/" + style + ".json").then(function (r) { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); })
-    ]).then(function (parts) {
-      var lib = parts[0], manifest = parts[1].archives;
-      return function (x, y) {
-        var found = manifest.find(function (a) { var b = a.bounds; return !b || (x >= b[0] && x < b[2] && y >= b[1] && y < b[3]); });
-        if (!found) return Promise.resolve(null);
-        var pm = archives[found.file] || (archives[found.file] = new lib.PMTiles("/tiles/pm/" + style + "/" + found.file));
-        return pm.getZxy(16, x, y).then(function (t) { return t ? t.data : null; });
-      };
-    });
+    var ready = fetch("/tiles/manifest/" + style + ".json").then(function (r) { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); })
+      .then(function (m) { return fetch("/tiles/pm/" + style + "/" + m.index).then(function (r) { if (!r.ok) throw new Error("index " + r.status); return r.json(); }); })
+      .then(function (idx) {
+        var where = new Map();
+        idx.archives.forEach(function (a) {
+          var x = 0, y = 0, end = 0;
+          for (var i = 0; i < a.x.length; i++) {
+            x += a.x[i]; y += a.y[i];
+            var off = end + a.o[i];
+            where.set(x * 131072 + y, [a.file, off, a.l[i]]);
+            end = off + a.l[i];
+          }
+        });
+        return function (x, y) {
+          var w = where.get(x * 131072 + y);
+          if (!w) return Promise.resolve(null);
+          return fetch("/tiles/pm/" + style + "/" + w[0], { headers: { range: "bytes=" + w[1] + "-" + (w[1] + w[2] - 1) } }).then(function (res) {
+            if (res.status !== 206 && res.status !== 200) throw new Error("range " + res.status);
+            return res.arrayBuffer().then(function (buf) { return res.status === 206 ? buf : buf.slice(w[1], w[1] + w[2]); });
+          });
+        };
+      });
     reader = { style: style, ready: ready };
     return ready;
+  }
+  if (packed) {
+    var warm = function () { loadReader(look()).catch(function () { reader = null; }); };
+    if (window.requestIdleCallback) setTimeout(function () { window.requestIdleCallback(warm, { timeout: 4000 }); }, 1500); else setTimeout(warm, 3000);
   }
   var Layer = L.TileLayer.extend({
     getTileUrl: function (c) { return "/tiles/img/" + look() + "/" + c.z + "/" + c.x + "/" + c.y + ".webp"; },

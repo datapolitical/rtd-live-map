@@ -55,5 +55,26 @@ for (const z of ZOOMS) for (const id of IDS) {
   if (!r.length) { md += `| ${z} | ${id} | no result | | | | |\n`; continue; }
   md += `| ${z} | ${id} | ${med(r.map((x) => x.cold.ms))} | ${med(r.map((x) => x.cold.kb))} | ${med(r.map((x) => x.cold.tiles))} | ${med(r.map((x) => x.warm.ms))} | ${med(r.map((x) => x.warm.kb))} |\n`;
 }
+// The zoom 16 range requests on repeat: are they cached at the edge (cf-cache-status), and how big is the index?
+md += "\n| style | index KB (as sent) | index file | 1st range cf-cache-status | 2nd | 3rd | range ms (3rd) |\n|---|---:|---|---|---|---|---:|\n";
+for (const look of ["light", "dark"]) {
+  try {
+    const m = await (await fetch(`${base}/tiles/manifest/${look}.json`, { cache: "no-store" })).json();
+    const ires = await fetch(`${base}/tiles/pm/${look}/${m.index}`, { cache: "no-store", headers: { "accept-encoding": "gzip, br" } });
+    const raw = await ires.arrayBuffer();
+    const idx = JSON.parse(new TextDecoder().decode(raw));
+    const a = idx.archives[0];
+    const o = a.o[0], l = a.l[0];
+    const st = []; let t3 = 0;
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      const r = await fetch(`${base}/tiles/pm/${look}/${a.file}`, { headers: { range: `bytes=${o}-${o + l - 1}` } });
+      await r.arrayBuffer();
+      t3 = Math.round(performance.now() - t);
+      st.push(`${r.status} ${r.headers.get("cf-cache-status") || "-"}`);
+    }
+    md += `| ${look} | ${Math.round(raw.byteLength / 1024)} decoded, ${ires.headers.get("content-length") || "?"} B on the wire (${ires.headers.get("content-encoding") || "none"}) | ${m.index} | ${st.join(" | ")} | ${t3} |\n`;
+  } catch (e) { md += `| ${look} | error: ${String(e.message || e)} | | | | | |\n`; }
+}
 await writeFile(path.join(outDir, "results.md"), md);
 console.log(md);
