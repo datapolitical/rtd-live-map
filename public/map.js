@@ -6,6 +6,7 @@ import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
 import { createRelay, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { createFreeRideTracker } from "/freeride.mjs";
+import { startOffline } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
@@ -17,7 +18,7 @@ import {
 // so nothing is fetched to colour a badge. Route names come from the relay (see onRelayState).
 
 // Performance marks (read by ?perf=1, see perf.mjs, and by scripts/perf-run.mjs). Each is one cheap call.
-performance.mark("leaflet-ready");
+if (!performance.getEntriesByName("leaflet-ready").length) performance.mark("leaflet-ready");
 let decodedOnce = false;
 let decodeMs = 0; // how long the last frame took to gunzip and parse
 const updateLog = (window.__updateLog = []); // one row per relay state: when, decode ms, process ms, sizes
@@ -50,8 +51,39 @@ let lastDrawnCount = 0;
 let firstMessageAt = null; // performance.now() of the first relay message this page saw
 let socketOpenAt = null; // performance.now() when the socket opened, when this page saw it open
 const PAGE_LOADED_AT = new Date();
+// The last relay snapshot, kept in localStorage and drawn at once on the next open, dimmed and marked
+// "Last seen ... ago" until the live snapshot replaces it. Not used when older than ten minutes.
+const SNAPSHOT_KEY = "rtd-last-snapshot";
+const SNAPSHOT_MAX_AGE_MS = 10 * 60_000;
+const SNAPSHOT_SAVE_EVERY_MS = 15_000;
+let snapshotAt = null; // epoch ms of the snapshot on screen; null once live data replaces it
+let lastSnapshotSaveAt = 0;
+function ageWords(seconds) {
+  return seconds < 90 ? `${Math.max(0, seconds)}s` : `${Math.round(seconds / 60)} min`;
+}
+function saveSnapshot(state) {
+  if (!state?.vehicles?.list?.length) return;
+  try {
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ t: Date.now(), routes: state.routes ?? null, vehicles: { at: state.vehicles.at ?? 0, list: state.vehicles.list, uncertain: state.vehicles.uncertain ?? [] } }));
+    lastSnapshotSaveAt = Date.now();
+  } catch { /* storage full or private mode: the next open just starts without one */ }
+}
+function readSnapshot() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || "null");
+    if (!saved || !Number.isFinite(saved.t) || !Array.isArray(saved.vehicles?.list) || !saved.vehicles.list.length) return null;
+    const age = Date.now() - saved.t;
+    return age >= 0 && age <= SNAPSHOT_MAX_AGE_MS ? saved : null;
+  } catch { return null; }
+}
+
 function renderStatus() {
   if (lastVehicleCount === null) return; // still on the initial "Loading vehicles…" text
+  if (snapshotAt !== null) {
+    const age = ageWords(Math.round((Date.now() - snapshotAt) / 1000));
+    setStatus(`Last seen ${age} ago · connecting…`, "old", `Showing vehicles as they were ${age} ago while the live data connects`);
+    return;
+  }
   const pill = statusPill({
     ageSeconds: lastUpdateAt === null ? NaN : (Date.now() - lastUpdateAt) / 1000,
     socketDown,
@@ -185,11 +217,13 @@ function locationReading(position) {
   };
 }
 
-const map = L.map("map", {
+// early-map.js normally built the map (and started the tiles) as soon as Leaflet loaded; build it here
+// only if that script did not run.
+const map = window.__earlyMap || L.map("map", {
   // Zooming out further would draw the whole network at once.
   minZoom: 9
 }).setView(initialCenter, initialZoom);
-performance.mark("map-created");
+if (!window.__earlyMap) performance.mark("map-created");
 
 // Keep the last location we know about so the locate control can return to
 // the same place. A click may refresh this with a newer browser fix.
@@ -469,14 +503,25 @@ window.visualViewport?.addEventListener("resize", syncMapViewport);
 // zoom and read bounds. Also handy from a browser console when debugging.
 window.__leafletMap = map;
 
-L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  // Required by OSM's tile usage policy (operations.osmfoundation.org/policies/tiles):
-  // visible attribution, standard link back to openstreetmap.org/copyright.
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  maxZoom: 19
-}).once("tileload", () => performance.mark("first-tile")).once("load", () => performance.mark("tiles-loaded")).addTo(map);
-document.fonts?.load('400 14px "Noto Sans"').then(() => performance.mark("font-ready"), () => {});
-
+if (!window.__earlyMap) {
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    // Required by OSM's tile usage policy (operations.osmfoundation.org/policies/tiles):
+    // visible attribution, standard link back to openstreetmap.org/copyright.
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19,
+    crossOrigin: true
+  }).once("tileload", () => performance.mark("first-tile")).once("load", () => performance.mark("tiles-loaded")).addTo(map);
+}
+// The font stylesheet is off until the first vehicles are drawn (it would share the link with Leaflet).
+let fontsOn = false;
+function loadFonts() {
+  if (fontsOn) return;
+  fontsOn = true;
+  const sheet = document.getElementById("fonts-css");
+  if (sheet) sheet.media = "all";
+  document.fonts?.load('400 14px "Noto Sans"').then(() => performance.mark("font-ready"), () => {});
+}
+window.addEventListener("load", () => setTimeout(loadFonts, 2500));
 
 requestAnimationFrame(alignStatusToAttribution);
 
@@ -1841,7 +1886,7 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); }
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFonts, 0); }
 }
 
 // --- The relay ----------------------------------------------------------------
@@ -1877,9 +1922,12 @@ function applyFallbacks(vehicle, freeRideTargets) {
   }
 }
 
+let liveMarked = false;
 function onRelayState(state) {
   const startedAt = performance.now();
   processRelayState(state);
+  if (!liveMarked && snapshotAt === null) { liveMarked = true; performance.mark("first-live-vehicles"); }
+  if (Date.now() - lastSnapshotSaveAt >= SNAPSHOT_SAVE_EVERY_MS) saveSnapshot(state);
   const row = { at: Math.round(startedAt), decodeMs: Math.round(decodeMs * 10) / 10, processMs: Math.round((performance.now() - startedAt) * 10) / 10, vehicles: state.vehicles.list.length, markers: markers.size };
   if (updateLog.length < 200) updateLog.push(row);
 }
@@ -1906,6 +1954,17 @@ function paintVehicles() {
   renderStatus();
 }
 
+// Draw the saved snapshot now, before the relay's own frames are handled (they run after this code).
+{
+  const saved = readSnapshot();
+  if (saved) {
+    snapshotAt = saved.t;
+    document.body.classList.add("showing-snapshot");
+    processRelayState({ seq: 0, at: saved.t, routes: saved.routes, vehicles: saved.vehicles });
+    performance.mark("snapshot-drawn");
+  }
+}
+
 const relay = createRelay({
   url: relayUrl.href,
   early: window.__early,
@@ -1918,7 +1977,9 @@ const relay = createRelay({
     return message;
   },
   onTrip: onTripReply,
-  onAlive: () => { lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now(); },
+  onAlive: () => {
+    if (snapshotAt !== null) { snapshotAt = null; document.body.classList.remove("showing-snapshot"); }
+    lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now(); },
   onConnection: (up) => {
     socketDown = !up;
     if (up) { renderStatus(); return; }
@@ -1952,6 +2013,14 @@ document.addEventListener("visibilitychange", () => {
   relay.reopen();
 });
 
+// Keep the snapshot fresh when the page is put away (updates save it at most every 15 s while it is open).
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && snapshotAt === null) saveSnapshot(relay.state); });
+window.addEventListener("pagehide", () => { if (snapshotAt === null) saveSnapshot(relay.state); });
+
+// The offline helper (sw.js): opens the page from the phone's cache, fetches the next version in the
+// background and switches to it on the next open (at once if this build is over 24 hours old).
+startOffline({ builtAt: Date.parse(BUILD_TIME), commit: BUILD_COMMIT });
+
 // ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
 if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");
 
@@ -1977,6 +2046,8 @@ function debugInfo() {
     `socket open: ${ms(socketOpenAt)} after navigation start${socketOpenAt == null ? " (already open when the page script ran, or never)" : ""}`,
     `first message: ${ms(firstMessageAt)} after navigation start`,
     `first vehicles drawn: ${ms(perf.firstVehicle)} after navigation start`,
+    `snapshot on screen: ${snapshotAt === null ? "no" : `yes, saved ${new Date(snapshotAt).toISOString()}`}`,
+    `offline helper: ${navigator.serviceWorker?.controller ? "running this page" : "not running this page"}`,
     `early socket started: ${ms(early?.t0)} after navigation start`
   ];
   if (marks.length) lines.push(`performance marks: ${marks.map((mark) => `${mark.name}=${Math.round(mark.startTime)}`).join(", ")}`);

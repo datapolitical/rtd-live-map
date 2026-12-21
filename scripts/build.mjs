@@ -31,12 +31,18 @@ const REFERENCE_PATTERNS = {
 };
 const kindOf = (file) => (/\.m?js$/.test(file) ? "js" : file.endsWith(".css") ? "css" : file.endsWith(".html") ? "html" : null);
 
+// The offline helper keeps its own name (the browser looks for exactly that file) and changes with every deploy.
+const UNHASHED = new Set(["sw.js"]);
+
+// Static imports only (the ?perf overlay is a dynamic import, fetched only on request).
+const STATIC_IMPORT = /(?:\bimport|\bexport)\s*(?:[^"'`;()]*?\sfrom\s*)?(["'])([^"'\n]+)\1/g;
+
 export function build({ src, dist, commit, builtAt }) {
   rmSync(dist, { recursive: true, force: true });
   cpSync(src, dist, { recursive: true });
   const posix = (file) => path.relative(dist, file).split(path.sep).join("/");
   const files = walk(dist);
-  const hashable = new Set(files.filter((f) => HASHED.test(f)).map(posix));
+  const hashable = new Set(files.filter((f) => HASHED.test(f)).map(posix).filter((rel) => !UNHASHED.has(rel)));
   const finalName = new Map(); // old relative path -> hashed relative path
 
   const resolveRef = (fromRel, spec) => {
@@ -90,17 +96,46 @@ export function build({ src, dist, commit, builtAt }) {
   const indexPath = path.join(dist, "index.html");
   let html = rewrite("index.html", readFileSync(indexPath, "utf8"));
   html = html.replace(/(<meta name="build-info" content=")[^"]*(")/, `$1${commit};${builtAt}$2`);
+  // Every module map.js needs, however deep, announced in the head under its fingerprinted name, so the browser
+  // fetches them all in one round instead of finding each one only when its importer arrives. Worked out
+  // from the files, so it cannot drift from the code.
+  const preload = moduleGraph(src, "map.js", resolveRef).map((rel) => `<link rel="modulepreload" href="/${finalName.get(rel)}" />`);
+  html = html.replace("<!--modulepreload-->", preload.join("\n    "));
   writeFileSync(indexPath, html);
+
+  // The offline helper: this deploy's commit and every fingerprinted file it should keep.
+  const swPath = path.join(dist, "sw.js");
+  const sw = readFileSync(swPath, "utf8");
+  const swFiles = [...finalName.values()].map((rel) => "/" + rel).sort();
+  const swOut = sw.replace(/^const BUILD = .*; \/\/ @build$/m, `const BUILD = ${JSON.stringify({ commit, files: swFiles })}; // @build`);
+  if (swOut === sw && commit !== "dev") throw new Error("sw.js has no @build line");
+  writeFileSync(swPath, swOut);
 
   // Headers: security headers everywhere; Cache-Control per file, never stacked from two rules.
   const base = readFileSync(path.join(src, "_headers"), "utf8");
   const common = base.split(/\n\s*\n/)[0].split("\n").filter((line) => !/^\s*Cache-Control:/i.test(line)).join("\n");
-  const revalidate = ["/", "/index.html", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
+  const revalidate = ["/", "/index.html", "/sw.js", "/sw-off", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
   const rules = [common];
   for (const p of revalidate) rules.push(`${p}\n  Cache-Control: no-cache`);
   for (const hashed of [...finalName.values()].sort()) rules.push(`/${hashed}\n  Cache-Control: public, max-age=31536000, immutable`);
   writeFileSync(path.join(dist, "_headers"), rules.join("\n\n") + "\n");
   return { files: Object.fromEntries(finalName), commit, builtAt };
+}
+
+/** map.js and everything it imports, in the order found (original names under src). */
+export function moduleGraph(src, entry, resolveRef) {
+  const seen = [];
+  const visit = (rel) => {
+    if (seen.includes(rel)) return;
+    seen.push(rel);
+    const text = readFileSync(path.join(src, rel), "utf8");
+    for (const match of text.matchAll(STATIC_IMPORT)) {
+      const target = resolveRef(rel, match[2]);
+      if (target && /\.m?js$/.test(target)) visit(target);
+    }
+  };
+  visit(entry);
+  return seen;
 }
 
 function gitCommit(root) {

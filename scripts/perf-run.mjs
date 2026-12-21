@@ -23,7 +23,7 @@ const PROFILES = [
   { id: "chromium-slow4g", engine: "chromium", label: "Chromium, slow 4G (1.6 Mbps, 150 ms RTT, CPU 4x)", net: { latency: 150, down: 1.6e6 / 8, up: 0.75e6 / 8 }, cpu: 4 },
   { id: "webkit-none", engine: "webkit", label: "WebKit 402 wide, no throttle" }
 ];
-const MARKS = ["ws-start", "ws-open", "first-message", "first-decoded", "leaflet-ready", "map-created", "first-vehicles", "first-tile", "tiles-loaded", "font-ready"];
+const MARKS = ["ws-start", "ws-open", "first-message", "first-decoded", "leaflet-ready", "map-created", "snapshot-drawn", "first-vehicles", "first-live-vehicles", "first-tile", "tiles-loaded", "font-ready"];
 const METRICS = [...MARKS, "responseEnd", "domContentLoaded", "load"];
 
 const median = (a) => { const s = a.filter((x) => x != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
@@ -70,13 +70,26 @@ async function openPage(browser, prof, ctxOpts) {
   return { context, page, cdp };
 }
 
+// Requests the browser (or the offline helper) sent to the network, with the time since the load began.
+// Used to count what a warm open fetches before the vehicles are drawn (approximate: timed by the runner).
 async function load(page, extra = {}) {
+  const log = (page.__netLog = []);
+  const t0 = Date.now();
+  const onRequest = (r) => { if (!/\.tile\.openstreetmap\.org|\/live\/|perfrun/.test(r.url()) || /perfrun/.test(r.url()) && r.isNavigationRequest()) log.push({ url: r.url().replace(target.origin, ""), t: Date.now() - t0 }); };
+  page.context().on("request", onRequest);
   await page.goto(target.href, { waitUntil: "commit" });
   // wait for vehicles, then for the tiles of the first view
   await page.waitForFunction(() => performance.getEntriesByName("first-vehicles").length > 0, null, { timeout: 120_000, polling: 100 });
   await page.waitForFunction(() => performance.getEntriesByName("tiles-loaded").length > 0, null, { timeout: 60_000, polling: 100 }).catch(() => {});
+  await page.waitForFunction(() => performance.getEntriesByName("first-live-vehicles").length > 0, null, { timeout: 30_000, polling: 100 }).catch(() => {});
   await page.waitForTimeout(extra.settleMs ?? 1500);
-  return collect(page);
+  page.context().off("request", onRequest);
+  const result = await collect(page);
+  const firstDrawn = result.marks["first-vehicles"] ?? 0;
+  result.netBeforeDraw = log.filter((x) => x.t < firstDrawn).length;
+  result.netLog = log;
+  result.swControlled = await page.evaluate(() => !!navigator.serviceWorker?.controller).catch(() => false);
+  return result;
 }
 
 const viewport = { width: 402, height: 800 };
@@ -92,7 +105,9 @@ for (const prof of PROFILES) {
     try {
       cold.push(await load(page));
       if (i === 0) await page.screenshot({ path: path.join(outDir, `${prof.id}-cold.png`) });
-      warm.push(await load(page)); // same context: HTTP cache is now full
+      // The offline helper installs after the first tiles land; wait for it, as a returning rider's phone would have.
+      await page.evaluate(() => (navigator.serviceWorker ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 15000))]) : null)).catch(() => {});
+      warm.push(await load(page)); // same context: HTTP cache and the offline helper are in place
     } catch (e) { errors.push(`run ${i}: ${e.message.split("\n")[0]}`); await page.screenshot({ path: path.join(outDir, `${prof.id}-fail-${i}.png`) }).catch(() => {}); }
     await context.close();
   }
@@ -134,6 +149,7 @@ for (const prof of PROFILES) {
       const v = runs.map((r) => (k in r.marks ? r.marks[k] : k === "responseEnd" ? r.nav?.responseEnd : k === "domContentLoaded" ? r.nav?.domContentLoaded : k === "load" ? r.nav?.load : null));
       summary[which][k] = { median: r1(median(v)), worst: r1(worst(v)), all: v.map(r1) };
     }
+    summary[which].netBeforeDraw = { median: median(runs.map((r) => r.netBeforeDraw)), all: runs.map((r) => r.netBeforeDraw), swControlled: runs.filter((r) => r.swControlled).length };
     summary[which].bytes = { median: median(runs.map((r) => r.res.reduce((a, x) => a + (x.size || 0), 0) + (r.nav?.size || 0))), requests: median(runs.map((r) => r.res.length + 1)) };
   }
   all[prof.id] = { profile: prof, runs: { cold: cold.length, warm: warm.length }, errors, summary, runtime, coldRuns: cold, warmRuns: warm };
@@ -189,6 +205,7 @@ md += "## Milestones, ms from navigation start (median / worst)\n\n";
 for (const which of ["cold", "warm"]) {
   md += `### ${which}\n\n| milestone | ${PROFILES.map((p) => p.id).join(" | ")} |\n|---|${PROFILES.map(() => "---").join("|")}|\n`;
   for (const k of METRICS) md += `| ${k} | ${PROFILES.map((p) => { const s = all[p.id]?.summary[which][k]; return s ? `${f(s.median)} / ${f(s.worst)}` : "-"; }).join(" | ")} |\n`;
+  md += `| network requests before first draw (median; runs controlled by the helper) | ${PROFILES.map((p) => { const s = all[p.id]?.summary[which].netBeforeDraw; return s ? `${f(s.median)} (${s.swControlled}/${all[p.id].runs[which]})` : "-"; }).join(" | ")} |\n`;
   md += `| transferred KB | ${PROFILES.map((p) => { const s = all[p.id]?.summary[which].bytes; return s ? `${kb(s.median)} (${s.requests} req)` : "-"; }).join(" | ")} |\n\n`;
 }
 for (const p of PROFILES) {
