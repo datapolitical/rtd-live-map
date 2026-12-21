@@ -9,8 +9,8 @@ import { createFreeRideTracker } from "/freeride.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
-  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, hubEscape, isRail,
-  lightState, routeLineLatLngs, routeLongName, routeNamesFrom
+  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, hubEscape, isRail,
+  lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
 // Route colours and the Platte yard outline are modules of this page (routes.mjs, facilities.mjs),
@@ -477,6 +477,7 @@ const longNameOf = (routeId) => routeLongName(routeId, routeNames);
 
 const markers = new Map(); // vehicle id -> L.Marker
 const garageMarkers = new Map(); // garage name -> aggregate L.Marker
+const expandedHubs = new Set(); // hub ids tapped open; lives for the page session only
 const hubMarkers = new Map(); // station id -> compact aggregate L.Marker
 const hubCatchmentLayers = new Map(); // station id -> subtle boundary line
 const mapHubStrip = document.getElementById("map-hub-strip");
@@ -1287,21 +1288,36 @@ function hubMapLabel(hub) {
   return hub.id === "union" ? "DUS" : hub.id === "civic" ? "Civic" : hub.id === "decatur" ? "Decatur" : hub.name;
 }
 
+// Tap a hub marker (or its strip section) to draw its vehicles one by one; tap again to fold
+// them back. Redraws from the payload already in hand, so nothing waits on the relay.
+function toggleHubExpansion(hubId) {
+  toggleHub(expandedHubs, hubId);
+  if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
+}
+
+mapHubStrip.addEventListener("click", (event) => {
+  const section = event.target.closest?.("[data-hub-id]");
+  if (section) toggleHubExpansion(section.dataset.hubId);
+});
+
 function renderHubMarkers(grouped, bounds) {
   const seen = new Set();
   for (const { hub, rows } of grouped.values()) {
     if (!bounds.contains([hub.lat, hub.lng]) || !hubIsVisible(hub, rows)) continue;
     const counts = hubCounts(rows);
-    const signature = `${counts.station}`;
+    const expanded = expandedHubs.has(hub.id);
+    const signature = `${counts.station}|${expanded ? 1 : 0}`;
     let marker = hubMarkers.get(hub.id);
-    const html = `<div class="map-hub-map-marker map-hub-map-marker-${hub.id}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><span class="map-hub-map-name">${hubEscape(hubMapLabel(hub))}</span><span class="map-hub-map-badge">${counts.station}</span></div>`;
+    const html = `<div class="map-hub-map-marker map-hub-map-marker-${hub.id}${expanded ? " map-hub-map-marker-open" : ""}" role="button" aria-expanded="${expanded}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}. ${expanded ? "Tap to hide vehicles" : "Tap to show vehicles"}"><span class="map-hub-map-name">${hubEscape(hubMapLabel(hub))}</span><span class="map-hub-map-badge">${counts.station}</span></div>`;
     const markerLatLng = [hub.markerLat ?? hub.lat, hub.markerLng ?? hub.lng];
     if (!marker) {
       marker = L.marker(markerLatLng, {
         icon: L.divIcon({ className: "map-hub-map-marker-icon", html, iconSize: [1, 1], iconAnchor: [0, 0] }),
-        interactive: false,
+        interactive: true,
+        keyboard: false,
         zIndexOffset: 1000
       }).addTo(map);
+      marker.on("click", () => toggleHubExpansion(hub.id));
       marker._hubSignature = signature;
       hubMarkers.set(hub.id, marker);
     } else {
@@ -1337,7 +1353,7 @@ function renderHubStrip(vehicles, assignments) {
     if (!bounds.contains([hub.lat, hub.lng]) || !hubIsVisible(hub, rows)) continue;
     const counts = hubCounts(rows);
     const detailHtml = `<div class="map-hub-list">${hubRowsHtml(rows, hub)}</div>`;
-    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading"><span class="map-hub-name">${hubEscape(hub.name)}</span></div>${detailHtml}</section>`);
+    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading"><span class="map-hub-name">${hubEscape(hub.name)}</span></div>${detailHtml}</section>`);
   }
   renderHubMarkers(grouped, bounds);
   mapHubStrip.innerHTML = sections.join("");
@@ -1753,9 +1769,9 @@ function renderVehicles(allVehicles) {
   const stationVehicles = hubAssignments(vehicles);
   // The relay sends the whole network; only what is near the view is drawn as markers.
   const nearView = map.getBounds().pad(0.4);
-  const mapVehicles = vehicles.filter((vehicle) => {
+  const mapVehicles = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey).filter((vehicle) => {
     const key = vehicleKey(vehicle);
-    return !stationVehicles.has(key) && (key === selected?.key || nearView.contains([vehicle.lat, vehicle.lng]));
+    return (key === selected?.key || nearView.contains([vehicle.lat, vehicle.lng]));
   });
   renderHubStrip(vehicles, stationVehicles);
   syncVehicleMarkers({
