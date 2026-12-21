@@ -1877,7 +1877,6 @@ function onRelayState(state) {
     if (!vehicle.fromRelay) applyFallbacks(vehicle, targets);
   }
   lastVehiclePayload = vehicles;
-  lastNote = "";
   paintVehicles();
 }
 
