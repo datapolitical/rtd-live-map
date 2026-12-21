@@ -21,20 +21,23 @@ const PALETTES = {
     place: "#444444", neighbourhood: "#7d7d7d", poi: "#5a4a6e", waterLabel: "#4d80c7", parkLabel: "#2f7a3a", stationLabel: "#2145c4", station: "#6b6bc4",
     stop: "#555a63", stopLine: "#ffffff"
   },
-  // Dark: same classes, black land, streets light enough to read against the blue, green and tan vehicle markers
-  // (local streets light-mid gray, arterials lighter and warmer), dark green parks, dark blue water, light labels
-  // with black halos. Nothing in the map uses the markers' blue, green or tan.
+  // Dark: black land, mid-tone streets (never brighter than the labels) so the vehicle markers and their white text
+  // are the brightest things on the screen. Hierarchy by width and lightness: local cool gray, collector lighter,
+  // arterials warm gray and wider, highways muted amber and widest. Casings are the land colour. White-ish labels
+  // with black halos read on the mid-tone streets. No buildings or paths until zoom 16, service roads only at 16.
   dark: {
-    land: "#000000", urban: "#030304", park: "#0e2a18", wild: "#0a1f10", water: "#0a2b4a",
-    building: "#101114", buildingLine: "#191a1e", hospital: "#241a1a", school: "#211f12", commercial: "#17141a", industrial: "#131218", pedestrian: "#15161a", path: "#a0766e",
+    land: "#000000", urban: "#050505", park: "#0f2a17", wild: "#0b1d11", water: "#0d2238",
+    building: "#101010", buildingLine: "#101010", buildingMin: 16, hospital: "#0a0a0a", school: "#0a0a0a", commercial: "#080808", industrial: "#070707", pedestrian: "#0a0a0a", path: "#2a2a2a", pathMin: 17,
     road: {
-      motorway: ["#ffb347", "#241606"], trunk: ["#ff9a76", "#2a120a"], primary: ["#ffd48a", "#251c08"], secondary: ["#f6e6c8", "#201a0e"],
-      tertiary: ["#d4d7dc", "#0a0a0b"], residential: ["#a7abb2", "#08080a"], service: ["#7f838a", "#08080a"]
+      motorway: ["#9a7230", "#000000"], trunk: ["#9a7230", "#000000"], primary: ["#7d7466", "#000000"], secondary: ["#7d7466", "#000000"],
+      tertiary: ["#5f646d", "#000000"], residential: ["#4a4f57", "#000000"], service: ["#2e3136", "#000000"]
     },
-    rail: "#8a8f98", railTie: "#000000", lightRail: "#c58cff", lightRailTie: "#000000",
-    labelRoad: "#eceef2", labelHighway: "#ffe2b3", halo: "#000000", haloSoft: "#000000",
-    place: "#e4e7ec", neighbourhood: "#9aa0a8", poi: "#c9bddf", waterLabel: "#8fbfe6", parkLabel: "#93c49e", stationLabel: "#c58cff", station: "#c58cff",
-    stop: "#e9eaee", stopLine: "#000000"
+    wscale: { motorway: 1.15, trunk: 1.1, primary: 1.05, secondary: 0.95, tertiary: 0.85, residential: 0.7, service: 0.7 },
+    serviceMin: 16, casingExtra: 0.8,
+    rail: "#3d3a45", railTie: "#000000", lightRail: "#7a5fb0", lightRailTie: "#000000", railScale: 0.65,
+    labelRoad: "#e6e6e6", labelHighway: "#f0e2c4", halo: "#000000", haloSoft: "#000000", haloW: 1.8,
+    place: "#9a9a9a", neighbourhood: "#8a8a8a", poi: "#8a8a8a", waterLabel: "#5f8db8", parkLabel: "#5e8a68", stationLabel: "#7a5fb0", station: "#7a5fb0",
+    stop: "#6b6b6b", stopLine: "#000000", stopScale: 0.8, dimStation: true
   }
 };
 
@@ -73,7 +76,8 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
     service: [[14, 0.4], [15, 1.3], [16, 2.6], [18, 6]]
   };
   const MINZOOM = { motorway: 9, trunk: 10, primary: 10, secondary: 11, tertiary: 12, residential: 13, service: 14 };
-  const widthOf = (key, scale = 1, extra = 0) => ramp(1.5, W[key].map(([zoom, w]) => [zoom, w * scale + (w > 0.5 ? extra : 0)]));
+  const ws = (c.wscale && c.wscale) || {};
+  const widthOf = (key, scale = 1, extra = 0) => ramp(1.5, W[key].map(([zoom, w]) => [zoom, w * (ws[key] || 1) * scale + (w > 0.5 ? extra : 0)]));
   const line = (id, filter, color, width, minzoom, extra = {}) => ({
     id, type: "line", source: "pm", "source-layer": "roads", filter, minzoom: z(minzoom),
     layout: { "line-cap": "butt", "line-join": "round", ...(extra.layout || {}) },
@@ -84,10 +88,10 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
   const roadLayers = [];
   for (const k of order) {
     const base = ["all", rd, notTunnel, CLASSES[k]];
-    roadLayers.push(line(`${k}-casing`, ["all", base, notLink], c.road[k][1], widthOf(k, 1, 1.3), Math.max(MINZOOM[k], 11)));
-    roadLayers.push(line(`${k}-link-casing`, ["all", base, isLinkRoad], c.road[k][1], widthOf(k, 0.7, 1.2), 14));
-    roadLayers.push(line(k, ["all", base, notLink], c.road[k][0], widthOf(k), MINZOOM[k]));
-    roadLayers.push(line(`${k}-link`, ["all", base, isLinkRoad], c.road[k][0], widthOf(k, 0.7), 13));
+    roadLayers.push(line(`${k}-casing`, ["all", base, notLink], c.road[k][1], widthOf(k, 1, c.casingExtra ?? 1.3), Math.max(MINZOOM[k], 11, k === "service" ? c.serviceMin || 0 : 0)));
+    roadLayers.push(line(`${k}-link-casing`, ["all", base, isLinkRoad], c.road[k][1], widthOf(k, 0.7, c.casingExtra ?? 1.2), k === "service" ? Math.max(14, c.serviceMin || 0) : 14));
+    roadLayers.push(line(k, ["all", base, notLink], c.road[k][0], widthOf(k), k === "service" ? Math.max(MINZOOM[k], c.serviceMin || 0) : MINZOOM[k]));
+    roadLayers.push(line(`${k}-link`, ["all", base, isLinkRoad], c.road[k][0], widthOf(k, 0.7), k === "service" ? Math.max(13, c.serviceMin || 0) : 13));
   }
   // The casings of every class under the fills of every class: split and reorder.
   const casings = roadLayers.filter((l) => l.id.endsWith("casing")), fills = roadLayers.filter((l) => !l.id.endsWith("casing"));
@@ -111,7 +115,7 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
         "text-font": [t.font], "text-size": t.size, "text-letter-spacing": 0.01,
         "text-padding": 1, "symbol-spacing": t.spacing, "text-max-angle": 55
       },
-      paint: { "text-color": tier === "arterial" ? ["case", ["==", ["get", "kind"], "highway"], c.labelHighway, c.labelRoad] : c.labelRoad, "text-halo-color": c.halo, "text-halo-width": 1.5 }
+      paint: { "text-color": tier === "arterial" ? ["case", ["==", ["get", "kind"], "highway"], c.labelHighway, c.labelRoad] : c.labelRoad, "text-halo-color": c.halo, "text-halo-width": c.haloW || 1.5 }
     };
   });
 
@@ -147,15 +151,15 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
     },
     // Buildings: faint, from z15.
     {
-      id: "buildings", type: "fill", source: "pm", "source-layer": "buildings", minzoom: z(15), filter: ["==", ["geometry-type"], "Polygon"],
+      id: "buildings", type: "fill", source: "pm", "source-layer": "buildings", minzoom: z(c.buildingMin || 15), filter: ["==", ["geometry-type"], "Polygon"],
       paint: { "fill-color": c.building, "fill-outline-color": c.buildingLine, "fill-opacity": 0.75 }
     },
-    line("paths", ["all", ["==", ["get", "kind"], "path"], notTunnel, ["!=", kd, "pedestrian"]], c.path, ramp(1.5, [[15, 0.7], [16, 1.2], [18, 2.2]]), 15, { paint: { "line-dasharray": [2, 1.6] } }),
+    line("paths", ["all", ["==", ["get", "kind"], "path"], notTunnel, ["!=", kd, "pedestrian"]], c.path, ramp(1.5, [[15, 0.7], [16, 1.2], [18, 2.2]]), c.pathMin || 15, { paint: { "line-dasharray": [2, 1.6] } }),
     // Heavy rail: gray with light cross ties, under the roads.
-    line("rail", ["all", ["==", ["get", "kind"], "rail"], ["!", isLight], ["!", ["has", "service"]]], c.rail, ramp(1.5, [[10, 0.5], [14, 1.4], [16, 2.2]]), 10),
+    line("rail", ["all", ["==", ["get", "kind"], "rail"], ["!", isLight], ["!", ["has", "service"]]], c.rail, ramp(1.5, [[10, 0.5], [14, 1.4], [16, 2.2]].map(([a, b]) => [a, b * (c.railScale || 1)])), 10),
     line("rail-ties", ["all", ["==", ["get", "kind"], "rail"], ["!", isLight], ["!", ["has", "service"]]], c.railTie, ramp(1.5, [[14, 0.6], [16, 1.2]]), 14, { paint: { "line-dasharray": [2, 3] } }),
     ...roads,
-    line("light-rail", ["all", ["==", ["get", "kind"], "rail"], isLight], c.lightRail, ramp(1.4, [[9, 0.8], [12, 1.4], [14, 2.2], [16, 3.4], [18, 6]]), 9),
+    line("light-rail", ["all", ["==", ["get", "kind"], "rail"], isLight], c.lightRail, ramp(1.4, [[9, 0.8], [12, 1.4], [14, 2.2], [16, 3.4], [18, 6]].map(([a, b]) => [a, b * (c.railScale || 1)])), 9),
     line("light-rail-ties", ["all", ["==", ["get", "kind"], "rail"], isLight], c.lightRailTie, ramp(1.4, [[13, 0], [14, 0.7], [16, 1.2], [18, 2]]), 13, { paint: { "line-dasharray": [2, 3] } }),
     // Names. The layers placed later win collisions: area and place names first, then street names, then stations.
     {
@@ -210,12 +214,12 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
     {
       id: "station-squares", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(13),
       filter: ["any", stopPlatform, ["all", ["==", ["get", "kind"], "station"], hasName]],
-      layout: { "icon-image": `square:${c.station}`, "icon-size": 1, "icon-allow-overlap": true, "icon-ignore-placement": true }
+      layout: { "icon-image": `square:${c.station}${c.dimStation ? ":dim" : ""}`, "icon-size": 1, "icon-allow-overlap": true, "icon-ignore-placement": true }
     },
     ...(stopsUrl ? [{
       id: "bus-stops", type: "circle", source: "stops", minzoom: z(15), filter: ["==", ["get", "kind"], "bus"],
       paint: {
-        "circle-radius": ramp(1.5, [[15, 1.7], [16, 2.8], [18, 4]]), "circle-color": c.stop,
+        "circle-radius": ramp(1.5, [[15, 1.7 * (c.stopScale || 1)], [16, 2.8 * (c.stopScale || 1)], [18, 4 * (c.stopScale || 1)]]), "circle-color": c.stop,
         "circle-stroke-color": c.stopLine, "circle-stroke-width": ramp(1.5, [[15, 0.5], [16, 0.9]])
       }
     }] : [])

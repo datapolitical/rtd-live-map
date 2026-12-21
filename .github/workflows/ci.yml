@@ -102,6 +102,15 @@ jobs:
         with:
           name: webkit-results
           path: webkit-results/
+      - run: node scripts/map-shots.mjs map-shots
+        continue-on-error: true
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-shots
+          path: map-shots/
 
   # Measurement only: the base map options page (/styles.html) in WebKit on the custom preview domain, where
   # range requests work, at three spots and zoom 13-16: first screen ms, KB and tiles for OSM and ours.

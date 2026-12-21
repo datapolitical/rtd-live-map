@@ -69,7 +69,7 @@ window.setup = (style, size) => new Promise((resolve, reject) => {
   map.on('styleimagemissing', (e) => {
     if (!e.id.startsWith('square:')) return;
     const s = 16, cv = document.createElement('canvas'); cv.width = s; cv.height = s;
-    const g = cv.getContext('2d'); g.fillStyle = e.id.slice(7); g.fillRect(3, 3, 10, 10); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.2; g.strokeRect(3, 3, 10, 10);
+    const g = cv.getContext('2d'); const [fill, mode] = e.id.slice(7).split(':'); const dim = mode === 'dim', a = dim ? 4 : 3, b = dim ? 8 : 10; g.fillStyle = fill; g.fillRect(a, a, b, b); g.strokeStyle = dim ? 'rgba(0,0,0,0.9)' : 'rgba(255,255,255,0.85)'; g.lineWidth = dim ? 1 : 1.2; g.strokeRect(a, a, b, b);
     map.addImage(e.id, g.getImageData(0, 0, s, s), { pixelRatio: 2 });
   });
   map.on('error', (e) => window.mapErrors.push(String(e && e.error && e.error.message || e)));
