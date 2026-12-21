@@ -450,13 +450,13 @@ body.map-page {
   z-index: 1000;
   height: 20px;
   box-sizing: border-box;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 3px 3px 0 0;
   background: rgba(11, 10, 9, 0.85);
   border: 1px solid var(--line-strong);
   color: var(--text-bright);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 20px;
   white-space: nowrap;
   overflow: hidden;

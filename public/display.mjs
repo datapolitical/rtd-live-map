@@ -28,7 +28,8 @@ export function statusPill({ ageSeconds, socketDown = false, shown = 0, total = 
   const known = Number.isFinite(ageSeconds);
   const sec = known ? Math.max(0, Math.round(ageSeconds)) : null;
   const age = !known ? "" : sec < 5 ? "updated just now" : `updated ${sec}s ago`;
-  const text = socketDown ? "Reconnecting…" : age || "Waiting for data…";
+  const short = !known ? "" : sec < 5 ? "now" : `${sec}s ago`; // short so the whole bar (zoom, commit, age) fits beside the attribution on a phone
+  const text = socketDown ? "Reconnecting…" : short || "Waiting for data…";
   const counts = total > shown ? `${shown} of ${total} vehicles` : `${shown} vehicles`;
   const title = `${counts}${socketDown ? " · reconnecting" : ""}${age ? ` · ${age}` : ""}`;
   return { text, title, state: socketDown ? "error" : "" };
