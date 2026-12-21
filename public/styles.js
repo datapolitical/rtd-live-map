@@ -4,7 +4,7 @@
 (function () {
   var DEMO = "/vendor/demo/";
   // Protomaps tiles cut from the 2026-12-19 daily build with `pmtiles extract`: the metro area to zoom 12
-  // and central Denver to zoom 15, written out as plain gzip z/x/y files (449 tiles).
+  // and central Denver to zoom 15, written out as plain z/x/y files (449 tiles).
   var TILES = location.origin + "/data/tiles/{z}/{x}/{y}.mvt";
   var OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
   var PM_ATTR = '<a href="https://protomaps.com">Protomaps</a> &copy; <a href="https://openstreetmap.org">OpenStreetMap</a>';

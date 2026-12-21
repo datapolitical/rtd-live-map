@@ -10,5 +10,4 @@
 
 /data/tiles/*
   Content-Type: application/x-protobuf
-  Content-Encoding: gzip
   Cache-Control: public, max-age=86400
