@@ -68,7 +68,10 @@ function saveSnapshot(state) {
     lastSnapshotSaveAt = Date.now();
   } catch { /* storage full or private mode: the next open just starts without one */ }
 }
+const COLD_LOAD = new URLSearchParams(location.search).has("cold"); // ?cold=1: measure a load with no local help
+window.__cold = COLD_LOAD;
 function readSnapshot() {
+  if (COLD_LOAD) return null;
   try {
     const saved = JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || "null");
     if (!saved || !Number.isFinite(saved.t) || !Array.isArray(saved.vehicles?.list) || !saved.vehicles.list.length) return null;
@@ -2046,6 +2049,7 @@ function debugInfo() {
     `socket open: ${ms(socketOpenAt)} after navigation start${socketOpenAt == null ? " (already open when the page script ran, or never)" : ""}`,
     `first message: ${ms(firstMessageAt)} after navigation start`,
     `first vehicles drawn: ${ms(perf.firstVehicle)} after navigation start`,
+    `load: ${COLD_LOAD ? "COLD (no helper, no snapshot)" : "normal"}`,
     `snapshot on screen: ${snapshotAt === null ? "no" : `yes, saved ${new Date(snapshotAt).toISOString()}`}`,
     `offline helper: ${navigator.serviceWorker?.controller ? "running this page" : "not running this page"}`,
     `early socket started: ${ms(early?.t0)} after navigation start`

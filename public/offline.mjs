@@ -71,6 +71,9 @@ export function startOffline({ builtAt } = {}) {
     if (localStorage.getItem(OFF_KEY)) { stopOffline(); return; }
   } catch { /* storage unavailable: carry on */ }
 
+  // ?cold=1: a measurement load. Register nothing; an installed helper passes this load straight to the network (sw.js).
+  if (new URLSearchParams(location.search).has("cold")) return;
+
   const stale = Number.isFinite(builtAt) && Date.now() - builtAt > STALE_MS && !!navigator.serviceWorker.controller;
   let recentlyReloaded = false;
   try { recentlyReloaded = Date.now() - Number(sessionStorage.getItem(RELOAD_KEY) || 0) < 60_000; } catch { /* ignore */ }

@@ -32,10 +32,11 @@ function files(dir) {
 
 // A site that serves one dist directory; `current` is swapped to deploy a new version. Counts requests.
 function makeSite(deploy) {
-  const site = { deploy, requests: [], fetch: async (input, init) => {
+  const site = { deploy, requests: [], caches: [], fetch: async (input, init) => {
     const request = input instanceof Request ? input : new Request(new URL(input, ORIGIN), init);
     const url = new URL(request.url);
     site.requests.push(url.origin === ORIGIN ? url.pathname : url.href);
+    site.caches.push([url.pathname, init?.cache ?? request.cache]);
     if (url.hostname.endsWith("tile.openstreetmap.org")) return new Response("tile:" + url.pathname, { status: 200, headers: { "content-type": "image/png" } });
     const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
     try { return new Response(readFileSync(path.join(site.deploy.dist, rel)), { status: 200 }); } catch { return new Response("nope", { status: 404 }); }
@@ -71,12 +72,12 @@ function startWorker(site, cacheStorage) {
     location: new URL(`${ORIGIN}/sw.js`),
     addEventListener: (type, fn) => { listeners[type] = fn; },
     skipWaiting: async () => { sandbox.skipped = true; },
-    clients: { claim: async () => { sandbox.claimed = true; } }
+    clients: { claim: async () => { sandbox.claimed = true; }, get: async () => (sandbox.clientUrl ? { url: sandbox.clientUrl } : null) }
   });
   vm.runInNewContext(readFileSync(path.join(site.deploy.dist, "sw.js"), "utf8"), sandbox);
   const lifecycle = async (type) => { let p; listeners[type]({ waitUntil: (x) => { p = x; } }); await p; };
-  const fetchEvent = async (url, { mode = "same-origin" } = {}) => {
-    const ev = { request: Object.assign(new Request(url), {}), responded: null, waits: [], respondWith(p) { this.responded = p; }, waitUntil(p) { this.waits.push(p); } };
+  const fetchEvent = async (url, { mode = "same-origin", referrer, clientUrl } = {}) => {
+    const ev = { clientId: clientUrl ? "c1" : undefined, request: new Request(url, referrer ? { referrer } : {}), responded: null, waits: [], respondWith(p) { this.responded = p; }, waitUntil(p) { this.waits.push(p); } };
     Object.defineProperty(ev.request, "mode", { value: mode });
     listeners.fetch(ev);
     if (!ev.responded) return { intercepted: false };
@@ -207,4 +208,36 @@ test("the kill switch and registration code exist in the page's helper module", 
   assert.match(text, /sw.*off/);
   assert.match(text, /unregister\(\)/);
   assert.match(text, /24 \* 3600 \* 1000/);
+});
+
+test("?cold=1: that load and what it requests bypass every cache, straight to the network with no-store; a normal load does not", async () => {
+  const deploy = buildDeploy(A);
+  const site = makeSite(deploy);
+  const sw = startWorker(site, makeCaches());
+  await sw.install();
+  await sw.activate();
+  const mapJs = Object.values(deploy.result.files).find((f) => f.startsWith("map."));
+
+  site.requests.length = 0; site.caches.length = 0;
+  const page = await sw.fetchEvent(`${ORIGIN}/?cold=1&perf=1`, { mode: "navigate" });
+  assert.ok(page.intercepted && page.text.includes(A));
+  const asset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/?cold=1` });
+  assert.ok(asset.intercepted);
+  sw.sandbox.clientUrl = `${ORIGIN}/?cold=1`;
+  const tile = await sw.fetchEvent("https://a.tile.openstreetmap.org/14/1/1.png", { clientUrl: true });
+  assert.ok(tile.intercepted);
+  assert.deepEqual(site.requests, ["/", `/${mapJs}`, "https://a.tile.openstreetmap.org/14/1/1.png"], "every cold request went to the network");
+  assert.ok(site.caches.every(([, mode]) => mode === "no-store"), JSON.stringify(site.caches));
+  sw.sandbox.clientUrl = null;
+
+  site.requests.length = 0;
+  await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
+  await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/` });
+  assert.deepEqual(site.requests, [], "a normal load is answered from the cache");
+});
+
+test("cold=1 registers nothing and keeps the kill switch separate", () => {
+  const text = readFileSync(path.join(root, "public/offline.mjs"), "utf8");
+  assert.ok(text.indexOf('flag === "off"') < text.indexOf('has("cold")'), "?sw=off still works with cold=1");
+  assert.match(readFileSync(path.join(root, "public/map.js"), "utf8"), /if \(COLD_LOAD\) return null/);
 });

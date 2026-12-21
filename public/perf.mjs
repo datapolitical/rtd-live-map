@@ -4,7 +4,7 @@
 const MARKS = [
   ["ws-start", "socket opened (start)"], ["ws-open", "socket open"], ["first-message", "first message received"],
   ["first-decoded", "first message decoded"], ["leaflet-ready", "Leaflet ready"], ["map-created", "map created"],
-  ["first-vehicles", "first vehicles drawn"], ["first-tile", "first tile loaded"], ["tiles-loaded", "all visible tiles loaded"],
+  ["snapshot-drawn", "last-seen snapshot drawn"], ["first-vehicles", "first vehicles drawn"], ["first-live-vehicles", "first live vehicles drawn"], ["first-tile", "first tile loaded"], ["tiles-loaded", "all visible tiles loaded"],
   ["font-ready", "font ready"]
 ];
 
@@ -14,6 +14,10 @@ const short = (name) => { try { const u = new URL(name); return (u.host === loca
 function render() {
   const nav = performance.getEntriesByType("navigation")[0];
   const lines = [];
+  const cold = new URLSearchParams(location.search).has("cold");
+  const controlled = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+  lines.push(cold ? "COLD (no SW, no snapshot)" : "WARM");
+  lines.push(`service worker controlling this page: ${controlled ? "yes" : "no"}`);
   lines.push("TIMINGS (ms from navigation start)");
   if (nav) lines.push(`${"response end".padEnd(26)}${Math.round(nav.responseEnd)}   dom ready ${Math.round(nav.domContentLoadedEventEnd)}   load ${Math.round(nav.loadEventEnd)}`);
   for (const [name, label] of MARKS) {

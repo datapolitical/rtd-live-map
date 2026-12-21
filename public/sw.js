@@ -7,6 +7,7 @@
 //    nothing reloads under a rider. (offline.mjs can ask it to take over at once for a build over 24 h old.)
 //  - Pages and fingerprinted files come from the cache. Map tiles are cached too: stale while revalidate,
 //    the last 300 only, through the browser's normal HTTP cache so OSM's cache headers are honoured.
+//  - ?cold=1 in the address: that page and everything it requests bypass this helper's caches (see goStraight).
 //  - It never touches /live/ (the relay: WebSocket and everything else), its own files, or any other request.
 //
 // build.mjs fills in the line marked @build with this deploy's commit and its fingerprinted files.
@@ -52,18 +53,33 @@ self.addEventListener("message", (event) => {
   }
 });
 
+// ?cold=1 is the test door: a load with it, and everything that load requests, goes straight to the network
+// with no cache of any kind, so a run measures what a first-time visitor gets. Nothing is unregistered or emptied.
+const isColdUrl = (text) => /[?&]cold=1(?:&|#|$)/.test(text || "");
+const goStraight = (request) => fetch(request.mode === "navigate" ? request.url : new Request(request, { cache: "no-store" }), request.mode === "navigate" ? { cache: "no-store" } : undefined);
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin === self.location.origin) {
     if (url.pathname === "/live" || url.pathname.startsWith("/live/") || url.pathname.startsWith("/sw")) return; // the relay and our own files: never ours
+    if (isColdUrl(url.search) || isColdUrl(request.referrer)) { event.respondWith(goStraight(request)); return; }
     if (request.mode === "navigate" && url.pathname === "/") event.respondWith(page(request));
     else if (FINGERPRINTED.has(url.pathname)) event.respondWith(asset(request, url));
     return;
   }
   if (url.protocol === "https:" && TILE_HOST.test(url.hostname)) event.respondWith(tile(event, request));
 });
+
+// A tile request's referrer is only the site's address, so ask the page that made it.
+async function fromColdPage(event) {
+  if (isColdUrl(event.request.referrer)) return true;
+  try {
+    const client = event.clientId ? await self.clients.get(event.clientId) : null;
+    return isColdUrl(client && client.url);
+  } catch { return false; }
+}
 
 async function page(request) {
   const hit = await (await caches.open(PAGES)).match("/");
@@ -76,6 +92,7 @@ async function asset(request, url) {
 }
 
 async function tile(event, request) {
+  if (await fromColdPage(event)) return fetch(request, { cache: "no-store" });
   const cache = await caches.open(TILES);
   const hit = await cache.match(request.url);
   const refresh = fetch(request).then(async (res) => {

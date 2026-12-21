@@ -173,6 +173,36 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   }
 
   try {
+    // ?cold=1 against a normal repeat load: the cold load must fetch its assets from the network, the repeat must not.
+    const ctx = await browser.newContext({ viewport: { width: 402, height: 800 }, hasTouch: true, isMobile: true });
+    const pg = await ctx.newPage();
+    const assetsOnNetwork = () => pg.evaluate(() => performance.getEntriesByType("resource").filter((r) => /\.[0-9a-f]{8}\.(m?js|css)(\?|$)/.test(r.name)).map((r) => ({ n: r.name.split("/").pop(), t: r.transferSize })));
+    const open = async (query) => {
+      await pg.goto(new URL(query, url).href, { waitUntil: "commit" });
+      await pg.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null, null, { timeout: 20_000 });
+      await pg.waitForTimeout(1200);
+    };
+    await open("/");
+    await pg.evaluate(() => (navigator.serviceWorker ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 15000))]) : null)).catch(() => {});
+    await pg.waitForTimeout(1500);
+    await open("/?perf=1");
+    const repeat = await assetsOnNetwork();
+    const repeatControlled = await pg.evaluate(() => !!navigator.serviceWorker?.controller);
+    await pg.screenshot({ path: out("overlay-warm-402.png") });
+    await open("/?perf=1&cold=1");
+    const cold = await assetsOnNetwork();
+    const coldLabel = (await pg.locator("#perf-overlay").innerText()).split("\n")[0];
+    await pg.screenshot({ path: out("overlay-cold-402.png") });
+    extras.coldCheck = { repeatControlled, repeatNetworkAssets: repeat.filter((r) => r.t > 0).length, coldNetworkAssets: cold.filter((r) => r.t > 0).length, assets: cold.length, coldLabel };
+    if (!extras.coldCheck.coldNetworkAssets) extras.notes.push("FAIL ?cold=1 made no network request for the assets");
+    if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
+    if (extras.coldCheck.repeatNetworkAssets) extras.notes.push(`repeat load fetched ${extras.coldCheck.repeatNetworkAssets} assets from the network (helper controlling: ${repeatControlled})`);
+    await ctx.close();
+  } catch (error) {
+    extras.notes.push(`FAIL cold check: ${error.message.split("\n")[0]}`);
+  }
+
+  try {
     // Tap the hub's own map marker: its vehicles should be drawn one by one.
     await ready();
     const hub = page.locator(".map-hub-map-marker-union").first();
