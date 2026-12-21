@@ -69,7 +69,31 @@ set, a pull request deploys a preview and the WebKit check runs against it (numb
 screenshots are uploaded as an artifact), and a push to `main` deploys production.
 Without the secrets those jobs say so and end green.
 
-To deploy by hand: `npx wrangler pages deploy public --project-name rtd-live-map`.
+To deploy by hand: `npx wrangler pages deploy public --project-name rtd-live-map`
+(that serves the page without map tiles; the CI deploy adds them).
+
+## Map tiles
+
+The map draws its own tiles, in a light and a dark style that follow the phone's setting
+(`public/early-map.js`). They are made from OpenStreetMap data (the Protomaps daily build)
+by MapLibre GL in headless Chromium, cut into 512 px WebP files, for the part of the
+district within 1 km of RTD service (`public/tile-coverage.js`, made by
+`tiles/make-coverage.py` from RTD's GTFS and the district boundary). Outside that the map
+shows its plain background.
+
+- Zoom 10-15 are loose files under `/tiles/img/<style>/<z>/<x>/<y>.webp`.
+- Zoom 16 is packed into a few PMTiles archives under 25 MiB each (Cloudflare Pages' file
+  limit) at `/tiles/pm/<style>/`, named in `/tiles/manifest/<style>.json`. The reader
+  (`public/vendor/pmtiles.mjs`) is loaded only when the map first reaches zoom 16, and the
+  archives are read by range request, which works on the custom domains but not on
+  `*.pages.dev` (there the map stops at zoom 15).
+- Nothing is committed. The `tiles` workflow (Actions, Run workflow; also the first of each
+  month) draws everything and publishes it as the asset `tiles.tar` of the release `tiles`;
+  `scripts/fetch-tiles.sh` puts it into `dist/tiles` in every deploy. Normal pushes never
+  render tiles. On pull requests that touch `tiles/`, the workflow only draws a few dozen
+  tiles beside OpenStreetMap's for a look at the style (artifact `compare`).
+- `/styles.html` lets you pick a base map (OSM, ours light, ours dark) and times its first
+  screen on the device, cold and warm.
 
 The custom domain (live.chrisfnicholson.com) is added in the Cloudflare dashboard.
 
