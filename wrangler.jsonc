@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rtd-live-map",
   "compatibility_date": "2026-08-20",
-  "pages_build_output_dir": "./public",
+  "pages_build_output_dir": "./dist",
   "durable_objects": {
     "bindings": [
       {
