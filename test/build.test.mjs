@@ -118,7 +118,7 @@ test("sw.js is not fingerprinted, is revalidated, and lists this deploy's files 
   assert.doesNotMatch(text, /img-src[^;]*openstreetmap/);
   assert.match(text, /connect-src[^;]*https:\/\/tile\.openstreetmap\.org/);
   assert.match(text, /img-src[^;]*blob:/);
-  assert.match(text, /\/tiles\/img\/\*\n\s+Cache-Control: public, max-age=604800/);
+  assert.match(text, /\/tiles\/img\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/);
   assert.match(text, /\/tiles\/pm\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/);
   assert.match(text, /\/tiles\/manifest\/\*\n\s+Cache-Control: no-cache/);
 });
