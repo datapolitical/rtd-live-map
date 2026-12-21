@@ -58,7 +58,15 @@ self.addEventListener("message", (event) => {
 // ?cold=1 is the test door: a load with it, and everything that load requests, goes straight to the network
 // with no cache of any kind, so a run measures what a first-time visitor gets. Nothing is unregistered or emptied.
 const isColdUrl = (text) => /[?&]cold=1(?:&|#|$)/.test(text || "");
-const goStraight = (request) => fetch(request.mode === "navigate" ? request.url : new Request(request, { cache: "no-store" }), request.mode === "navigate" ? { cache: "no-store" } : undefined);
+// Which side answered, for the page's own checks (scripts/webkit-check.mjs reads it from the responses).
+function tag(res, source) {
+  if (res.type !== "basic" && res.type !== "default") return res;
+  const headers = new Headers(res.headers);
+  headers.set("x-rtd-source", source);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+const goStraight = (request) => straight(request).then((res) => tag(res, "network"));
+const straight = (request) => fetch(request.mode === "navigate" ? request.url : new Request(request, { cache: "no-store" }), request.mode === "navigate" ? { cache: "no-store" } : undefined);
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
@@ -85,12 +93,12 @@ async function fromColdPage(event) {
 
 async function page(request) {
   const hit = await (await caches.open(PAGES)).match("/");
-  return hit || fetch(request);
+  return hit ? tag(hit, "cache") : tag(await fetch(request), "network");
 }
 
 async function asset(request, url) {
   const hit = await (await caches.open(ASSETS)).match(url.pathname);
-  return hit || fetch(request);
+  return hit ? tag(hit, "cache") : tag(await fetch(request), "network");
 }
 
 // Ported from the system map's worker (keep): a redirected answer cannot be replayed to a page later, an opaque

@@ -4,6 +4,20 @@
 // pick; map.js adopts window.__earlyMap and carries on from there. A classic script on purpose:
 // nothing it needs is a module.
 (function () {
+  // The stylesheets sit below the scripts in <head> (so nothing waits on them to start), but a map built before
+  // app.css is applied has the wrong size and starts tile requests for the wrong view. So the map, and
+  // map.js (it awaits this promise), wait until the stylesheets have loaded.
+  var sheetsReady = new Promise(function (resolve) {
+    var pending = Array.prototype.filter.call(document.querySelectorAll('link[rel="stylesheet"]:not([media])'), function (l) { return !l.sheet; });
+    var left = pending.length, done = false;
+    function finish() { if (!done) { done = true; resolve(); } }
+    if (!left) return finish();
+    pending.forEach(function (l) { l.addEventListener("load", function () { if (--left <= 0) finish(); }); l.addEventListener("error", function () { if (--left <= 0) finish(); }); });
+    setTimeout(finish, 4000);
+  });
+  window.__cssReady = sheetsReady;
+  sheetsReady.then(build);
+  function build() {
   try {
     performance.mark("leaflet-ready");
     var center = [39.7455, -104.9926];
@@ -25,4 +39,5 @@
       .addTo(map);
     window.__earlyMap = map;
   } catch (_) { /* map.js builds the map itself */ }
+  }
 })();

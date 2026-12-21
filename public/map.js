@@ -14,6 +14,9 @@ import {
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
+// The map (early-map.js) and this file wait for the stylesheets, so sizes are measured with the styles applied.
+await window.__cssReady;
+
 // Route colours and the Platte yard outline are modules of this page (routes.mjs, facilities.mjs),
 // so nothing is fetched to colour a badge. Route names come from the relay (see onRelayState).
 

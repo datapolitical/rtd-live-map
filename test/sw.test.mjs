@@ -65,7 +65,7 @@ function makeCaches() {
 function startWorker(site, cacheStorage) {
   const listeners = {};
   const sandbox = {
-    self: null, caches: cacheStorage, fetch: site.fetch, Request, Response, URL, Promise, JSON, Set, Math, Error,
+    self: null, caches: cacheStorage, fetch: site.fetch, Request, Response, Headers, URL, Promise, JSON, Set, Math, Error,
     console, setTimeout, clearTimeout
   };
   sandbox.self = Object.assign(sandbox, {
@@ -83,7 +83,7 @@ function startWorker(site, cacheStorage) {
     if (!ev.responded) return { intercepted: false };
     const res = await ev.responded;
     await Promise.all(ev.waits);
-    return { intercepted: true, text: await res.text() };
+    return { intercepted: true, source: res.headers.get("x-rtd-source"), text: await res.text() };
   };
   return {
     install: () => lifecycle("install"), activate: () => lifecycle("activate"), fetchEvent,
@@ -221,8 +221,10 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   site.requests.length = 0; site.caches.length = 0;
   const page = await sw.fetchEvent(`${ORIGIN}/?cold=1&perf=1`, { mode: "navigate" });
   assert.ok(page.intercepted && page.text.includes(A));
+  assert.equal(page.source, "network");
   const asset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/?cold=1` });
   assert.ok(asset.intercepted);
+  assert.equal(asset.source, "network");
   sw.sandbox.clientUrl = `${ORIGIN}/?cold=1`;
   const tile = await sw.fetchEvent("https://a.tile.openstreetmap.org/14/1/1.png", { clientUrl: true });
   assert.ok(tile.intercepted);
@@ -231,9 +233,10 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   sw.sandbox.clientUrl = null;
 
   site.requests.length = 0;
-  await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
-  await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/` });
+  const warmPage = await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
+  const warmAsset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/` });
   assert.deepEqual(site.requests, [], "a normal load is answered from the cache");
+  assert.deepEqual([warmPage.source, warmAsset.source], ["cache", "cache"]);
 });
 
 test("cold=1 registers nothing and keeps the kill switch separate", () => {
