@@ -140,6 +140,22 @@ for (const prof of PROFILES) {
   console.log(`${prof.id}: ${cold.length} cold, ${warm.length} warm, first-vehicles cold median ${summary.cold["first-vehicles"].median} worst ${summary.cold["first-vehicles"].worst}; errors ${errors.length}`);
 }
 
+// The ?perf=1 overlay: confirm it draws on both engines and keep a screenshot.
+for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
+  try {
+    const b = await engine.launch();
+    const c = await b.newContext({ ...ctxOpts, deviceScaleFactor: 3 });
+    const pg = await c.newPage();
+    const u = new URL(url); u.searchParams.set("perf", "1");
+    await pg.goto(u.href, { waitUntil: "commit" });
+    await pg.waitForFunction(() => performance.getEntriesByName("tiles-loaded").length > 0 && document.getElementById("perf-overlay"), null, { timeout: 30_000 });
+    await pg.waitForTimeout(1500);
+    all[`overlay-${name}`] = { text: await pg.evaluate(() => document.getElementById("perf-overlay").textContent) };
+    await pg.screenshot({ path: path.join(outDir, `overlay-${name}.png`) });
+    await b.close();
+  } catch (e) { all[`overlay-${name}`] = { error: e.message.split("\n")[0] }; }
+}
+
 // One Chromium performance trace: cold, slow 4G.
 try {
   const prof = PROFILES[2];
@@ -151,6 +167,18 @@ try {
   await context.close(); await browser.close();
 } catch (e) { console.log(`trace failed: ${e.message.split("\n")[0]}`); }
 
+// Main-thread time by event in the trace (inclusive: nested events are counted in their parents too).
+let traceSummary = null;
+try {
+  const { readFile } = await import("node:fs/promises");
+  const tr = JSON.parse(await readFile(path.join(outDir, "trace-cold-slow4g.json"), "utf8"));
+  const events = tr.traceEvents || tr;
+  const mainTids = new Set(events.filter((e) => e.name === "thread_name" && e.args?.name === "CrRendererMain").map((e) => `${e.pid}:${e.tid}`));
+  const sums = {};
+  for (const e of events) if (e.ph === "X" && mainTids.has(`${e.pid}:${e.tid}`) && e.dur) sums[e.name] = (sums[e.name] || 0) + e.dur / 1000;
+  traceSummary = Object.fromEntries(["RunTask", "ParseHTML", "EvaluateScript", "v8.compile", "v8.compileModule", "FunctionCall", "UpdateLayoutTree", "Layout", "PrePaint", "Paint", "Layerize", "Commit", "ImageDecodeTask", "ResourceFinish"].filter((k) => sums[k]).map((k) => [k, Math.round(sums[k])]));
+} catch (e) { traceSummary = { error: e.message }; }
+all.traceSummaryMs = traceSummary;
 await writeFile(path.join(outDir, "results.json"), JSON.stringify({ url: target.origin, runs: RUNS, at: new Date().toISOString(), profiles: all }, null, 2));
 
 // --- Waterfalls and tables (markdown) ---------------------------------------------
@@ -176,11 +204,24 @@ for (const p of PROFILES) {
   // critical path: what the first-vehicles moment was waiting on
   const m = med.marks, scripts = med.res.filter((r) => /\.(m?js)$/.test(r.name.split("?")[0]) && r.end <= (m["leaflet-ready"] ?? 1e9) + 5);
   const lastScript = scripts.sort((x, y) => y.end - x.end)[0];
-  const socketPath = m["first-decoded"] ?? 1e9, pagePath = m["map-created"] ?? 1e9;
-  md += `Critical path to vehicles on screen: document ends ${f(med.nav?.responseEnd)}; last script before the map code ran: ${lastScript ? `${lastScript.name} ends ${f(lastScript.end)}` : "-"}; Leaflet ready ${f(m["leaflet-ready"])}, map created ${f(m["map-created"])}; first message ${f(m["first-message"])}, decoded ${f(m["first-decoded"])}; vehicles drawn ${f(m["first-vehicles"])}. Waiting on: ${socketPath > pagePath ? "the relay frame (decode)" : "the page code (scripts and map set-up)"}; draw itself took ${f(m["first-vehicles"] - Math.max(socketPath, pagePath))} ms after the later of the two.\n\n`;
+  {
+    const wruns = a.warmRuns.filter((r) => r.marks["first-vehicles"] != null);
+    if (wruns.length) {
+      const wo = wruns.map((r, i) => [r.marks["first-vehicles"], i]).sort((x, y) => x[0] - y[0]);
+      const w = wruns[wo[Math.floor(wo.length / 2)][1]];
+      md += `Warm median run (first vehicles at ${f(w.marks["first-vehicles"])} ms): ${w.res.length + 1} requests, ${w.res.filter((r) => r.cached).length} from cache, ${w.res.filter((r) => !r.cached && r.size > 0 && !/tile\.openstreetmap/.test(r.name)).length} own-origin files revalidated over the network.\n\n| start | TTFB | download | end | size KB | file |\n|---:|---:|---:|---:|---:|---|\n| 0 | ${f(w.nav?.ttfb)} | ${f(w.nav?.responseEnd - w.nav?.ttfb)} | ${f(w.nav?.responseEnd)} | ${kb(w.nav?.size)} | / (document) |\n`;
+      for (const r of [...w.res].filter((x) => !/tile\.openstreetmap/.test(x.name)).sort((x, y) => x.start - y.start)) md += `| ${f(r.start)} | ${f(r.ttfb)} | ${f(r.download)} | ${f(r.end)} | ${kb(r.size)}${r.cached ? " (cache)" : ""} | ${r.name} |\n`;
+      md += "\n";
+    }
+  }
+  const arrived = m["first-message"] ?? 1e9, pageReady = m["map-created"] ?? 1e9;
+  const gate = Math.max(arrived, pageReady);
+  md += `Critical path to vehicles on screen (the frame is decoded only after map.js adopts the socket, so the page code gates it): document ends ${f(med.nav?.responseEnd)}; last script before the map code ran: ${lastScript ? `${lastScript.name} ends ${f(lastScript.end)}` : "-"}; Leaflet ready ${f(m["leaflet-ready"])}, map created ${f(m["map-created"])}; first frame arrived ${f(m["first-message"])}, decoded ${f(m["first-decoded"])}; vehicles drawn ${f(m["first-vehicles"])}. Gate: ${arrived > pageReady ? "the relay's first frame arriving" : "the page code (scripts downloaded and run, map created)"}; from the gate to vehicles drawn ${f(m["first-vehicles"] - gate)} ms (decode + draw). Tiles start ${f(med.res.filter((r) => /tile\.openstreetmap/.test(r.name)).map((r) => r.start).sort((x, y) => x - y)[0])} ms and the last lands ${f(m["tiles-loaded"])} ms.\n\n`;
   const rt = a.runtime;
   if (rt) md += `Runtime over ${f(rt.holdSeconds)} s: ${rt.updatesInWindow} updates; process ms median ${rt.processMsMedian} worst ${rt.processMsWorst}; decode ms median ${rt.decodeMsMedian} worst ${rt.decodeMsWorst}; long tasks ${rt.longTasksInWindow} (total ${f(rt.longTaskMsTotal)} ms, worst ${f(rt.longTaskWorstMs)}); main thread ms in window ${JSON.stringify(rt.mainThreadMs)}, per update ${rt.mainThreadMsPerUpdate}; marker nodes ${rt.markerNodes}, badges ${rt.badges}, DOM nodes ${rt.domNodes}.\n\n`;
   if (a.errors.length) md += `Errors: ${a.errors.slice(0, 5).join(" | ")}\n\n`;
 }
+md += `## Chromium trace, cold slow 4G: main-thread ms by event (inclusive)\n\n${JSON.stringify(traceSummary)}\n\n`;
+for (const k of ["overlay-chromium", "overlay-webkit"]) md += `${k}: ${all[k]?.error ? "FAILED " + all[k].error : "drew " + all[k].text.split("\n").length + " lines"}\n\n`;
 await writeFile(path.join(outDir, "results.md"), md);
 console.log(md);
