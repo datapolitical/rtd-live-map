@@ -32,6 +32,20 @@ for (const [spot, ll] of Object.entries(SPOTS)) for (const z of ZOOMS) for (cons
   }
   await context.close();
 }
+// The live map itself, light and dark as the phone's setting says, at zoom 14 and 16 after its tiles are in.
+for (const scheme of ["light", "dark"]) for (const z of [14, 16]) {
+  const context = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, colorScheme: scheme });
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => localStorage.setItem("rtd-map-last-place", JSON.stringify([39.7527, -104.9996])));
+    await page.goto(`${base}/?cold=1`, { waitUntil: "load" });
+    await page.waitForFunction(() => performance.getEntriesByName("tiles-loaded").length > 0, null, { timeout: 30_000 });
+    if (z !== 14) await page.evaluate((zz) => window.__leafletMap.setView(window.__leafletMap.getCenter(), zz, { animate: false }), z);
+    await page.waitForTimeout(3500);
+    await page.screenshot({ path: path.join(outDir, `app-${scheme}-z${z}.png`) });
+  } catch (e) { console.log(`app ${scheme} z${z}: ${e.message}`); }
+  await context.close();
+}
 await browser.close();
 await writeFile(path.join(outDir, "results.json"), JSON.stringify(rows, null, 1));
 const med = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
