@@ -118,6 +118,9 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     const confirmation = await page.locator("#map-build").innerText();
     await page.screenshot({ path: out("bottom-copied-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
     extras.copy = { shown, confirmation, text: copied };
+    const barText = await page.locator("#map-status").innerText();
+    extras.bar = barText;
+    if (!/^z\d+(\.\d)? · [0-9a-f]{7} · /.test(barText.replace(/\s+/g, " "))) extras.notes.push(`FAIL bottom bar reads "${barText}", not "z<zoom> · <hash> · ..."`);
     if (!/^[0-9a-f]{7}$/.test(shown)) extras.notes.push(`FAIL bottom bar shows "${shown}", not a short hash`);
     if (process.env.EXPECTED_COMMIT && (!copied || !copied.includes(process.env.EXPECTED_COMMIT))) extras.notes.push("FAIL copied text does not contain the commit");
     if (confirmation !== "Copied") extras.notes.push(`FAIL confirmation reads "${confirmation}"`);
@@ -199,12 +202,18 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     const repeatControlled = await pg.evaluate(() => !!navigator.serviceWorker?.controller);
     await pg.screenshot({ path: out("overlay-warm-402.png") });
     await open("/?perf=1&cold=1");
-    const cold = sources();
+    sources();
+    // The page's own resource timing: a file that came over the network has a nonzero transfer size.
+    const coldTimings = await pg.evaluate(() => performance.getEntriesByType("resource").map((e) => ({ n: new URL(e.name).pathname, transferSize: e.transferSize, duration: Math.round(e.duration) })));
+    const coldControlled = await pg.evaluate(() => !!navigator.serviceWorker?.controller);
+    const wanted = [/^\/map\.[0-9a-f]{8}\.js$/, /^\/(?:vendor\/)?(?:leaflet\/)?leaflet\.(?:[0-9a-f]{8}\.)?js$/];
+    const coldProof = wanted.map((re) => coldTimings.find((t) => re.test(t.n)) || { n: String(re), missing: true });
     const coldLabel = (await pg.locator("#perf-overlay").innerText()).split("\n")[0];
     await pg.screenshot({ path: out("overlay-cold-402.png") });
-    extras.coldCheck = { repeatControlled, repeat, cold, coldLabel };
+    extras.coldCheck = { repeatControlled, repeat, coldControlled, coldProof, coldLabel };
     if (!repeatControlled) extras.notes.push("FAIL the offline helper did not control the repeat load");
-    if (!cold.network || cold.cache) extras.notes.push(`?cold=1 files by source (expected all network; not confirmed in WebKit, the worker logic is unit tested): ${JSON.stringify(cold)}`);
+    if (!coldControlled) extras.notes.push("FAIL the offline helper did not control the cold load, so the check proves nothing");
+    for (const t of coldProof) if (t.missing || !(t.transferSize > 0)) extras.notes.push(`FAIL ?cold=1 with the helper installed: ${t.n} was not fetched from the network (${JSON.stringify(t)})`);
     if (!repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
     if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
     pg.removeAllListeners("response");

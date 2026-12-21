@@ -29,6 +29,7 @@ const updateLog = (window.__updateLog = []); // one row per relay state: when, d
 const statusEl = document.getElementById("map-status");
 const statusTextEl = document.getElementById("map-status-text");
 const buildEl = document.getElementById("map-build");
+const zoomEl = document.getElementById("map-zoom");
 
 // The deploy this page came from: index.html carries "<full commit>;<ISO build time>" (scripts/build.mjs
 // fills it in; "dev;" when served straight from public/).
@@ -230,6 +231,15 @@ const map = window.__earlyMap || L.map("map", {
   minZoom: 9
 }).setView(initialCenter, initialZoom);
 if (!window.__earlyMap) performance.mark("map-created");
+
+// The zoom level, shown first in the bottom bar: z15, or z14.5 when the zoom is fractional.
+const zoomLabel = () => {
+  const z = Math.round(map.getZoom() * 10) / 10;
+  return `z${Number.isInteger(z) ? z : z.toFixed(1)}`;
+};
+const showZoom = () => { zoomEl.textContent = zoomLabel(); };
+showZoom();
+map.on("zoomend", showZoom);
 
 // Keep the last location we know about so the locate control can return to
 // the same place. A click may refresh this with a newer browser fix.
@@ -2092,6 +2102,7 @@ function debugInfo(helper = null) {
   const early = window.__early;
   const lines = [
     `commit: ${BUILD_COMMIT}`,
+    `zoom: ${zoomLabel()}`,
     `built: ${BUILD_TIME || "unknown"}`,
     `url: ${location.href}`,
     `page loaded: ${PAGE_LOADED_AT.toISOString()}`,

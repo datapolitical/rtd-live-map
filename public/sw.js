@@ -67,7 +67,9 @@ function tag(res, source) {
   headers.set("x-rtd-source", source);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
-const goStraight = (request) => straight(request).then((res) => tag(res, "network"));
+// Answered with the network's own response, not a rebuilt copy: a copy made here reports no transfer at all in
+// the page's resource timing (a real iPhone showed 0 ms for every file), which would hide that it came from the network.
+const goStraight = (request) => straight(request);
 const straight = (request) => fetch(request.mode === "navigate" ? request.url : new Request(request, { cache: "no-store" }), request.mode === "navigate" ? { cache: "no-store" } : undefined);
 
 // A request's referrer is often just "about:client" inside a worker, so the page that made it is looked up

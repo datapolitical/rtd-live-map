@@ -222,10 +222,10 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   site.requests.length = 0; site.caches.length = 0;
   const page = await sw.fetchEvent(`${ORIGIN}/?cold=1&perf=1`, { mode: "navigate" });
   assert.ok(page.intercepted && page.text.includes(A));
-  assert.equal(page.source, "network");
+  assert.equal(page.source, null);
   const asset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { referrer: `${ORIGIN}/?cold=1` });
   assert.ok(asset.intercepted);
-  assert.equal(asset.source, "network");
+  assert.equal(asset.source, null);
   sw.sandbox.clientUrl = `${ORIGIN}/?cold=1`;
   const tile = await sw.fetchEvent("https://a.tile.openstreetmap.org/14/1/1.png", { clientUrl: true });
   assert.ok(tile.intercepted);
@@ -233,11 +233,11 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   assert.ok(site.caches.every(([, mode]) => mode === "no-store"), JSON.stringify(site.caches));
   // A module script's referrer can read "about:client" inside the worker: the page is found by its client id.
   const viaClient = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true });
-  assert.equal(viaClient.source, "network");
+  assert.equal(viaClient.source, null);
   // An engine that names no client for a module's request: counts as the cold page's own right after its navigation.
   sw.sandbox.clientUrl = null;
   const unnamed = await sw.fetchEvent(`${ORIGIN}/${mapJs}`);
-  assert.equal(unnamed.source, "network");
+  assert.equal(unnamed.source, null);
 
   site.requests.length = 0;
   sw.sandbox.now = Date.now() + 120_000; // the cold window is over
