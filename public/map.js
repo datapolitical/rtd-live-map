@@ -1,0 +1,1888 @@
+// RTD Live Map: every RTD vehicle, live, fed by the RTD system map's Live relay over
+// a single WebSocket. Nothing here waits on a fetch or on the browser's
+// location before the first draw: the map appears at once, vehicles arrive
+// with the relay's first message, and the map moves when a location arrives.
+import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
+import { isAtFacility } from "/facility.mjs";
+import { createRelay, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
+import { createFreeRideTracker } from "/freeride.mjs";
+import { ROUTE_COLOURS } from "/routes.mjs";
+import { FACILITIES } from "/facilities.mjs";
+import {
+  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, hubEscape, isRail,
+  lightState, routeLineLatLngs, routeLongName, routeNamesFrom
+} from "/display.mjs";
+
+// Route colours and the Platte yard outline are modules of this page (routes.mjs, facilities.mjs),
+// so nothing is fetched to colour a badge. Route names come from the relay (see onRelayState).
+
+const statusEl = document.getElementById("map-status");
+const statusTextEl = document.getElementById("map-status-text");
+
+function setStatus(text, state, accessibleText = text) {
+  statusTextEl.textContent = text;
+  statusEl.title = accessibleText;
+  statusEl.setAttribute("aria-label", accessibleText);
+  if (state) statusEl.dataset.state = state;
+  else delete statusEl.dataset.state;
+}
+
+// Ticks independently of whether fetches are succeeding, so staleness is
+// always visible — a frozen "47s ago" is an honest signal something's
+// wrong, instead of a vehicle count that silently stops updating with no
+// way to tell it's stale.
+let lastUpdateAt = null;
+let lastVehicleCount = null;
+let lastHiddenCount = 0;
+let lastNote = "";
+function freshnessLabel() {
+  if (lastUpdateAt === null) return "";
+  const sec = Math.round((Date.now() - lastUpdateAt) / 1000);
+  return sec < 5 ? "updated just now" : `updated ${sec}s ago`;
+}
+function renderStatus() {
+  if (lastVehicleCount === null) return; // still on the initial "Loading vehicles…" text
+  // "237 of 271" rather than a bare 237 whenever the out-of-service filter
+  // is holding something back — a count that silently omits a third of the
+  // fleet is the kind of thing you'd otherwise only notice by wondering
+  // where everything went.
+  const count =
+    lastHiddenCount > 0
+      ? `${lastVehicleCount} of ${lastVehicleCount + lastHiddenCount} vehicles`
+      : `${lastVehicleCount} vehicles`;
+  const freshness = freshnessLabel();
+  const fullStatus = `${count}${lastNote} · ${freshness}`;
+  // The full source/fallback note is useful on desktop, but it cannot fit in
+  // the small strip left beside OSM attribution on a phone. Keep the live
+  // count and freshness visible there and retain the full explanation in the
+  // native title/accessible text.
+  const compactCount = lastHiddenCount > 0
+    ? `${lastVehicleCount}/${lastVehicleCount + lastHiddenCount}`
+    : String(lastVehicleCount);
+  const compactStatus = `${compactCount} · ${freshness}`;
+  const compact = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 520px)").matches;
+  setStatus(compact ? compactStatus : fullStatus, undefined, fullStatus);
+}
+setInterval(renderStatus, 1000);
+
+// --- Options ---------------------------------------------------------------
+//
+// Overnight, and to a lesser extent all day, a large share of what the feed
+// reports is vehicles sitting in RTD's yards. They pile up densely enough to
+// bury the map in overlapping badges, which is most of what you'd see on a
+// zoomed-out map and none of what you opened it for. Platte is always folded
+// into one count marker; the checkbox controls the other known facilities.
+//
+// Which vehicles those are is decided in onRelayState below, against the
+// Platte yard outline built into the page (the same geometry the server uses,
+// public/shared/facility.mjs).
+const OPTIONS_STORAGE_KEY = "rtd-map-options";
+// combineBadges: fold badges whose rendered boxes would collide into one badge
+// listing the routes involved, hiding the folded-away vehicles' markers.
+//
+// OFF by default. Combining reads as the tidier option and is why the folding
+// code exists at all, but it buys "no two badges overlap" by not drawing
+// vehicles: measured downtown at z15, 34 of 94 badges drawn with it on versus
+// 94 of 94 with it off. Two thirds of the vehicles simply weren't on the map,
+// and a combined badge can't be tapped through to the ones it stands for.
+// Crowded and complete beats tidy and missing, so the default shows everything
+// and this switch turns the folding back on.
+const options = { showGarageVehicles: false, combineBadges: false, colourByDelay: false };
+try {
+  const stored = JSON.parse(localStorage.getItem(OPTIONS_STORAGE_KEY) || "{}");
+  // Only known keys, so a setting renamed in a later version doesn't linger
+  // in storage forever as a dead field.
+  for (const key of Object.keys(options)) {
+    if (typeof stored[key] === "boolean") options[key] = stored[key];
+  }
+} catch {
+  /* private mode, corrupt value, storage disabled — defaults are fine */
+}
+
+
+function persistOptions() {
+  try {
+    localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(options));
+  } catch {
+    /* the setting still applies for this session; nothing else to do */
+  }
+}
+
+function visibleVehicles(vehicles) {
+  return vehicles.filter((v) => v.garageName !== "Platte" && (options.showGarageVehicles || !v.atGarage));
+}
+
+// The last authoritative payload, unfiltered — so toggling the checkbox
+// repaints immediately off what's already in hand instead of making you wait
+// out a poll to see the effect.
+let lastVehiclePayload = null;
+
+const optionsRoot = document.getElementById("map-options");
+const optionsToggle = document.getElementById("map-options-toggle");
+const optionsPanel = document.getElementById("map-options-panel");
+const garageInput = document.getElementById("opt-show-garage-vehicles");
+const combineInput = document.getElementById("opt-combine-badges");
+const delayInput = document.getElementById("opt-colour-by-delay");
+
+garageInput.checked = options.showGarageVehicles;
+combineInput.checked = options.combineBadges;
+delayInput.checked = options.colourByDelay;
+
+optionsToggle.addEventListener("click", () => {
+  const opening = optionsPanel.hidden;
+  optionsPanel.hidden = !opening;
+  optionsToggle.setAttribute("aria-expanded", String(opening));
+});
+
+// Tapping the map (or anywhere else) puts the panel away — on a phone it
+// covers a corner of the thing you're trying to look at.
+document.addEventListener("pointerdown", (e) => {
+  if (optionsPanel.hidden || optionsRoot.contains(e.target)) return;
+  optionsPanel.hidden = true;
+  optionsToggle.setAttribute("aria-expanded", "false");
+});
+
+combineInput.addEventListener("change", () => {
+  options.combineBadges = combineInput.checked;
+  persistOptions();
+  // Re-lay out from the markers already on the map: this only changes which
+  // badges get drawn, not which vehicles are in hand, so there's nothing to
+  // refetch and no reason to wait out a poll to see it.
+  layOutMarkerBadges();
+  applySelectionHighlight();
+});
+
+delayInput.addEventListener("change", () => {
+  options.colourByDelay = delayInput.checked;
+  persistOptions();
+  paintVehicles();
+});
+
+garageInput.addEventListener("change", () => {
+  options.showGarageVehicles = garageInput.checked;
+  persistOptions();
+  paintVehicles();
+});
+
+// The map opens at once: where the rider last was, or downtown the first
+// time. The browser's location, when it arrives, moves it (see
+// updateLiveCurrentLocation); nothing here waits for it.
+const LAST_PLACE_KEY = "rtd-map-last-place";
+let initialCenter = [39.7455, -104.9926];
+const initialZoom = 14;
+let riderMovedMap = false;
+try {
+  const place = JSON.parse(localStorage.getItem(LAST_PLACE_KEY) || "null");
+  if (Array.isArray(place) && place.length === 2 && place.every(Number.isFinite)) initialCenter = place;
+} catch {
+  /* private mode or a corrupt value: start downtown */
+}
+
+function locationReading(position) {
+  const { latitude, longitude, accuracy } = position.coords;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return {
+    latLng: [latitude, longitude],
+    accuracy: Number.isFinite(accuracy) && accuracy > 0 ? accuracy : null
+  };
+}
+
+const map = L.map("map", {
+  // Zooming out further would draw the whole network at once.
+  minZoom: 9
+}).setView(initialCenter, initialZoom);
+
+// Keep the last location we know about so the locate control can return to
+// the same place. A click may refresh this with a newer browser fix.
+let lastKnownLocation = [...initialCenter];
+const currentLocationIcon = L.divIcon({
+  className: "current-location-icon",
+  html: '<span class="current-location-marker" role="img" aria-label="Your current location"><span class="current-location-ripple" aria-hidden="true"></span><span class="current-location-dot" aria-hidden="true"></span></span>',
+  iconSize: [44, 44],
+  iconAnchor: [22, 22]
+});
+let currentLocationMarker = null;
+let currentLocationAccuracyLayer = null;
+
+function showCurrentLocationAccuracy(latLng, accuracy) {
+  if (!Number.isFinite(accuracy) || accuracy <= 0) {
+    currentLocationAccuracyLayer?.remove();
+    currentLocationAccuracyLayer = null;
+    return;
+  }
+  if (currentLocationAccuracyLayer) {
+    currentLocationAccuracyLayer.setLatLng(latLng);
+    currentLocationAccuracyLayer.setRadius(accuracy);
+    return;
+  }
+  currentLocationAccuracyLayer = L.circle(latLng, {
+    className: "current-location-accuracy",
+    radius: accuracy,
+    color: "#0a84ff",
+    weight: 1.25,
+    opacity: 0.42,
+    fillColor: "#0a84ff",
+    fillOpacity: 0.1,
+    interactive: false
+  }).addTo(map);
+}
+
+// A location fix is meaningful in its own right: retain an Apple Maps-style
+// blue dot and its real accuracy area after the user pans away, rather than
+// only using the coordinate to choose an initial center or locate response.
+function showCurrentLocationMarker(location) {
+  if (!location?.latLng) return;
+  const { latLng, accuracy } = location;
+  showCurrentLocationAccuracy(latLng, accuracy);
+  if (currentLocationMarker) {
+    currentLocationMarker.setLatLng(latLng);
+    return;
+  }
+  currentLocationMarker = L.marker(latLng, {
+    icon: currentLocationIcon,
+    interactive: false,
+    keyboard: false,
+    title: "Your current location",
+    zIndexOffset: 10_000
+  }).addTo(map);
+}
+
+
+// The initial getCurrentPosition() above lets the map choose a sensible first
+// view without delaying its first paint. Keep a visible-page, high-accuracy
+// watch after that so the blue dot stays live as the person moves, but never
+// chase it with the map viewport — panning away should stay put until the
+// rider explicitly uses the locate control.
+let liveLocationWatchId = null;
+let hasCenteredOnBrowserLocation = false;
+function updateLiveCurrentLocation(position) {
+  const location = locationReading(position);
+  if (!location) return;
+  lastKnownLocation = [...location.latLng];
+  showCurrentLocationMarker(location);
+  // If the first fix arrived after the short initial-location timeout, make
+  // it visible once. After that, preserve the rider's chosen map viewport.
+  if (!hasCenteredOnBrowserLocation) {
+    hasCenteredOnBrowserLocation = true;
+    try {
+      localStorage.setItem(LAST_PLACE_KEY, JSON.stringify(lastKnownLocation));
+    } catch {
+      /* the map still moves; the next visit just starts downtown */
+    }
+    if (!riderMovedMap) map.setView(lastKnownLocation, Math.max(map.getZoom(), 15), { animate: false });
+  }
+}
+
+function startLiveLocationTracking() {
+  if (liveLocationWatchId !== null || typeof navigator.geolocation?.watchPosition !== "function") return;
+  liveLocationWatchId = navigator.geolocation.watchPosition(
+    updateLiveCurrentLocation,
+    () => {}, // A temporary lost fix should leave the last known marker visible.
+    { enableHighAccuracy: true, timeout: 30_000, maximumAge: 10_000 }
+  );
+}
+
+function stopLiveLocationTracking() {
+  if (liveLocationWatchId === null) return;
+  navigator.geolocation?.clearWatch(liveLocationWatchId);
+  liveLocationWatchId = null;
+}
+
+function syncLiveLocationTracking() {
+  if (document.visibilityState === "visible") startLiveLocationTracking();
+  else stopLiveLocationTracking();
+}
+
+document.addEventListener("visibilitychange", syncLiveLocationTracking);
+window.addEventListener("pagehide", stopLiveLocationTracking);
+window.addEventListener("pageshow", syncLiveLocationTracking);
+syncLiveLocationTracking();
+
+// A quick, low-power reading (a fix from the last few minutes answers at once)
+// so the map can move to the rider without waiting for the high-accuracy watch.
+navigator.geolocation?.getCurrentPosition?.(
+  updateLiveCurrentLocation,
+  () => {}, // denied or unavailable: the map stays where it opened
+  { enableHighAccuracy: false, timeout: 5000, maximumAge: 300_000 }
+);
+
+function finishLocate(button) {
+  button.disabled = false;
+  button.classList.remove("is-loading");
+}
+
+function recenterOnCurrentLocation(button) {
+  if (button.disabled) return;
+  const fallback = [...lastKnownLocation];
+  const zoom = Math.max(map.getZoom(), 15);
+  if (!navigator.geolocation) {
+    map.setView(fallback, zoom, { animate: true });
+    return;
+  }
+  button.disabled = true;
+  button.classList.add("is-loading");
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      const location = locationReading(position);
+      if (!location) {
+        map.setView(fallback, zoom, { animate: true });
+        finishLocate(button);
+        return;
+      }
+      lastKnownLocation = [...location.latLng];
+      hasCenteredOnBrowserLocation = true;
+      showCurrentLocationMarker(location);
+      map.setView(lastKnownLocation, zoom, { animate: true });
+      finishLocate(button);
+    },
+    () => {
+      map.setView(fallback, zoom, { animate: true });
+      finishLocate(button);
+    },
+    { enableHighAccuracy: false, timeout: 8_000, maximumAge: 30_000 }
+  );
+}
+
+{
+  const locationControl = L.control({ position: "topleft" });
+  locationControl.onAdd = () => {
+    const container = L.DomUtil.create("div", "leaflet-bar leaflet-control map-location-control");
+    const button = L.DomUtil.create("button", "map-location-button", container);
+    button.type = "button";
+    button.title = "Return to current location";
+    button.setAttribute("aria-label", "Return to current location");
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="5.25"></circle><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"></path></svg>`;
+    button.addEventListener("click", () => recenterOnCurrentLocation(button));
+    L.DomEvent.disableClickPropagation(container);
+    L.DomEvent.disableScrollPropagation(container);
+    return container;
+  };
+  locationControl.addTo(map);
+}
+
+// iOS Safari does not reliably synthesize Leaflet's `dblclick` event for a
+// two-finger-independent double tap. Use the touch stream directly on touch
+// devices, and disable Leaflet's parallel handler so one gesture cannot zoom
+// twice. Desktop double-click behavior remains Leaflet's default.
+const TOUCH_DEVICE = (navigator.maxTouchPoints > 0 || "ontouchstart" in window);
+if (TOUCH_DEVICE) {
+  map.doubleClickZoom.disable();
+  let touchStart = null;
+  let touchMoved = false;
+  let lastTouchTap = null;
+  const mapContainer = map.getContainer();
+  mapContainer.addEventListener("touchstart", (event) => {
+    if (event.target?.closest?.(".leaflet-control")) {
+      touchStart = null;
+      touchMoved = true;
+      lastTouchTap = null;
+      return;
+    }
+    if (event.touches.length !== 1) {
+      touchStart = null;
+      touchMoved = true;
+      lastTouchTap = null;
+      return;
+    }
+    const touch = event.touches[0];
+    touchStart = { x: touch.clientX, y: touch.clientY };
+    touchMoved = false;
+  }, { passive: true, capture: true });
+  mapContainer.addEventListener("touchmove", (event) => {
+    if (!touchStart || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    touchMoved ||= Math.hypot(touch.clientX - touchStart.x, touch.clientY - touchStart.y) > 12;
+  }, { passive: true, capture: true });
+  mapContainer.addEventListener("touchend", (event) => {
+    const touch = event.changedTouches[0];
+    if (event.target?.closest?.(".leaflet-control") || touch?.target?.closest?.(".leaflet-control")) {
+      touchStart = null;
+      lastTouchTap = null;
+      return;
+    }
+    if (!touch || touchMoved || event.changedTouches.length !== 1) {
+      touchStart = null;
+      lastTouchTap = null;
+      return;
+    }
+    const now = performance.now();
+    const point = mapContainer.getBoundingClientRect();
+    const x = touch.clientX - point.left;
+    const y = touch.clientY - point.top;
+    const isDoubleTap = lastTouchTap && now - lastTouchTap.at <= DOUBLE_TAP_WINDOW_MS && Math.hypot(x - lastTouchTap.x, y - lastTouchTap.y) <= 28;
+    if (isDoubleTap) {
+      // An array is interpreted by Leaflet as a LatLng, not a container
+      // point. Passing [screenX, screenY] here sent the map to a nonsensical
+      // latitude/longitude on iOS. Use an explicit pixel point.
+      map.setZoomAround(L.point(x, y), map.getZoom() + (map.options.zoomDelta || 1));
+      lastTouchTap = null;
+      suppressNextMarkerTapUntil = now + 450;
+    } else {
+      lastTouchTap = { x, y, at: now };
+    }
+    touchStart = null;
+  }, { passive: true, capture: true });
+}
+
+// Leaflet measures #map once, at construction. Nothing in this file used to
+// tell it the box had changed — correct on a phone only because the viewport
+// never changes size there without a reload. It does change on rotation, and
+// it changes when this map is an iframe in a pane that appears or resizes.
+function alignStatusToAttribution() {
+  const attribution = map.getContainer().querySelector(".leaflet-control-attribution");
+  if (!attribution) return;
+  const mapRect = map.getContainer().getBoundingClientRect();
+  const attributionRect = attribution.getBoundingClientRect();
+  // Explicitly pin both horizontal edges. With only `right` set, a long
+  // fallback message makes an absolutely positioned element use its
+  // shrink-to-fit width and spill off the left side before ellipsis can take
+  // effect.
+  statusEl.style.left = `${Math.max(0, Math.ceil(mapRect.left))}px`;
+  statusEl.style.right = `${Math.max(0, Math.ceil(mapRect.right - attributionRect.left))}px`;
+}
+
+// Dynamic browser bars can change a phone's visible viewport without a
+// conventional window resize. The CSS page uses `dvh` to follow that space;
+// Leaflet still needs to be told that its container changed so its tiles and
+// bottom controls use the same new edge.
+let viewportSyncFrame = null;
+function syncMapViewport() {
+  if (viewportSyncFrame !== null) return;
+  viewportSyncFrame = requestAnimationFrame(() => {
+    viewportSyncFrame = null;
+    map.invalidateSize();
+    alignStatusToAttribution();
+    renderStatus();
+  });
+}
+
+window.addEventListener("resize", syncMapViewport);
+window.visualViewport?.addEventListener("resize", syncMapViewport);
+
+// Exposed for the UX/smoke tests (test/map.ux.mjs), which need to drive
+// zoom and read bounds. Also handy from a browser console when debugging.
+window.__leafletMap = map;
+
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  // Required by OSM's tile usage policy (operations.osmfoundation.org/policies/tiles):
+  // visible attribution, standard link back to openstreetmap.org/copyright.
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19
+}).addTo(map);
+
+requestAnimationFrame(alignStatusToAttribution);
+
+let routeNames = new Map(); // the relay's route table: names, mode, aliases
+const longNameOf = (routeId) => routeLongName(routeId, routeNames);
+
+const markers = new Map(); // vehicle id -> L.Marker
+const garageMarkers = new Map(); // garage name -> aggregate L.Marker
+const hubMarkers = new Map(); // station id -> compact aggregate L.Marker
+const hubCatchmentLayers = new Map(); // station id -> subtle boundary line
+const mapHubStrip = document.getElementById("map-hub-strip");
+
+// These are the downtown transfer hubs whose vehicles routinely stack on
+// the same few GPS points. When a hub is inside the current map viewport, its
+// nearby vehicles are represented by one compact station marker and summary
+// strip instead of painting every route badge on top of the pile-up.
+const HUBS = [
+  // Include the bus bays and the immediate approach lanes, not just the
+  // station building's footprint, so the downtown pile-up becomes one map
+  // badge instead of a halo of individual route markers.
+  {
+    id: "union",
+    name: "Union Station",
+    lat: 39.7528,
+    lng: -105.0001,
+    // Request padding only; the catchment polygon below decides AT status.
+    queryRadiusM: 450,
+    // The drawn polygon is also the source of truth for whether a vehicle is
+    // actually at DUS. Keep the visual boundary and classification together.
+    catchment: [
+      [39.75305, -104.99980],
+      [39.75315, -105.00100],
+      [39.75480, -105.00325],
+      [39.75570, -105.00355],
+      [39.75605, -105.00280],
+      [39.75525, -105.00180],
+      [39.75405, -104.99980]
+    ]
+  },
+  // Civic Center's bus bays wrap around the station plaza rather than
+  // clustering at one point. Follow the actual gates and drop-off platforms
+  // so a bus in any of the station lanes is classified as AT.
+  {
+    id: "civic",
+    name: "Civic Center",
+    lat: 39.7393,
+    lng: -104.9902,
+    queryRadiusM: 450,
+    // The compact map badge reads better sitting clear of the catchment
+    // outline than centered on it — markerLat/markerLng only move the drawn
+    // badge (here, straight south of the catchment, under its centroid
+    // longitude); lat/lng above stay put since they still anchor the query
+    // radius and the in-viewport visibility check.
+    markerLat: 39.7393,
+    markerLng: -104.9869,
+    // East side extended to cover the east curb of Lincoln St, up to the
+    // north side of E 16th Ave — real street geometry from OpenStreetMap
+    // (Lincoln St centerline ~-104.9861, E 16th Ave centerline ~39.74168),
+    // padded to each street's far curb the same way the rest of this ring
+    // already tracks real gate/platform edges rather than a center point.
+    catchment: [
+      [39.74043, -104.98725],
+      [39.74043, -104.98622],
+      [39.74043, -104.98590],
+      [39.74180, -104.98590],
+      [39.74180, -104.98693],
+      [39.74166, -104.98738],
+      [39.74118, -104.98748],
+      [39.74065, -104.98736]
+    ]
+  },
+  // A second recurring downtown pile-up. Only promote it to a station card
+  // when several vehicles are actually there, so a lone passing bus does not
+  // consume screen space.
+  {
+    id: "decatur",
+    name: "Decatur-Federal",
+    lat: 39.7372,
+    lng: -105.0242,
+    queryRadiusM: 350,
+    minVehicles: 3,
+    // The Decatur Federal bus gates wrap around the light-rail platform;
+    // use the gate line rather than treating the station as one center pin.
+    catchment: [
+      [39.73680, -105.02615],
+      [39.73822, -105.02620],
+      [39.73835, -105.02245],
+      [39.73798, -105.02220],
+      [39.73710, -105.02305],
+      [39.73670, -105.02450]
+    ]
+  }
+];
+
+function renderHubCatchments() {
+  const seen = new Set();
+  for (const hub of HUBS) {
+    if (!Array.isArray(hub.catchment) || hub.catchment.length < 3) continue;
+    let layer = hubCatchmentLayers.get(hub.id);
+    if (!layer) {
+      layer = L.polygon(hub.catchment, {
+        color: "#f5a623",
+        weight: 4,
+        opacity: 0.9,
+        fill: false,
+        interactive: false,
+        lineCap: "round",
+        lineJoin: "round",
+        dashArray: "10 7"
+      }).addTo(map);
+      hubCatchmentLayers.set(hub.id, layer);
+    }
+    seen.add(hub.id);
+  }
+  for (const [id, layer] of hubCatchmentLayers) {
+    if (seen.has(id)) continue;
+    map.removeLayer(layer);
+    hubCatchmentLayers.delete(id);
+  }
+}
+
+renderHubCatchments();
+
+function hubIsVisible(hub, rows) {
+  const count = [...rows.values()].reduce((total, vehicles) => total + vehicles.length, 0);
+  return count >= (hub.minVehicles || 1);
+}
+
+function freeRideTarget(vehicle, preferredHub = null, preferredDirection = null) {
+  if (preferredHub?.id === "union" || preferredHub?.id === "civic") {
+    // Once a vehicle has been assigned to a station row, use that row's
+    // direction rather than re-inferring from a noisy/stale bearing. An
+    // outbound vehicle is headed for the other endpoint.
+    if (preferredDirection === "inbound") return preferredHub.id;
+    if (preferredDirection === "outbound") return preferredHub.id === "union" ? "civic" : "union";
+  }
+  if (vehicle?.freeRideTarget === "union" || vehicle?.freeRideTarget === "civic") return vehicle.freeRideTarget;
+  // RTD supplies the FreeRide's actual service direction. It is more reliable
+  // than a vehicle bearing on the downtown loop, where buses turn frequently
+  // and the feed often reports a stale or zero bearing.
+  const directionName = typeof vehicle?.directionName === "string" ? vehicle.directionName.toLowerCase() : "";
+  if (directionName.includes("east")) return "union";
+  if (directionName.includes("west")) return "civic";
+  return "unknown";
+}
+
+// What the open card knows from the trip's stops once they have arrived: where the
+// trip ends (for a bus with no headsign) and the stop the vehicle is at or near.
+function tripDetails(vehicle) {
+  const times = tripStopsCache.get(vehicle.tripId)?.times;
+  if (!times?.length) return { destination: "", near: "" };
+  const ref = vehicle.stopRef;
+  const named = ref ? times.find((t) => t.stopId === ref) : null;
+  return {
+    destination: times.at(-1)?.stopName || "",
+    near: named?.stopName || (ref && !/^\d+$/.test(ref) ? ref : "")
+  };
+}
+
+// The header is generated separately from the whole-card HTML below because
+// it's the only part that changes on a background refresh, and the open card
+// is patched header-only (see patchOpenCardHead). Rewriting the whole card
+// instead threw away the stop list's scroll position and visibly flashed the
+// card every few seconds. The words themselves are built in display.mjs.
+function cardHeadHtml(vehicle) {
+  return cardHeadHtmlFor(vehicle, { longName: longNameOf(vehicle.routeId), details: tripDetails(vehicle) });
+}
+
+function cardHtml(vehicle) {
+  const tripId = vehicle.tripId == null ? "" : String(vehicle.tripId);
+  return `
+    <div class="vehicle-card-head">${cardHeadHtml(vehicle)}</div>
+    ${
+      tripId
+        ? `<div class="vehicle-card-stops" data-trip-id="${hubEscape(tripId)}">Loading upcoming stops…</div>`
+        : ""
+    }
+  `;
+}
+
+// Replaces only the changing text of an already-open card, leaving the
+// element identity — and therefore the scroll position of the stop list and
+// any text selection below it — untouched. Skips entirely when nothing
+// changed, which is the common case between refreshes.
+function patchOpenCardHead(head) {
+  const el = cardBodyEl.querySelector(".vehicle-card-head");
+  if (!el || el.innerHTML === head) return;
+  el.innerHTML = head;
+}
+
+// Keyed by tripId, not vehicle id, and holding the raw stop times rather than
+// rendered HTML: the list is re-rendered from these whenever it is expanded,
+// a stop is picked, or a refresh lands. Re-opening a card you looked at
+// seconds ago draws straight from here instead of waiting on RTD again.
+const tripStopsCache = new Map(); // tripId -> { times, createdAt }
+// While a card is open its list is refreshed this often, so stops the bus
+// has passed drop off and the times track the predictions. One request per
+// open card per interval, on top of the map's own polling — kept well
+// above the server's 15s tripTimes cache.
+const TRIP_STOPS_REFRESH_MS = 30_000;
+
+function clockTime(ms) {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(ms));
+}
+
+// The card shows the next handful by default; "Show all N stops" opens the
+// rest of the trip in the same box, scrolling inside the list so the card
+// itself never grows past its fixed height. Every remaining stop is also
+// drawn on the map as a small dot while the card is open, and tapping a
+// stop — in the list or on the map — picks it out on both.
+const STOP_PREVIEW_COUNT = 5;
+
+// Per open card: reset whenever a different vehicle is opened.
+const stopView = {
+  tripId: "",
+  upcoming: [],
+  all: [],
+  expanded: false,
+  selectedSeq: null,
+  refreshTimer: null,
+};
+
+function upcomingStops(times) {
+  const now = Date.now();
+  return (times || [])
+    .map((t) => ({ ...t, eta: t.predictedArrivalTime || t.scheduledArrivalTime }))
+    .filter((t) => t.eta && t.eta >= now)
+    .sort((a, b) => a.stopSequence - b.stopSequence);
+}
+
+
+function stopsListHtml(upcoming) {
+  if (upcoming.length === 0) return "<em>No more scheduled stops on this trip.</em>";
+  const showAll = stopView.expanded || upcoming.length <= STOP_PREVIEW_COUNT + 1;
+  const shown = showAll ? upcoming : upcoming.slice(0, STOP_PREVIEW_COUNT);
+  const rows = shown
+    .map((t, i) => {
+      const classes = ["vehicle-card-stop-row"];
+      if (i === 0) classes.push("vehicle-card-stop-next");
+      if (t.stopSequence === stopView.selectedSeq) classes.push("vehicle-card-stop-selected");
+      return `<button type="button" class="${classes.join(" ")}" data-stop-seq="${t.stopSequence}">
+          <span class="vehicle-card-stop-name">${hubEscape(t.stopName || "Unnamed stop")}</span>
+          <span class="vehicle-card-stop-time">${clockTime(t.eta)}</span>
+        </button>`;
+    })
+    .join("");
+  const label = stopView.expanded ? `All ${upcoming.length} upcoming stops` : "Upcoming stops";
+  const backToBus = stopView.selectedSeq == null
+    ? ""
+    : '<button type="button" class="vehicle-card-back-to-bus" data-back-to-bus>Back to bus</button>';
+  const toggle = upcoming.length <= STOP_PREVIEW_COUNT + 1
+    ? ""
+    : `<button type="button" class="vehicle-card-stops-toggle" data-stops-toggle>${
+        stopView.expanded ? "Show fewer stops" : `Show all ${upcoming.length} stops`
+      }</button>`;
+  return `<div class="vehicle-card-stops-header"><div class="vehicle-card-stops-label">${label}</div>${backToBus}</div>
+    <div class="vehicle-card-stops-list">${rows}</div>
+    ${toggle}`;
+}
+
+// --- Info card -------------------------------------------------------------
+//
+// One box, always in the same place: pinned to the top of the screen just
+// below the status/options row, whichever vehicle you tap. It's a plain
+// element outside the Leaflet map (see `.vehicle-card` in map.css), not a
+// Leaflet popup.
+//
+// That distinction is the whole point. A Leaflet popup is glued to a
+// marker's latlng, so it slid around the screen every time the marker's
+// position was rewritten by a poll, and Leaflet's own autoPan dragged the
+// entire map whenever a re-laid-out popup would overflow. An earlier fix
+// kept the popup but re-derived its latlng from a fixed screen pixel on
+// every map move, zoom and marker update — that worked, but it meant
+// continuously fighting the popup back to where it belonged, plus hiding
+// the tip, disabling autoPan, and re-clamping whenever content resized.
+// Anchoring to the document instead makes "it doesn't move" true by
+// construction, and deletes all of that machinery.
+//
+// It also deletes a whole class of bug: there's no Leaflet-held content
+// string to fall out of step with the DOM, so patching the card in place
+// can't be silently reverted by a later popup.update() (which is exactly
+// what used to revert freshly-loaded stops back to "Loading…").
+const cardEl = document.getElementById("vehicle-card");
+const cardBodyEl = document.getElementById("vehicle-card-body");
+const cardCloseEl = document.getElementById("vehicle-card-close");
+
+let selected = null; // { key, marker }
+let selectedRoute = ""; // the tapped bus's route: its vehicles stay lit, the rest fade
+let markerSelectionCycle = null; // { entries: [{ key, marker }] }
+let lastMarkerTap = null; // { key, at }
+let suppressNextMarkerTapUntil = 0;
+const DOUBLE_TAP_WINDOW_MS = 350;
+// Auto-following is a convenience, not a rule: the moment you pan or zoom
+// yourself you've chosen a viewport, and yanking it back on the next poll
+// would be worse than losing sight of the vehicle. Re-arms on the next tap.
+let followSelected = false;
+
+// The card's own box in map-container coordinates, so keepSelectedInView can
+// treat it as blocked space. Read from the live element rather than computed
+// from the CSS, so it stays correct as the content changes height.
+function cardRect() {
+  if (cardEl.hidden) return null;
+  const mapRect = map.getContainer().getBoundingClientRect();
+  const rect = cardEl.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  return {
+    left: rect.left - mapRect.left,
+    top: rect.top - mapRect.top,
+    right: rect.right - mapRect.left,
+    bottom: rect.bottom - mapRect.top
+  };
+}
+
+// The card holds still; the map is what chases the vehicle. Only pans when
+// the vehicle has actually left the usable area, so a bus sitting still
+// doesn't produce a twitch on every poll.
+const FOLLOW_MARGIN_PX = 48;
+const FOLLOW_CLEARANCE_PX = 20;
+let followPanInFlight = false;
+function keepSelectedInView() {
+  if (!selected?.key || !followSelected) return;
+  const marker = markers.get(selected.key);
+  if (!marker) return;
+
+  const size = map.getSize();
+  const at = map.latLngToContainerPoint(marker.getLatLng());
+  let x = Math.min(Math.max(at.x, FOLLOW_MARGIN_PX), size.x - FOLLOW_MARGIN_PX);
+  let y = Math.min(Math.max(at.y, FOLLOW_MARGIN_PX), size.y - FOLLOW_MARGIN_PX);
+
+  // On screen but behind the card is the same as not on screen. The card
+  // sits at the top, so this pushes the vehicle down clear of it rather than
+  // sideways.
+  const card = cardRect();
+  if (card && x > card.left && x < card.right && y > card.top && y < card.bottom) {
+    const below = card.bottom + FOLLOW_CLEARANCE_PX;
+    y = below <= size.y - FOLLOW_MARGIN_PX ? below : card.top - FOLLOW_CLEARANCE_PX;
+  }
+
+  const dx = at.x - x;
+  const dy = at.y - y;
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  // Suppresses the moveend-triggered refetch below: this pan is a reaction
+  // to data that just landed, and it only exposes a sliver of new map.
+  // Re-querying RTD for it would double the request rate for the whole time
+  // you're following a vehicle, on APIs that are flaky enough already.
+  followPanInFlight = true;
+  map.panBy([dx, dy], { animate: true, duration: 0.35 });
+}
+
+// The card sits at the top of the screen rather than next to the vehicle, so
+// the marker itself has to say which one is being described. Re-applied
+// after every render because setIcon replaces the element and drops the
+// class with it.
+function applySelectionHighlight() {
+  for (const [key, marker] of markers) {
+    const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
+    if (!wrap) continue;
+    wrap.classList.toggle("vehicle-selected", key === selected?.key);
+    wrap.classList.toggle("vehicle-faded", key !== selected?.key && lightState(marker._vehicle, selectedRoute) === "faded");
+  }
+}
+
+function closeCard() {
+  if (!selected) return;
+  selected = null;
+  selectedRoute = "";
+  markerSelectionCycle = null;
+  followSelected = false;
+  resetStopView();
+  cardEl.hidden = true;
+  cardBodyEl.innerHTML = "";
+  layOutMarkerBadges();
+  applySelectionHighlight();
+}
+
+function openCard(key, marker) {
+  const vehicle = marker._vehicle;
+  if (!vehicle) return;
+  perf.tap = Math.round(performance.now());
+  perf.stops = null;
+  selected = { key, marker };
+  selectedRoute = displayRouteId(vehicle);
+  followSelected = true;
+  resetStopView();
+  stopView.tripId = vehicle.tripId == null ? "" : String(vehicle.tripId);
+  cardBodyEl.innerHTML = cardHtml(vehicle);
+  cardEl.hidden = false;
+  cardEl.scrollTop = 0;
+  const cached = tripStopsCache.get(stopView.tripId);
+  if (cached) showStops(stopView.tripId, cached.times);
+  layOutMarkerBadges();
+  applySelectionHighlight();
+  keepSelectedInView();
+  loadStopsIntoCard(stopView.tripId);
+  if (stopView.tripId) {
+    stopView.refreshTimer = setInterval(() => {
+      if (!document.hidden) loadStopsIntoCard(stopView.tripId);
+    }, TRIP_STOPS_REFRESH_MS);
+  }
+}
+
+// Timings the WebKit check reads (ms since navigation start): when the first vehicle was drawn,
+// when a vehicle was last tapped and when its stops were drawn. Nothing else uses them.
+const perf = (window.__perf = { firstVehicle: null, tap: null, stops: null });
+
+// --- Trip stops on the map -------------------------------------------------
+//
+// Small dots for every remaining stop of the open card's trip, in their own
+// pane between the base map and the vehicle badges, so they never cover a
+// vehicle. Clicks on them don't bubble to the map (which would close the
+// card). The picked stop gets a bigger dot and a label that stays open.
+map.createPane("tripStops");
+map.getPane("tripStops").style.zIndex = 450;
+const tripStopLayer = L.layerGroup().addTo(map);
+
+function stopsListEl() {
+  return cardBodyEl.querySelector(".vehicle-card-stops");
+}
+
+function resetStopView() {
+  if (stopView.refreshTimer) clearInterval(stopView.refreshTimer);
+  stopView.tripId = "";
+  stopView.upcoming = [];
+  stopView.all = [];
+  stopView.expanded = false;
+  stopView.selectedSeq = null;
+  stopView.refreshTimer = null;
+  tripStopLayer.clearLayers();
+}
+
+function selectedVehicleColor() {
+  const vehicle = selected?.marker?._vehicle;
+  return vehicle ? vehicleIconStyle(vehicle, false).color : "#e1bc86";
+}
+
+function drawTripStops() {
+  tripStopLayer.clearLayers();
+  const color = selectedVehicleColor();
+  // The tapped bus's route: its trip's stops joined into a line, under the stop dots.
+  const line = routeLineLatLngs(stopView.all);
+  if (line.length > 1) {
+    L.polyline(line, { pane: "tripStops", color, weight: 5, opacity: 0.8, lineCap: "round", lineJoin: "round", interactive: false, className: "trip-route-line" }).addTo(tripStopLayer);
+  }
+  for (const stop of stopView.upcoming) {
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) continue;
+    const picked = stop.stopSequence === stopView.selectedSeq;
+    const dot = L.circleMarker([stop.lat, stop.lng], {
+      pane: "tripStops",
+      radius: picked ? 9 : 4.5,
+      color: picked ? "#0b0a09" : color,
+      weight: picked ? 3 : 2,
+      fillColor: picked ? color : "#0b0a09",
+      fillOpacity: 1,
+      bubblingMouseEvents: false,
+      className: picked ? "trip-stop-dot trip-stop-dot-picked" : "trip-stop-dot"
+    });
+    dot.bindTooltip(`${hubEscape(stop.stopName || "Unnamed stop")} &middot; ${clockTime(stop.eta)}`, {
+      className: "trip-stop-tooltip",
+      direction: "top",
+      offset: [0, picked ? -10 : -6],
+      permanent: picked
+    });
+    dot.on("click", () => pickStop(stop.stopSequence, { fromMap: true }));
+    dot.addTo(tripStopLayer);
+  }
+}
+
+// Re-renders the list from stopView, keeping the list's scroll position.
+function renderStopsList() {
+  const el = stopsListEl();
+  if (!el) return;
+  const oldList = el.querySelector(".vehicle-card-stops-list");
+  const scrollTop = oldList ? oldList.scrollTop : 0;
+  el.innerHTML = stopsListHtml(stopView.upcoming);
+  el.classList.toggle("vehicle-card-stops-expanded", stopView.expanded);
+  const list = el.querySelector(".vehicle-card-stops-list");
+  if (list && stopView.expanded) list.scrollTop = scrollTop;
+}
+
+function showStops(tripKey, times) {
+  if (tripKey !== stopView.tripId) return;
+  if (perf.tap != null && perf.stops == null && times?.length) perf.stops = Math.round(performance.now());
+  stopView.all = times || [];
+  stopView.upcoming = upcomingStops(times);
+  if (stopView.selectedSeq != null && !stopView.upcoming.some((t) => t.stopSequence === stopView.selectedSeq)) {
+    stopView.selectedSeq = null; // the bus has passed it
+  }
+  renderStopsList();
+  drawTripStops();
+}
+
+function scrollStopRowIntoView(seq) {
+  const list = stopsListEl()?.querySelector(".vehicle-card-stops-list");
+  const row = list?.querySelector(`[data-stop-seq="${seq}"]`);
+  if (!list || !row) return;
+  const rowTop = row.offsetTop - list.offsetTop;
+  const rowBottom = rowTop + row.offsetHeight;
+  if (rowTop < list.scrollTop) list.scrollTop = rowTop;
+  else if (rowBottom > list.scrollTop + list.clientHeight) list.scrollTop = rowBottom - list.clientHeight;
+}
+
+// Brings a stop into the open part of the map — below the card — and zooms
+// in to street level if the map is further out than that. Leaves the map
+// alone when the stop is already in plain view.
+const STOP_FOCUS_MIN_ZOOM = 15;
+function focusStopOnMap(stop) {
+  if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
+  const size = map.getSize();
+  const card = cardRect();
+  const openTop = card ? Math.min(card.bottom, size.y - 120) : 0;
+  const at = map.latLngToContainerPoint([stop.lat, stop.lng]);
+  const margin = FOLLOW_MARGIN_PX;
+  const inView = at.x > margin && at.x < size.x - margin && at.y > openTop + margin && at.y < size.y - margin;
+  if (inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
+  const zoom = Math.max(map.getZoom(), STOP_FOCUS_MIN_ZOOM);
+  const target = L.point(size.x / 2, (openTop + size.y) / 2);
+  const offset = target.subtract(size.divideBy(2));
+  const center = map.unproject(map.project([stop.lat, stop.lng], zoom).subtract(offset), zoom);
+  map.flyTo(center, zoom, { duration: 0.6 });
+}
+
+function backToBus() {
+  stopView.selectedSeq = null;
+  renderStopsList();
+  drawTripStops();
+  followSelected = true;
+  keepSelectedInView();
+}
+
+// Picking a stop stops following the bus, since the map is now showing the
+// stop. "Back to bus" — or picking the same stop again in the list — un-picks
+// it and goes back to following the bus.
+function pickStop(seq, { fromMap = false } = {}) {
+  const stop = stopView.upcoming.find((t) => t.stopSequence === seq);
+  if (!stop) return;
+  if (stopView.selectedSeq === seq && !fromMap) {
+    backToBus();
+    return;
+  }
+  stopView.selectedSeq = seq;
+  const index = stopView.upcoming.indexOf(stop);
+  if (index >= STOP_PREVIEW_COUNT && stopView.upcoming.length > STOP_PREVIEW_COUNT + 1) stopView.expanded = true;
+  renderStopsList();
+  drawTripStops();
+  scrollStopRowIntoView(seq);
+  followSelected = false;
+  focusStopOnMap(stop);
+}
+
+cardBodyEl.addEventListener("click", (event) => {
+  if (event.target.closest("[data-back-to-bus]")) {
+    backToBus();
+    return;
+  }
+  if (event.target.closest("[data-stops-toggle]")) {
+    stopView.expanded = !stopView.expanded;
+    const list = stopsListEl()?.querySelector(".vehicle-card-stops-list");
+    if (list) list.scrollTop = 0;
+    renderStopsList();
+    if (stopView.selectedSeq != null) scrollStopRowIntoView(stopView.selectedSeq);
+    keepSelectedInView();
+    return;
+  }
+  const row = event.target.closest("[data-stop-seq]");
+  if (row) pickStop(Number(row.dataset.stopSeq));
+});
+
+// Asked over the open socket, only for the vehicle actually tapped, then again
+// each TRIP_STOPS_REFRESH_MS while its card stays open. The relay answers from
+// a 15-second shared cache or one RTD call.
+function loadStopsIntoCard(tripId) {
+  const tripKey = tripId == null ? "" : String(tripId);
+  if (!tripKey) return;
+  const cached = tripStopsCache.get(tripKey);
+  if (cached && Date.now() - cached.createdAt < TRIP_STOPS_REFRESH_MS - 1000) return;
+  relay.requestTrip(tripKey);
+}
+
+function onTripReply(tripKey, result) {
+  const el = stopsListEl();
+  // The card may have closed, or moved on to a different vehicle, by the time
+  // the answer lands: only touch the DOM if the element is still on screen for this trip.
+  const stillShowing = () => Boolean(el?.isConnected && el.dataset.tripId === tripKey && stopView.tripId === tripKey);
+  if (result.error) {
+    // A failed background refresh keeps the list it already has.
+    if (stillShowing() && !tripStopsCache.has(tripKey)) el.textContent = "Couldn't load stops right now.";
+    return;
+  }
+  tripStopsCache.set(tripKey, { times: result.stops, createdAt: Date.now() });
+  if (!stillShowing()) return;
+  // Loop Extra buses and the CDOT Bustang routes have no published itinerary: an empty list is a real answer.
+  if (!result.stops.length) {
+    el.textContent = "No published stop itinerary for this trip.";
+    return;
+  }
+  showStops(tripKey, result.stops);
+  const vehicle = selected?.marker?._vehicle;
+  if (vehicle) {
+    if (vehicle.delayMin == null) vehicle.delayMin = tripDelayMinutes(result.stops); // TODO(relay PR rtd-system-map-923): the relay's delay
+    patchOpenCardHead(cardHeadHtml(vehicle));
+  }
+}
+
+
+cardCloseEl.addEventListener("click", closeCard);
+
+// Tapping the map dismisses the card, the same gesture Leaflet's own
+// closePopupOnClick used to provide. Marker clicks don't reach here —
+// Leaflet stops propagation on them — so this can't fight the open.
+map.on("click", closeCard);
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeCard();
+});
+
+map.on("dragstart", () => {
+  riderMovedMap = true;
+  markerSelectionCycle = null;
+  lastMarkerTap = null;
+  followSelected = false;
+});
+map.on("zoomstart", () => {
+  riderMovedMap = true;
+  markerSelectionCycle = null;
+  lastMarkerTap = null;
+  followSelected = false;
+});
+
+// Most markers are route-number badges — always upright and legible — with
+// a broad white bulge attached to the badge's service-direction side. FreeRide vehicles use
+// endpoint-coded circles instead: white with a black border for Union Station
+// and black with a white border for Civic Center.
+// This is deliberately the trip's broad direction (Eastbound, Westbound,
+// etc.), not the vehicle's instantaneous GPS bearing. A bus on an eastbound
+// route can briefly travel north around a turn without changing what riders
+// need to know.
+// The Leaflet icon box is deliberately much bigger than the visible 34x34
+// badge (see .vehicle-marker-wrap in map.css, absolutely centered within
+// this) — Leaflet sizes a marker's clickable area to its icon box, so this
+// is what gives a touch tap some forgiveness around the visually smaller
+// badge, on a page meant to be used one-handed on a phone.
+const ICON_BOX_PX = 90;
+
+function serviceDirection(directionName) {
+  directionName = typeof directionName === "string" ? directionName.trim().toLowerCase() : "";
+  if (directionName.includes("east")) return "east";
+  if (directionName.includes("west")) return "west";
+  if (directionName.includes("north")) return "north";
+  if (directionName.includes("south")) return "south";
+  return null;
+}
+
+function vehicleServiceDirection(vehicle) {
+  return serviceDirection(vehicle?.directionName);
+}
+
+function markerIcon(color, textColor, bearing, label, positionUncertain, freeRide = false, freeTarget = "union", direction = null, inferred = false) {
+  const rotation = Number.isFinite(bearing) ? bearing : 0;
+  const html = freeRide
+    ? `
+    <div class="vehicle-marker-wrap${positionUncertain ? " vehicle-uncertain" : ""}" style="--vehicle-color:${color}">
+      <div class="vehicle-freeride-bearing" style="transform:rotate(${rotation}deg)">
+        <div class="vehicle-freeride-marker vehicle-freeride-${freeTarget}"></div>
+      </div>
+    </div>
+  `
+    : `
+    <div class="vehicle-marker-wrap${positionUncertain ? " vehicle-uncertain" : ""}${!label ? " vehicle-unassigned" : ""}${inferred ? " vehicle-inferred" : ""}${direction ? ` vehicle-direction-${direction}` : ""}" style="--vehicle-color:${color}">
+      <div class="vehicle-badge-shell">
+        ${direction ? '<span class="vehicle-direction-bulge" aria-hidden="true"></span>' : ""}
+        <div class="vehicle-badge" style="background:${color};color:${textColor}">${label || ""}</div>
+      </div>
+    </div>
+  `;
+  return L.divIcon({
+    className: "",
+    html,
+    iconSize: [ICON_BOX_PX, ICON_BOX_PX],
+    iconAnchor: [ICON_BOX_PX / 2, ICON_BOX_PX / 2],
+    popupAnchor: [0, -17]
+  });
+}
+
+// Color/label a vehicle's own badge gets, independent of any combining
+// below — factored out so the combine pass can regenerate a marker's TRUE
+// single-vehicle icon when it stops sharing a pixel with anything else.
+// An inferred bus wears its likely route's colour with a trailing "?" and a
+// dashed outline (.vehicle-inferred); with delay colouring on, the badge takes
+// the relay's delay band instead (display.mjs, badgeStyle).
+function vehicleIconStyle(v, byDelay = options.colourByDelay) {
+  const { color, textColor, label, inferred } = badgeStyle(v, { byDelay });
+  return {
+    color,
+    textColor,
+    label,
+    inferred,
+    freeRide: v.routeId === "FREE",
+    freeTarget: v.routeId === "FREE" ? freeRideTarget(v) : "union",
+    direction: vehicleServiceDirection(v)
+  };
+}
+
+function pointInCatchment(vehicle, hub) {
+  const polygon = hub?.catchment;
+  if (!Array.isArray(polygon) || polygon.length < 3 || !Number.isFinite(vehicle?.lat) || !Number.isFinite(vehicle?.lng)) return false;
+  const lat = vehicle.lat;
+  const lng = vehicle.lng;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [latI, lngI] = polygon[i];
+    const [latJ, lngJ] = polygon[j];
+    const cross = (lng - lngI) * (latJ - latI) - (lat - latI) * (lngJ - lngI);
+    const onSegment = Math.abs(cross) <= 1e-10 &&
+      lng >= Math.min(lngI, lngJ) && lng <= Math.max(lngI, lngJ) &&
+      lat >= Math.min(latI, latJ) && lat <= Math.max(latI, latJ);
+    if (onSegment) return true;
+    const crosses = (latI > lat) !== (latJ > lat);
+    if (crosses && lng < ((lngJ - lngI) * (lat - latI)) / (latJ - latI) + lngI) inside = !inside;
+  }
+  return inside;
+}
+
+function hubIsAtStation(vehicle, hub) {
+  return pointInCatchment(vehicle, hub);
+}
+
+function hubAssignments(vehicles) {
+  const assignments = new Map();
+  const bounds = map.getBounds();
+  for (const vehicle of vehicles) {
+    for (const hub of HUBS) {
+      if (!bounds.contains([hub.lat, hub.lng])) continue;
+      if (!hubIsAtStation(vehicle, hub)) continue;
+      assignments.set(vehicleKey(vehicle), { hub, direction: "station" });
+      break;
+    }
+  }
+  return assignments;
+}
+
+// A hub summary is anchored at the station center, but its catchment extends
+// beyond the current viewport when the map is zoomed in or the station sits
+// near an edge. Expand the vehicle request around every visible hub so the
+// summary represents the complete catchment, not just the slice on screen.
+function vehicleQueryBounds(viewBounds) {
+  const queryBounds = L.latLngBounds(viewBounds.getSouthWest(), viewBounds.getNorthEast());
+  for (const hub of HUBS) {
+    if (!viewBounds.contains([hub.lat, hub.lng])) continue;
+    const queryRadiusM = Number(hub.queryRadiusM);
+    if (!Number.isFinite(queryRadiusM) || queryRadiusM <= 0) continue;
+    const latDelta = queryRadiusM / 111_320;
+    const lngDelta = queryRadiusM / (111_320 * Math.cos((hub.lat * Math.PI) / 180));
+    queryBounds.extend([
+      [hub.lat - latDelta, hub.lng - lngDelta],
+      [hub.lat + latDelta, hub.lng + lngDelta]
+    ]);
+  }
+  return queryBounds;
+}
+
+// Rail first (the relay's mode), then buses by route, same-route vehicles kept adjacent;
+// vehicles with no route last.
+function sortHubVehicles(vehicles) {
+  return [...vehicles].sort((a, b) => {
+    const routeA = displayRouteId(a);
+    const routeB = displayRouteId(b);
+    if (!routeA && !routeB) return 0;
+    if (!routeA) return 1;
+    if (!routeB) return -1;
+    const rail = Number(isRail(routeB, routeNames)) - Number(isRail(routeA, routeNames));
+    return rail || routeA.localeCompare(routeB, "en", { numeric: true });
+  });
+}
+
+function hubVehicleHtml(vehicle, hub, direction) {
+  const { color, textColor, label, freeRide, inferred } = vehicleIconStyle(vehicle);
+  if (freeRide) {
+    const target = freeRideTarget(vehicle, hub, direction);
+    return `<span class="map-hub-vehicle" aria-label="FreeRide vehicle to ${hub?.name || target}"><span class="map-hub-free vehicle-freeride-${target}"></span></span>`;
+  }
+  // No route to badge — a deadhead or layover sitting in the catchment. It
+  // still gets an entry, as a plain dot, because the hub's count includes it
+  // and a listing shorter than the number above it reads as a broken box.
+  if (!label) {
+    return `<span class="map-hub-vehicle" aria-label="Unassigned vehicle"><span class="map-hub-unassigned"></span></span>`;
+  }
+  if (inferred) {
+    return `<span class="map-hub-vehicle" aria-label="Likely route ${hubEscape(label.replace(/\?$/, ""))}, from schedule match"><span class="map-hub-badge map-hub-badge-inferred" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
+  }
+  return `<span class="map-hub-vehicle" aria-label="${hubEscape(label)}"><span class="map-hub-badge" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
+}
+
+// Every vehicle in the row gets an entry, routed or not: this listing and the
+// hub's own map badge (hubCounts) must be the same set, or DUS reads "11" over
+// a row of 9 badges. Unrouted ones show as a dot rather than a route label.
+function hubRowsHtml(rows, hub) {
+  const vehicles = sortHubVehicles(rows.get("station") || []);
+  const badges = vehicles.map((vehicle) => hubVehicleHtml(vehicle, hub, "station")).join("");
+  return `<div class="map-hub-row"><span class="map-hub-row-label">AT</span><span class="map-hub-vehicles">${badges || '<span class="map-hub-empty">—</span>'}</span></div>`;
+}
+
+function hubCounts(rows) {
+  return { station: rows.get("station")?.length || 0 };
+}
+
+function hubSummaryText(counts) {
+  return counts.station ? `At hub ${counts.station}` : "No vehicles";
+}
+
+function hubSummaryBadge(counts, classPrefix = "map") {
+  const parts = counts.station ? `<span class="${classPrefix}-hub-summary-at">AT${counts.station}</span>` : "";
+  return `<span class="${classPrefix}-hub-summary-badge" aria-label="${hubEscape(hubSummaryText(counts))}">${parts || `<span class="${classPrefix}-hub-summary-empty">0</span>`}</span>`;
+}
+
+function hubMapLabel(hub) {
+  return hub.id === "union" ? "DUS" : hub.id === "civic" ? "Civic" : hub.id === "decatur" ? "Decatur" : hub.name;
+}
+
+function renderHubMarkers(grouped, bounds) {
+  const seen = new Set();
+  for (const { hub, rows } of grouped.values()) {
+    if (!bounds.contains([hub.lat, hub.lng]) || !hubIsVisible(hub, rows)) continue;
+    const counts = hubCounts(rows);
+    const signature = `${counts.station}`;
+    let marker = hubMarkers.get(hub.id);
+    const html = `<div class="map-hub-map-marker map-hub-map-marker-${hub.id}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><span class="map-hub-map-name">${hubEscape(hubMapLabel(hub))}</span><span class="map-hub-map-badge">${counts.station}</span></div>`;
+    const markerLatLng = [hub.markerLat ?? hub.lat, hub.markerLng ?? hub.lng];
+    if (!marker) {
+      marker = L.marker(markerLatLng, {
+        icon: L.divIcon({ className: "map-hub-map-marker-icon", html, iconSize: [1, 1], iconAnchor: [0, 0] }),
+        interactive: false,
+        zIndexOffset: 1000
+      }).addTo(map);
+      marker._hubSignature = signature;
+      hubMarkers.set(hub.id, marker);
+    } else {
+      marker.setLatLng(markerLatLng);
+      if (marker._hubSignature !== signature) {
+        marker.setIcon(L.divIcon({ className: "map-hub-map-marker-icon", html, iconSize: [1, 1], iconAnchor: [0, 0] }));
+        marker._hubSignature = signature;
+      }
+    }
+    seen.add(hub.id);
+  }
+  for (const [id, marker] of hubMarkers) {
+    if (seen.has(id)) continue;
+    map.removeLayer(marker);
+    hubMarkers.delete(id);
+  }
+}
+
+function renderHubStrip(vehicles, assignments) {
+  const grouped = new Map(HUBS.map((hub) => [hub.id, { hub, rows: new Map() }]));
+  const bounds = map.getBounds();
+  for (const vehicle of vehicles) {
+    const assignment = assignments.get(vehicleKey(vehicle));
+    if (!assignment) continue;
+    const group = grouped.get(assignment.hub.id);
+    const row = group.rows.get(assignment.direction) || [];
+    row.push(vehicle);
+    group.rows.set(assignment.direction, row);
+  }
+
+  const sections = [];
+  for (const { hub, rows } of grouped.values()) {
+    if (!bounds.contains([hub.lat, hub.lng]) || !hubIsVisible(hub, rows)) continue;
+    const counts = hubCounts(rows);
+    const detailHtml = `<div class="map-hub-list">${hubRowsHtml(rows, hub)}</div>`;
+    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading"><span class="map-hub-name">${hubEscape(hub.name)}</span></div>${detailHtml}</section>`);
+  }
+  renderHubMarkers(grouped, bounds);
+  mapHubStrip.innerHTML = sections.join("");
+  mapHubStrip.hidden = sections.length === 0;
+}
+
+// Vehicles report their true position, always — nothing here nudges a badge
+// away from where it actually is. What it does instead is decide which
+// badges get *drawn*: where two would visually collide, they're combined
+// into one badge (listing the routes involved) sitting on one of the real
+// vehicle positions, rather than both drawing on top of each other.
+//
+// This used to test center-to-center distance against a flat 3px, on the
+// theory that only literally-coincident badges needed combining. That was
+// measurably wrong, because a badge is not a point: they run 20px wide for
+// "9" and 120px+ for a combined label, so two badges 30px apart never
+// merged yet overlapped almost completely. Measured downtown at zoom 15:
+// 34 visible badges producing 41 overlapping pairs, with the widest
+// combined labels smothering everything near them. Collision is now tested
+// against the actual rendered box.
+//
+// The box is predicted, not measured from the DOM: measuring would mean
+// laying out, reading back, relabeling, and re-reading every poll — and
+// relabeling changes the width, so it feeds back on itself. Canvas text
+// measurement with the same font gives the same answer up front, verified
+// against every rendered badge at the time of writing to within 1px.
+// BADGE_FONT and BADGE_CHROME_PX must stay in step with `.vehicle-badge` in
+// map.css (font shorthand; horizontal padding + border).
+const BADGE_FONT = '700 11px "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif';
+const BADGE_CHROME_PX = 15; // 6px padding + 1.5px border, both sides
+const BADGE_HEIGHT_PX = 21;
+const EMPTY_BADGE_WIDTH_PX = 14; // no route to print — a small dot, not a full-height pill
+const EMPTY_BADGE_HEIGHT_PX = 10;
+// Breathing room, so badges don't merely fail to overlap but read as separate.
+const BADGE_GAP_PX = 3;
+const DIRECTION_BULGE_EXTENSION_PX = 10;
+// A combined badge speaks for vehicles it isn't sitting exactly on top of,
+// so cap how far that can stretch: past this, badges are left to overlap
+// rather than have one claim a route from most of a block away.
+const MAX_BADGE_GROUP_SPREAD_PX = 56;
+// Two, not four. Four produced the 108-123px labels measured above, which
+// were themselves the main source of collisions — a badge that wide is both
+// unreadable and smothers its neighbours.
+const MAX_COMBINED_ROUTE_LABELS = 2;
+
+let badgeMeasureCtx = null;
+function badgeSize(label) {
+  if (!label) return { w: EMPTY_BADGE_WIDTH_PX, h: EMPTY_BADGE_HEIGHT_PX };
+  if (!badgeMeasureCtx) {
+    badgeMeasureCtx = document.createElement("canvas").getContext("2d");
+    badgeMeasureCtx.font = BADGE_FONT;
+  }
+  return { w: badgeMeasureCtx.measureText(label).width + BADGE_CHROME_PX, h: BADGE_HEIGHT_PX };
+}
+
+// The badge is centered on the vehicle's own point (see .vehicle-badge's
+// translate(-50%, -50%) in map.css), so its box straddles that point.
+function badgeBox(point, label, direction = null) {
+  const { w, h } = badgeSize(label);
+  let halfW = w / 2 + BADGE_GAP_PX;
+  let halfH = h / 2 + BADGE_GAP_PX;
+  if (direction === "east" || direction === "west") halfW += DIRECTION_BULGE_EXTENSION_PX;
+  if (direction === "north" || direction === "south") halfH += DIRECTION_BULGE_EXTENSION_PX;
+  return { left: point.x - halfW, right: point.x + halfW, top: point.y - halfH, bottom: point.y + halfH };
+}
+
+// A rotated 20x12 FreeRide dart fits inside a 20px square at every bearing.
+// Use that real footprint for optional collision folding instead of the much
+// wider box the hidden word "FREE" would have occupied.
+function vehicleMarkerBox(point, vehicle) {
+  if (vehicle.routeId !== "FREE") {
+    const { label, direction } = vehicleIconStyle(vehicle);
+    return badgeBox(point, label, direction);
+  }
+  const half = 10 + BADGE_GAP_PX;
+  return { left: point.x - half, right: point.x + half, top: point.y - half, bottom: point.y + half };
+}
+
+function boxesIntersect(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function combinedIconStyle(vehicles) {
+  const routes = [...new Set(vehicles.map(displayRouteId).filter(Boolean))];
+  if (routes.length === 0) {
+    // All out-of-service — same colour as a single no-route badge, since
+    // that's genuinely what this still is; ×N is the only thing a lone
+    // blank badge couldn't already tell you.
+    const { color, textColor } = vehicleIconStyle({ routeId: "" }, false);
+    return { color, textColor, label: `×${vehicles.length}` };
+  }
+  if (routes.length === 1) {
+    // Same route, multiple vehicles on top of each other (e.g. two buses
+    // at the same stop) — it's not really "combined," so keep that route's
+    // real colour rather than a generic one.
+    return { ...vehicleIconStyle({ routeId: routes[0] }, false), label: routes[0] };
+  }
+  // Genuinely different routes sharing one pixel. Must not borrow any one
+  // of their colours — that would make the badge look like it belongs to
+  // that route alone.
+  const shown = routes.slice(0, MAX_COMBINED_ROUTE_LABELS).join(" · ");
+  const label =
+    routes.length > MAX_COMBINED_ROUTE_LABELS ? `${shown} +${routes.length - MAX_COMBINED_ROUTE_LABELS}` : shown;
+  return { color: "#2b2724", textColor: "#f5efe6", label };
+}
+
+function showMarkerWrap(marker) {
+  const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
+  if (wrap) wrap.style.removeProperty("display");
+}
+function hideMarkerWrap(marker) {
+  const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
+  if (wrap) wrap.style.display = "none";
+}
+
+function markerStackAtPoint(point, anchorMarker = null) {
+  if (!point) return [];
+  const entries = new Map();
+  for (const [key, marker] of markers) {
+    const vehicle = marker._vehicle;
+    if (!vehicle) continue;
+    const markerPoint = map.latLngToContainerPoint(marker.getLatLng());
+    const box = vehicleMarkerBox(markerPoint, vehicle);
+    if (point.x < box.left || point.x > box.right || point.y < box.top || point.y > box.bottom) continue;
+    entries.set(key, { key, marker, distance: Math.hypot(markerPoint.x - point.x, markerPoint.y - point.y) });
+  }
+
+  // When badge combining is enabled, the leader still represents every
+  // hidden marker in its slot. Include those members even when their own
+  // small badge does not cover the exact pixel that was tapped.
+  for (const member of anchorMarker?._combinedMembers || []) {
+    if (!member?.key || !member.marker?._vehicle || entries.has(member.key)) continue;
+    const memberPoint = map.latLngToContainerPoint(member.marker.getLatLng());
+    entries.set(member.key, {
+      key: member.key,
+      marker: member.marker,
+      distance: Math.hypot(memberPoint.x - point.x, memberPoint.y - point.y)
+    });
+  }
+
+  return [...entries.values()].sort((a, b) => {
+    const z = (b.marker._zOffset || 0) - (a.marker._zOffset || 0);
+    return a.distance - b.distance || z || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  });
+}
+
+function openClickedCard(key, marker, event) {
+  const now = performance.now();
+  if (now < suppressNextMarkerTapUntil) {
+    suppressNextMarkerTapUntil = 0;
+    return;
+  }
+  const detail = event?.originalEvent?.detail;
+  const isDoubleTap = detail >= 2 || (lastMarkerTap?.key === key && now - lastMarkerTap.at <= DOUBLE_TAP_WINDOW_MS);
+  lastMarkerTap = { key, at: now };
+  if (isDoubleTap) return;
+
+  let targetKey = key;
+  let targetMarker = marker;
+  const hitStack = markerStackAtPoint(event?.containerPoint, marker);
+  if (selected?.key === key) {
+    // The enlarged Leaflet hit box can deliver a tap to a neighbouring
+    // marker when zoomed out. If another badge is actually closer to the
+    // tap, treat this as a new selection instead of advancing the old stack.
+    if (hitStack[0]?.key !== key) {
+      markerSelectionCycle = { entries: hitStack.length ? hitStack : [{ key, marker }] };
+      if (hitStack[0]) {
+        targetKey = hitStack[0].key;
+        targetMarker = hitStack[0].marker;
+      }
+    } else {
+      const currentEntries = markerSelectionCycle?.entries?.filter((entry) => markers.get(entry.key) === entry.marker) || [];
+      const stack = currentEntries.length > 1 ? currentEntries : hitStack;
+      const current = stack.findIndex((entry) => entry.key === key);
+      if (current >= 0 && stack.length > 1) {
+        const next = stack[(current + 1) % stack.length];
+        targetKey = next.key;
+        targetMarker = next.marker;
+      }
+    }
+  } else {
+    const stack = hitStack;
+    markerSelectionCycle = { entries: stack.length ? stack : [{ key, marker }] };
+    if (stack[0]) {
+      targetKey = stack[0].key;
+      targetMarker = stack[0].marker;
+    }
+  }
+  openCard(targetKey, targetMarker);
+}
+
+function zoomOnMarkerDoubleClick(event) {
+  if (TOUCH_DEVICE) return;
+  const point = event?.containerPoint;
+  if (!point) return;
+  map.setZoomAround(point, map.getZoom() + (map.options.zoomDelta || 1));
+  lastMarkerTap = null;
+}
+
+// Reverts a marker that was displaying a combined badge back to its own
+// true single-vehicle icon — used when regrouping (a poll, a zoom) leaves
+// it no longer sharing a pixel with anything.
+function restoreOwnIcon(marker) {
+  if (!marker._combinedLabel) return;
+  const v = marker._vehicle;
+  const { color, textColor, label, freeRide, freeTarget, direction, inferred } = vehicleIconStyle(v);
+  marker.setIcon(markerIcon(color, textColor, v.bearing, label, v.positionUncertain, freeRide, freeTarget, direction, inferred));
+  marker._iconSignature = iconSignature(color, textColor, v.bearing, label, v.positionUncertain, freeRide, freeTarget, direction, inferred);
+  marker._combinedLabel = null;
+  marker._combinedMembers = null;
+}
+
+function setMarkerZOffset(marker, offset) {
+  if (marker._zOffset === offset) return;
+  marker.setZIndexOffset(offset);
+  marker._zOffset = offset;
+}
+
+// Greedy placement: walk the markers in a stable order, drawing each badge
+// where it fits and folding it into an already-drawn one where it doesn't.
+// Whichever badges end up drawn are guaranteed not to collide with each
+// other, and each sits exactly on a real vehicle — no badge is ever nudged
+// off its position to make room.
+//
+// Greedy-with-folding rather than the connected-components grouping this
+// replaced: components grouped by mutual proximity, which says nothing
+// about whether the *drawn result* collides, and produced both the 41
+// overlapping pairs and the runaway-width labels measured above. Deciding
+// placement one badge at a time against what's already on screen is what
+// makes "these don't overlap" a property of the algorithm instead of a hope.
+function layOutMarkerBadges() {
+  // Combining off: every vehicle keeps its own badge on its own true position
+  // and they're free to overlap. Still walks every marker rather than simply
+  // returning, because markers may be carrying a combined label and a hidden
+  // wrap from when it was on.
+  if (!options.combineBadges) {
+    for (const [key, marker] of markers) {
+      restoreOwnIcon(marker);
+      marker._combinedMembers = null;
+      // The selected vehicle's badge is how you find the vehicle whose card
+      // you're reading, and with overlap allowed it can end up buried.
+      setMarkerZOffset(marker, key === selected?.key ? 1000 : 0);
+      showMarkerWrap(marker);
+    }
+    return;
+  }
+
+  // Sorted by key, not Map insertion order: insertion order shuffles as
+  // vehicles enter and leave the viewport, which would hand the combined
+  // badge to a different vehicle (and a different position) on any poll
+  // where an unrelated vehicle happened to appear. Sorting on the stable
+  // tripId-derived key keeps the same vehicle representing the same cluster
+  // across polls, so the badge doesn't jump between neighbours.
+  const entries = [...markers.entries()]
+    .map(([key, marker]) => ({ key, marker, point: map.latLngToContainerPoint(marker.getLatLng()) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+
+  // The open card's marker is placed first and never folded into anything —
+  // its badge is how you find the vehicle you're reading about, so it has to
+  // survive regardless of what crowds in around it.
+  if (selected?.key) {
+    const i = entries.findIndex((e) => e.key === selected.key);
+    if (i > 0) entries.unshift(entries.splice(i, 1)[0]);
+  }
+
+  const slots = [];
+  for (const marker of markers.values()) marker._combinedMembers = null;
+  for (const entry of entries) {
+    const box = vehicleMarkerBox(entry.point, entry.marker._vehicle);
+    const host =
+      entry.key === selected?.key
+        ? null
+        : slots.find(
+            (slot) =>
+              slot.key !== selected?.key &&
+              boxesIntersect(slot.box, box) &&
+              Math.hypot(slot.point.x - entry.point.x, slot.point.y - entry.point.y) <= MAX_BADGE_GROUP_SPREAD_PX
+          );
+    if (host) {
+      host.members.push(entry);
+      // The badge just got wider, so later badges must be tested against
+      // its new extent, not the one it had when it was alone.
+      host.box = badgeBox(host.point, combinedIconStyle(host.members.map((m) => m.marker._vehicle)).label);
+    } else {
+      slots.push({ ...entry, members: [entry], box });
+    }
+  }
+
+  // Folding widens a badge, and a slot placed *before* that growth was never
+  // tested against the wider box — which left a handful of overlaps at dense
+  // zooms (measured: 3 of 40 badges at z13, 2 of 57 at z12). Sweep until no
+  // two drawn badges collide. Bounded rather than `while (true)`: each pass
+  // strictly reduces the slot count so it does terminate on its own, but a
+  // layout pass runs on every poll and every pan, and a cap is cheaper than
+  // trusting that argument holds for every future edit to the fold rules.
+  for (let pass = 0; pass < 4; pass++) {
+    let foldedAny = false;
+    for (let i = 0; i < slots.length; i++) {
+      for (let j = i + 1; j < slots.length; j++) {
+        const a = slots[i];
+        const b = slots[j];
+        // The selected marker keeps its own badge here too — it's allowed to
+        // overlap rather than be folded away.
+        if (a.key === selected?.key || b.key === selected?.key) continue;
+        if (!boxesIntersect(a.box, b.box)) continue;
+        if (Math.hypot(a.point.x - b.point.x, a.point.y - b.point.y) > MAX_BADGE_GROUP_SPREAD_PX) continue;
+        a.members.push(...b.members);
+        a.box = badgeBox(a.point, combinedIconStyle(a.members.map((m) => m.marker._vehicle)).label);
+        slots.splice(j, 1);
+        j--;
+        foldedAny = true;
+      }
+    }
+    if (!foldedAny) break;
+  }
+
+  for (const slot of slots) {
+    const leader = slot.marker;
+    if (slot.members.length === 1) {
+      restoreOwnIcon(leader);
+      leader._combinedMembers = null;
+      setMarkerZOffset(leader, 0);
+    } else {
+      const { color, textColor, label } = combinedIconStyle(slot.members.map((m) => m.marker._vehicle));
+      if (leader._combinedLabel !== label) {
+        leader.setIcon(markerIcon(color, textColor, leader._vehicle.bearing, label, false));
+        leader._combinedLabel = label;
+      }
+      leader._combinedMembers = slot.members.map(({ key, marker }) => ({ key, marker }));
+      // Above the single badges: a combined one is wider and stands for more
+      // vehicles, so if anything does end up clipped it shouldn't be this.
+      setMarkerZOffset(leader, 1000);
+    }
+    showMarkerWrap(leader);
+    for (const member of slot.members) {
+      if (member.marker !== leader) hideMarkerWrap(member.marker);
+    }
+  }
+}
+
+// Identity for marker reuse across updates. tripId first: the relay falls back
+// to RTD's public feed for a whole cycle when GraphQL fails, and that feed
+// names vehicles by long AVL GUIDs where GraphQL uses short fleet numbers.
+// Keying on `id` alone would match nothing across the switch and rebuild every
+// marker. tripId is the one identifier both share.
+function vehicleKey(v) {
+  return v.tripId ? `trip:${v.tripId}` : `veh:${v.id}`;
+}
+
+function garageMarkerIcon(name, count) {
+  const safeName = hubEscape(name);
+  return L.divIcon({
+    className: "map-garage-marker-icon",
+    html: `<div class="map-garage-marker map-garage-marker-${String(name).toLowerCase()}" aria-label="${safeName}: ${count} vehicles"><span>${safeName}</span><strong>${count}</strong></div>`,
+    iconSize: [1, 1],
+    iconAnchor: [0, 0]
+  });
+}
+
+function renderGarageMarkers(vehicles) {
+  const groups = new Map();
+  for (const vehicle of vehicles) {
+    if (!vehicle.atGarage || vehicle.garageName !== "Platte") continue;
+    if (!Number.isFinite(vehicle.lat) || !Number.isFinite(vehicle.lng)) continue;
+    const group = groups.get(vehicle.garageName) || { count: 0, lat: 0, lng: 0 };
+    group.count += 1;
+    group.lat += vehicle.lat;
+    group.lng += vehicle.lng;
+    groups.set(vehicle.garageName, group);
+  }
+
+  for (const [name, group] of groups) {
+    const position = [group.lat / group.count, group.lng / group.count];
+    let marker = garageMarkers.get(name);
+    if (!marker) {
+      marker = L.marker(position, {
+        icon: garageMarkerIcon(name, group.count),
+        interactive: false,
+        zIndexOffset: 900
+      }).addTo(map);
+      garageMarkers.set(name, marker);
+    } else {
+      marker.setLatLng(position);
+      marker.setIcon(garageMarkerIcon(name, group.count));
+    }
+  }
+
+  for (const [name, marker] of garageMarkers) {
+    if (groups.has(name)) continue;
+    map.removeLayer(marker);
+    garageMarkers.delete(name);
+  }
+}
+
+// Cheap signature of everything markerIcon() renders. Rebuilding an icon
+// replaces its DOM node, which is both wasteful and disruptive to an open
+// popup, so only do it when something visible actually changed.
+function iconSignature(color, textColor, bearing, label, uncertain, freeRide = false, freeTarget = "union", direction = null, inferred = false) {
+  const bearingKey = freeRide ? Math.round(bearing ?? 0) : "";
+  return `${color}|${textColor}|${bearingKey}|${label}|${uncertain ? 1 : 0}|${freeRide ? 1 : 0}|${freeTarget}|${direction || ""}|${inferred ? 1 : 0}`;
+}
+
+// Only ever called with the GraphQL-backed authoritative response — see the
+// comment above refreshVehicles() for why there's no second, faster source
+// racing it anymore. Every vehicle here is trusted equally, so nothing in
+// this function needs to ask "which source is this from."
+function renderVehicles(allVehicles) {
+  // Filtered here rather than at the call site so the pruning pass below
+  // sees the same set: flip the checkbox off and the hidden vehicles fall
+  // out of `seen` and get removed like any other vehicle that left.
+  renderGarageMarkers(allVehicles);
+  const vehicles = visibleVehicles(allVehicles);
+  const stationVehicles = hubAssignments(vehicles);
+  // The relay sends the whole network; only what is near the view is drawn as markers.
+  const nearView = map.getBounds().pad(0.4);
+  const mapVehicles = vehicles.filter((vehicle) => {
+    const key = vehicleKey(vehicle);
+    return !stationVehicles.has(key) && (key === selected?.key || nearView.contains([vehicle.lat, vehicle.lng]));
+  });
+  renderHubStrip(vehicles, stationVehicles);
+  syncVehicleMarkers({
+    map,
+    Leaflet: L,
+    markers,
+    vehicles: mapVehicles,
+    keyOf: vehicleKey,
+    positionOf: (vehicle) => freeRideMapPosition(vehicle, freeRideTarget),
+    iconOf: (vehicle) => {
+      const { color, textColor, label, freeRide, freeTarget, direction, inferred } = vehicleIconStyle(vehicle);
+      return markerIcon(color, textColor, vehicle.bearing, label, vehicle.positionUncertain, freeRide, freeTarget, direction, inferred);
+    },
+    signatureOf: (vehicle) => {
+      const { color, textColor, label, freeRide, freeTarget, direction, inferred } = vehicleIconStyle(vehicle);
+      return iconSignature(color, textColor, vehicle.bearing, label, vehicle.positionUncertain, freeRide, freeTarget, direction, inferred);
+    },
+    keepMarker: (_marker, key) => selected?.key === key,
+    onCreate: (marker, _vehicle, key) => {
+      marker._combinedLabel = null;
+      marker._combinedMembers = null;
+      marker.on("click", (event) => openClickedCard(key, marker, event));
+      marker.on("dblclick", zoomOnMarkerDoubleClick);
+    },
+    onUpdate: (marker, vehicle, key) => {
+      // The card lives outside the map and only ever describes the selected
+      // vehicle, so a poll updates it in place — header only, leaving the
+      // loaded stop list and its scroll position alone.
+      if (selected?.key === key) patchOpenCardHead(cardHeadHtml(vehicle));
+    },
+    onIconChanged: (marker) => {
+      // A source update may replace an icon that the badge-combining pass had
+      // customized. Let the next layout pass apply the combined state again.
+      marker._combinedLabel = null;
+      marker._combinedMembers = null;
+    }
+  });
+
+  layOutMarkerBadges();
+  applySelectionHighlight();
+  keepSelectedInView();
+  if (markers.size && perf.firstVehicle == null) perf.firstVehicle = Math.round(performance.now());
+}
+
+// --- The relay ----------------------------------------------------------------
+//
+// Every vehicle in the network arrives over one WebSocket; the map draws the
+// ones in view and redraws when it moves. The socket is opened by a small
+// script in the page head (so it is already connecting while this file loads)
+// and adopted here.
+const freeRide = createFreeRideTracker();
+const relayUrl = new URL("/live/stream", location.href);
+relayUrl.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+if ("DecompressionStream" in globalThis) relayUrl.searchParams.set("gz", "1");
+relayUrl.searchParams.set("all", "1"); // also the buses with no trip: the relay guesses their route
+
+function onRelayState(state) {
+  const uncertain = new Set(state.vehicles.uncertain || []);
+  if (state.routes) routeNames = routeNamesFrom(state.routes);
+  const vehicles = state.vehicles.list.map((row) => vehicleFromRow(row, { uncertain }));
+  const targets = freeRide.update(vehicles);
+  for (const vehicle of vehicles) {
+    // TODO(relay PR rtd-system-map-923): read the relay's garage flag instead of working this out here.
+    // A bus with no route (or direction Unknown) inside any yard is parked; Platte's buses are
+    // folded into one count marker whatever route they carry.
+    for (const facility of FACILITIES) {
+      if (!facility.platte && vehicle.routeId && vehicle.directionName !== "Unknown") continue;
+      if (!isAtFacility(vehicle.lat, vehicle.lng, facility)) continue;
+      vehicle.atGarage = true;
+      if (facility.platte) vehicle.garageName = "Platte";
+      break;
+    }
+    // A bus's delay comes from the relay; until it does, a tapped bus gets it from its loaded stops.
+    if (vehicle.delayMin == null && vehicle.tripId) {
+      const times = tripStopsCache.get(vehicle.tripId)?.times;
+      if (times) vehicle.delayMin = tripDelayMinutes(times);
+    }
+    const target = targets.get(vehicle.id);
+    if (target) vehicle.freeRideTarget = target;
+  }
+  lastVehiclePayload = vehicles;
+  lastNote = "";
+  paintVehicles();
+}
+
+function paintVehicles() {
+  if (!lastVehiclePayload) return;
+  renderVehicles(lastVehiclePayload);
+  lastVehicleCount = visibleVehicles(lastVehiclePayload).length;
+  lastHiddenCount = lastVehiclePayload.length - lastVehicleCount;
+  renderStatus();
+}
+
+const relay = createRelay({
+  url: relayUrl.href,
+  early: window.__early,
+  onState: onRelayState,
+  onTrip: onTripReply,
+  onAlive: () => { lastUpdateAt = Date.now(); },
+  onConnection: (up) => {
+    if (up) { lastNote = ""; return; }
+    if (lastVehicleCount === null) setStatus("Connecting…");
+    else { lastNote = " · reconnecting"; renderStatus(); }
+  }
+});
+
+// Moving the map changes which vehicles are drawn. Cheap (rows are already in
+// hand), so it follows the gesture closely.
+let moveDebounce = null;
+map.on("moveend", () => {
+  followPanInFlight = false;
+  clearTimeout(moveDebounce);
+  moveDebounce = setTimeout(paintVehicles, 120);
+});
+
+// A hidden page costs the relay a socket for nothing: let go of it after a
+// minute and take it back, with a fresh snapshot, when the page returns.
+const HIDDEN_CLOSE_MS = 60_000;
+const STALE_RECONNECT_MS = 30_000;
+let hiddenTimer = null;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    hiddenTimer = setTimeout(() => relay.close(), HIDDEN_CLOSE_MS);
+    return;
+  }
+  clearTimeout(hiddenTimer);
+  // A phone that slept may hold a socket that looks open but is dead.
+  if (lastUpdateAt !== null && Date.now() - lastUpdateAt > STALE_RECONNECT_MS) relay.close();
+  relay.reopen();
+});

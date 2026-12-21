@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Live" />
+    <meta name="theme-color" content="#030303" />
+    <meta name="description" content="Every Denver RTD bus and train, live on a map." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RTD Live Map" />
+    <meta property="og:title" content="RTD Live Map" />
+    <meta property="og:description" content="Every Denver RTD bus and train, live on a map." />
+    <title>RTD Live Map</title>
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png" />
+    <link rel="preconnect" href="https://a.tile.openstreetmap.org" crossorigin />
+    <link rel="modulepreload" href="/map.js" />
+    <link rel="modulepreload" href="/relay.mjs" />
+    <link rel="modulepreload" href="/display.mjs" />
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/app.css" />
+    <!-- Opens the relay socket now, before anything else loads; map.js adopts it (relay.mjs, createRelay).
+         Its sha256 is in _headers; test/page.test.mjs fails when the two drift apart. -->
+    <script id="early">(function(){try{var u=new URL("/live/stream",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";if("DecompressionStream" in self)u.searchParams.set("gz","1");u.searchParams.set("all","1");var e={buf:[],sink:null,ws:new WebSocket(u),t0:performance.now()};e.ws.binaryType="arraybuffer";e.ws.addEventListener("message",function(m){if(e.sink)e.sink(m.data);else e.buf.push(m.data)});window.__early=e}catch(_){}})()</script>
+    <script defer src="/vendor/leaflet/leaflet.js"></script>
+  </head>
+  <body class="mobile-page map-page">
+    <div id="map"></div>
+
+    <div class="map-hub-strip" id="map-hub-strip" hidden aria-label="Station vehicle listings"></div>
+
+    <div class="map-status" id="map-status">
+      <span id="map-status-text">Loading vehicles…</span>
+    </div>
+
+    <div class="map-options" id="map-options">
+      <button
+        type="button"
+        class="map-options-toggle"
+        id="map-options-toggle"
+        aria-expanded="false"
+        aria-controls="map-options-panel"
+        aria-label="Map options"
+      >
+        &#9881;
+      </button>
+      <div class="map-options-panel" id="map-options-panel" hidden>
+        <label class="map-options-row">
+          <input type="checkbox" id="opt-colour-by-delay" />
+          <span>Colour by delay</span>
+        </label>
+        <p class="map-options-note">Green on time, red late, blue early, grey unknown.</p>
+        <label class="map-options-row">
+          <input type="checkbox" id="opt-show-garage-vehicles" />
+          <span>Other vehicles parked at garages</span>
+        </label>
+        <p class="map-options-note">Platte is always shown as a count marker.</p>
+        <label class="map-options-row">
+          <input type="checkbox" id="opt-combine-badges" />
+          <span>Combine overlapping badges</span>
+        </label>
+        <p class="map-options-note">Off draws every vehicle separately, overlaps and all.</p>
+      </div>
+    </div>
+
+    <div class="vehicle-card" id="vehicle-card" hidden>
+      <button type="button" class="vehicle-card-close" id="vehicle-card-close" aria-label="Close">&times;</button>
+      <div class="vehicle-card-body" id="vehicle-card-body"></div>
+    </div>
+
+    <script type="module" src="/map.js"></script>
+  </body>
+</html>
