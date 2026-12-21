@@ -70,7 +70,9 @@ window.__rtdTiles = function (L, map) {
   });
   var layer = new Layer("", {
     minNativeZoom: 10, maxNativeZoom: packed ? 16 : 15, maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://protomaps.com">Protomaps</a>'
+    // Required by the data's licence (ODbL): visible attribution with the standard link to openstreetmap.org/copyright.
+    // Kept as short as before, the status bar shares its row.
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   });
   function ground() { map.getContainer().style.background = GROUND[look()]; }
   ground();
