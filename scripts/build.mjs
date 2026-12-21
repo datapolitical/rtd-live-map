@@ -106,6 +106,10 @@ export function build({ src, dist, commit, builtAt }) {
   const stylesPath = path.join(dist, "styles.html");
   if (existsSync(stylesPath)) writeFileSync(stylesPath, rewrite("styles.html", readFileSync(stylesPath, "utf8")));
 
+  // The dark map options page (/dark-options.html) likewise.
+  const darkOptionsPath = path.join(dist, "dark-options.html");
+  if (existsSync(darkOptionsPath)) writeFileSync(darkOptionsPath, rewrite("dark-options.html", readFileSync(darkOptionsPath, "utf8")));
+
   // The offline helper: this deploy's commit and every fingerprinted file it should keep.
   const swPath = path.join(dist, "sw.js");
   const sw = readFileSync(swPath, "utf8");
@@ -117,7 +121,7 @@ export function build({ src, dist, commit, builtAt }) {
   // Headers: security headers everywhere; Cache-Control per file, never stacked from two rules.
   const base = readFileSync(path.join(src, "_headers"), "utf8");
   const common = base.split(/\n\s*\n/)[0].split("\n").filter((line) => !/^\s*Cache-Control:/i.test(line)).join("\n");
-  const revalidate = ["/", "/index.html", "/styles.html", "/404.html", "/tile-version.txt", "/sw.js", "/sw-off", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
+  const revalidate = ["/", "/index.html", "/styles.html", "/dark-options.html", "/404.html", "/tile-version.txt", "/sw.js", "/sw-off", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
   const rules = [common];
   for (const p of revalidate) rules.push(`${p}\n  Cache-Control: no-cache`);
   // The map tiles (fetched into dist/tiles after this build, see tiles/ and ci.yml): the loose images for a week,
@@ -125,6 +129,7 @@ export function build({ src, dist, commit, builtAt }) {
   rules.push("/tiles/img/*\n  Cache-Control: public, max-age=31536000, immutable");
   rules.push("/tiles/pm/*\n  Cache-Control: public, max-age=31536000, immutable");
   rules.push("/tiles/manifest/*\n  Cache-Control: no-cache");
+  rules.push("/tiles/variants/*\n  Cache-Control: no-cache");
   for (const hashed of [...finalName.values()].sort()) rules.push(`/${hashed}\n  Cache-Control: public, max-age=31536000, immutable`);
   writeFileSync(path.join(dist, "_headers"), rules.join("\n\n") + "\n");
   return { files: Object.fromEntries(finalName), commit, builtAt };

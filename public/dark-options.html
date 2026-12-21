@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#030303" />
+    <meta name="robots" content="noindex" />
+    <title>RTD Live Map: dark map options</title>
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/dark-options.css" />
+    <script defer src="/vendor/leaflet/leaflet.js"></script>
+    <script type="module" src="/dark-options.js"></script>
+  </head>
+  <body class="dark-options">
+    <header class="do-bar">
+      <div class="do-row" role="group" aria-label="Zoom">
+        <span class="do-label">Zoom</span>
+        <button type="button" data-zoom="14">14</button>
+        <button type="button" data-zoom="15">15</button>
+        <button type="button" data-zoom="16">16</button>
+      </div>
+      <div class="do-row" role="group" aria-label="Place">
+        <span class="do-label">Place</span>
+        <button type="button" data-spot="downtown">16th &amp; California</button>
+        <button type="button" data-spot="colfax">Colfax &amp; Broadway</button>
+      </div>
+      <p class="do-status" id="do-status">Connecting to live vehicles...</p>
+    </header>
+    <main id="do-panels"></main>
+    <p class="do-credit">Map data from OpenStreetMap contributors via Protomaps. Vehicles are live.</p>
+    <div class="do-toast" id="do-toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

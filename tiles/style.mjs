@@ -6,7 +6,7 @@
 const z = (n) => n - 1;
 const ramp = (base, stops) => ["interpolate", ["exponential", base], ["zoom"], ...stops.flatMap(([zoom, v]) => [z(zoom), v])];
 
-const PALETTES = {
+export const PALETTES = {
   // Light follows OpenStreetMap's standard style: motorway pink-red, trunk salmon, primary orange, secondary yellow,
   // tertiary and residential white with gray casings, each class with a darker casing.
   light: {
@@ -41,8 +41,8 @@ const PALETTES = {
   }
 };
 
-export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
-  const c = PALETTES[name];
+export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette }) {
+  const c = palette || PALETTES[name];
   const notTunnel = ["!", ["has", "is_tunnel"]];
   const minZoomOk = ["<=", ["get", "min_zoom"], ["+", ["zoom"], 0.5]];
   const kd = ["coalesce", ["get", "kind_detail"], ""];
