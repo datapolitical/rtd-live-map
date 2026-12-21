@@ -75,10 +75,16 @@ jobs:
         working-directory: tiles
         run: node render.mjs ../tiles-extracts ../fonts-src/fonts ../tiles-out
       - name: Pack
+        working-directory: tiles
         run: |
-          find tiles-out -type f | wc -l
-          du -sh tiles-out
-          tar -czf own-tiles.tar.gz -C tiles-out .
+          npm install --no-save --no-audit --no-fund pmtiles@4
+          mkdir -p ../stage/own ../stage/own-pm
+          cp -r ../tiles-out/dark ../tiles-out/light ../stage/own/
+          node pack.mjs ../tiles-out ../stage/own-pm
+          cd ..
+          find stage -type f | wc -l
+          du -sh stage/own stage/own-pm
+          tar -czf own-tiles.tar.gz -C stage .
       - uses: actions/upload-artifact@v4
         with:
           name: own-tiles
@@ -111,8 +117,8 @@ jobs:
           name: own-tiles
       - name: Add the own tiles to the deploy output (not committed)
         run: |
-          mkdir -p public/tiles/own
-          tar -xzf own-tiles.tar.gz -C public/tiles/own --exclude=metrics.json
+          mkdir -p public/tiles
+          tar -xzf own-tiles.tar.gz -C public/tiles
           find public -type f | wc -l
       - id: deploy
         run: |

@@ -1,7 +1,8 @@
 // Compares the own raster tile variants with OpenStreetMap's tiles in WebKit on a phone-sized view
 // (402 x 874 CSS px, 3x). For each variant and zoom (15 centred on Union Station, 13 same centre) it records
 // the median of RUNS cold loads: how many tiles, kilobytes of tile files, and the time from navigation start
-// to the first and to the last tile finishing. Takes a screenshot of each.
+// to the first and to the last tile finishing. The packed (ownpm-*) variants count every range read of the archives
+// (header, directories, tiles), and a whole file when the host answers a range with 200. Takes a screenshot of each.
 // Usage: PREVIEW_URL=https://... node scripts/tiles-check.mjs [outDir]
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -13,11 +14,12 @@ const outDir = process.argv[2] || "tiles-results";
 const RUNS = 3;
 const IDS = ["osm"];
 for (const look of ["dark", "light"]) for (const res of ["1x", "2x"]) for (const f of ["png", "webp-ll", "webp-q80"]) IDS.push(`own-${look}-${res}-${f}`);
+for (const look of ["dark", "light"]) for (const res of ["1x", "2x"]) IDS.push(`ownpm-${look}-${res}-webp-q80`);
 const ZOOMS = [15, 13];
 await mkdir(outDir, { recursive: true });
 const browser = await webkit.launch();
 const median = (a) => { const s = a.filter((x) => x != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
-const isTile = (url) => /\/tiles\/own\/.+\.(png|webp)$/.test(url) || /tile\.openstreetmap\.org\//.test(url);
+const isTile = (url) => /\/tiles\/own\/.+\.(png|webp)$/.test(url) || /\/tiles\/own-pm\/.+\.pmtiles$/.test(url) || /tile\.openstreetmap\.org\//.test(url);
 
 async function load(id, zoom, shot) {
   const context = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });

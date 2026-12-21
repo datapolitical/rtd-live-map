@@ -41,6 +41,18 @@
     });
   });
 
+  // The same tiles packed into PMTiles archives by zoom band and street quadrant (as the system map packs its
+  // ground), read with the pmtiles library by range request.
+  ["dark", "light"].forEach(function (look) {
+    ["1x", "2x"].forEach(function (res) {
+      STYLES.push({
+        id: "ownpm-" + look + "-" + res + "-webp-q80", label: "Own " + look + " " + res + " packed", dark: look === "dark", kind: "own-pm",
+        url: "/tiles/own-pm/" + look + "/" + res + "/webp-q80/",
+        note: "Our own " + look + " raster tiles, " + res + " WebP q80, packed into PMTiles archives"
+      });
+    });
+  });
+
   var params = new URLSearchParams(location.search);
   var chosen = STYLES.find(function (s) { return s.id === params.get("style"); }) || STYLES[0];
   var center = [39.7527, -104.9996]; // Union Station
@@ -77,7 +89,7 @@
   note.textContent = chosen.note;
 
   var mapEl = document.getElementById("map");
-  mapEl.style.background = chosen.kind === "own" ? (chosen.dark ? "#0d0e0f" : "#e9e8e5") : (chosen.dark ? "#0c0c0c" : "#eceae4");
+  mapEl.style.background = chosen.kind.indexOf("own") === 0 ? (chosen.dark ? "#0d0e0f" : "#e9e8e5") : (chosen.dark ? "#0c0c0c" : "#eceae4");
   var map = L.map("map", { minZoom: 9, maxZoom: 18, zoomControl: true }).setView(center, zoom);
   window.__leafletMap = map;
   map.attributionControl.setPrefix(false);
@@ -145,6 +157,64 @@
         attribution: OWN_ATTR, tileSize: 256, minNativeZoom: 10, maxNativeZoom: 16, maxZoom: 18,
         errorTileUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
       });
+      t.once("load", done);
+      t.addTo(map);
+    });
+  } else if (chosen.kind === "own-pm") {
+    start = Promise.all([import("/vendor/demo/pmtiles.mjs"), fetch(chosen.url + "archives.json").then(function (r) { return r.json(); })]).then(function (got) {
+      var lib = got[0], manifest = got[1];
+      libsReady();
+      var cache = new lib.SharedPromiseCache(200);
+      var readers = {};
+      var whole = {};
+      // Cloudflare Pages answers a range request with 200 and the whole file (always on a cold edge, and by
+      // design), where pmtiles' FetchSource gives up. This source slices a 200 to the range asked for and keeps the
+      // whole file, so an archive is downloaded once and not once per tile.
+      function source(url) {
+        var s = new lib.FetchSource(url);
+        s.getBytes = function (offset, length, signal) {
+          if (whole[url]) return whole[url].then(function (buf) { return { data: buf.slice(offset, offset + length) }; });
+          var range = "bytes=" + offset + "-" + (offset + length - 1);
+          var p = fetch(url, { signal: signal, headers: { range: range } }).then(function (res) {
+            if (res.status !== 200 && res.status !== 206) throw new Error("Bad response code: " + res.status);
+            return res.arrayBuffer().then(function (buf) {
+              if (res.status === 206) return { data: buf.slice(0, length) };
+              whole[url] = Promise.resolve(buf);
+              return { data: buf.slice(offset, offset + length) };
+            });
+          });
+          return p;
+        };
+        return s;
+      }
+      function find(z, x, y) {
+        for (var i = 0; i < manifest.archives.length; i++) {
+          var a = manifest.archives[i];
+          if (z < a.minZoom || z > a.maxZoom) continue;
+          if (!a.bounds) return a;
+          var shift = z - a.refZoom;
+          var rx = shift >= 0 ? Math.floor(x / Math.pow(2, shift)) : x * Math.pow(2, -shift);
+          var ry = shift >= 0 ? Math.floor(y / Math.pow(2, shift)) : y * Math.pow(2, -shift);
+          if (rx >= a.bounds[0] && rx < a.bounds[2] && ry >= a.bounds[1] && ry < a.bounds[3]) return a;
+        }
+        return null;
+      }
+      var Packed = L.GridLayer.extend({
+        createTile: function (c, cb) {
+          var img = document.createElement("img");
+          var a = find(c.z, c.x, c.y);
+          if (!a) { setTimeout(function () { cb(null, img); }, 0); return img; }
+          var r = readers[a.file] || (readers[a.file] = new lib.PMTiles(source(chosen.url + a.file), cache));
+          r.getZxy(c.z, c.x, c.y).then(function (res) {
+            if (!res) return cb(null, img);
+            var url = URL.createObjectURL(new Blob([res.data], { type: manifest.ext === "png" ? "image/png" : "image/webp" }));
+            img.onload = img.onerror = function () { URL.revokeObjectURL(url); cb(null, img); };
+            img.src = url;
+          }).catch(function (e) { cb(e, img); });
+          return img;
+        }
+      });
+      var t = new Packed({ attribution: OWN_ATTR, tileSize: 256, minNativeZoom: 10, maxNativeZoom: 16, maxZoom: 18 });
       t.once("load", done);
       t.addTo(map);
     });
