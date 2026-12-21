@@ -1,6 +1,6 @@
 # Perf baseline
 
-Measurement only: nothing in this change speeds the page up. Numbers are from CI runs on the preview of this branch
+The tables below are the baseline (before any speed change); the "After" section follows them. Numbers are from CI runs on the preview of this branch
 (GitHub-hosted runners, Chromium and WebKit from Playwright, viewport 402x800 at 2x, mobile emulation), 7 cold and 7 warm
 loads per profile. "Cold" is a new browser context (empty cache); "warm" is a second load in the same context.
 All times are milliseconds from navigation start. Median / worst of 7.
@@ -56,6 +56,46 @@ expose cross-origin tile sizes, the 30 KB figure is from a direct fetch).
 Unthrottled and on fast 4G the gate is the same: map.js's own imports (map-core, facility, routes, freeride, facilities) are
 discovered only after map.js arrives and are not preloaded, so they form a second request wave (starting at 102 ms
 unthrottled, 255 ms on fast 4G, 605 ms on slow 4G).
+
+## After (speed-1)
+
+CI run 50749564235 on the preview of the `speed-1` branch, same profiles, **3 runs per profile** (the baseline above used 7;
+the job was cut to 3 to fit the time left, so medians of 3 are noisier, and the runners that day were visibly slower: the
+unthrottled socket open is 350 ms against 209 ms in the baseline). Median of 3, ms from navigation start. "Warm" is a second
+open in the same browser context after the offline helper (service worker) had installed: the page, its files and the first
+tiles come from the phone's cache, and the last relay snapshot is drawn at once. Baseline in brackets.
+
+| | none cold | none warm | fast 4G cold | fast 4G warm | slow 4G cold | slow 4G warm | WebKit cold | WebKit warm |
+|---|---|---|---|---|---|---|---|---|
+| socket created (`ws-start`) | 206 [100] | 15 [53] | 112 [225] | 10 [190] | 199 [509] | 43 [359] | 72 [135] | 8 [50] |
+| socket open | 350 [209] | 112 [142] | 248 [322] | 130 [303] | 461 [678] | 211 [581] | 263 [234] | 125 [134] |
+| first message | 351 [209] | 114 [142] | 303 [397] | 147 [328] | 888 [1121] | 329 [697] | 263 [234] | 127 [135] |
+| vehicles on screen | 528 [285] | 42 [147] | 541 [450] | 36 [332] | 1189 [1387] | 129 [713] | 329 [245] | 46 [141] |
+| live vehicles on screen | 528 | 116 | 541 | 149 | 1190 | 340 | 329 | 131 |
+| first tile | 322 [262] | 56 [95] | 879 [875] | 51 [291] | 3252 [3447] | 142 [581] | 272 [220] | 65 [110] |
+| last visible tile | 330 [269] | 60 [96] | 950 [954] | 55 [291] | 3677 [3882] | 142 [583] | 273 [232] | 85 [117] |
+
+What the numbers say:
+
+- Socket first: the socket is created at 199 ms on slow 4G (509 before) and 112 ms on fast 4G (225): it no longer waits for the stylesheets.
+- Warm opens: vehicles on screen at 129 ms on slow 4G (713 before) and 36 ms on fast 4G (332 before). These are the last-seen snapshot
+  (marked "Last seen ... ago"); the live vehicles replace it at 340 ms on slow 4G (329 ms of which is the relay's first frame).
+- Cold slow 4G: vehicles 1189 ms (1387 before), tiles requested at about 1170 ms (1338 before). The link is the limit: about 150 KB
+  of own files plus 360 KB of tiles share 1.6 Mbps.
+- Cold unthrottled and fast 4G: vehicles are not faster in this run (528 against 285; 541 against 450). The socket and first
+  message are earlier or equal in the fast 4G case, so the difference is not the relay; the runners were slower in this run
+  (socket open +140 ms unthrottled) and 3 runs cannot separate that from a real regression. Treat these two cells as unresolved.
+- Font: the 35 KB font now starts after the first tiles are in (it competed with them on slow 4G).
+
+The offline helper tags what it serves (`x-rtd-source: cache` or `network`); in WebKit a repeat load showed all 16 own files from
+`cache` (the preview's webkit job, `coldCheck`). `?cold=1` (with `?perf=1`) skips the last-seen snapshot and asks the helper to
+fetch with no-store; in WebKit the first file came from the network but the other 15 were still tagged `cache`, so that door is not
+confirmed there (the worker's logic is covered by `test/sw.test.mjs`).
+
+Socket upgrade through the Pages Function, `scripts/perf-net.mjs`, fresh connections: from Denver 111 ms to a 101 against
+77 ms for a plain request (+35 ms); from the CI runner (IAD) 108 ms against 43 ms (+65 ms). The function hop to the Durable
+Object costs 35 to 65 ms per open. Option, not changed here: route `/live/stream` straight to the relay Worker on the custom
+domain with a Worker route, skipping the Pages Function.
 
 ## Biggest time sinks (slow 4G, cold)
 
