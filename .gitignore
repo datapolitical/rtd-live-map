@@ -7,3 +7,5 @@ tiles-out/
 tiles-extracts/
 fonts-src/
 bin/
+stage/
+dist/

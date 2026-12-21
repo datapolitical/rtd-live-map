@@ -1,0 +1,117 @@
+// Builds dist/ from public/ for deploy: every JS module, stylesheet and font gets a name
+// carrying a hash of its contents (map.js -> map.1a2b3c4d.js), every reference to it is
+// rewritten, and dist/_headers marks those files immutable while index.html and anything
+// else unhashed is revalidated every time. The commit and build time go into index.html.
+// Usage: node scripts/build.mjs [srcDir] [distDir]   (COMMIT_SHA / BUILD_TIME override git and the clock)
+// public/ stays runnable as it is; only dist/ is deployed.
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HASHED = /\.(m?js|css|woff2)$/;
+const TEXT = /\.(m?js|css|html)$/;
+
+function walk(dir) {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) out.push(...walk(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+// Every place a file can name another: module specifiers, url(...) and @import in CSS, href/src in HTML.
+const REFERENCE_PATTERNS = {
+  js: [/(\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"'\n]+)\2/g],
+  css: [/(url\(\s*)(["']?)([^"')\s]+)\2/g, /(@import\s*)(["'])([^"'\n]+)\2/g],
+  html: [/(\b(?:href|src)\s*=\s*)(["'])([^"'\n]+)\2/g]
+};
+const kindOf = (file) => (/\.m?js$/.test(file) ? "js" : file.endsWith(".css") ? "css" : file.endsWith(".html") ? "html" : null);
+
+export function build({ src, dist, commit, builtAt }) {
+  rmSync(dist, { recursive: true, force: true });
+  cpSync(src, dist, { recursive: true });
+  const posix = (file) => path.relative(dist, file).split(path.sep).join("/");
+  const files = walk(dist);
+  const hashable = new Set(files.filter((f) => HASHED.test(f)).map(posix));
+  const finalName = new Map(); // old relative path -> hashed relative path
+
+  const resolveRef = (fromRel, spec) => {
+    if (!/^(\/|\.\.?\/)/.test(spec) || spec.startsWith("//")) return null;
+    const clean = spec.split(/[?#]/)[0];
+    const target = clean.startsWith("/") ? clean.slice(1) : path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), clean));
+    return hashable.has(target) ? target : null;
+  };
+
+  const rewrite = (rel, text) => {
+    const kind = kindOf(rel);
+    if (!kind) return text;
+    let out = text;
+    for (const pattern of REFERENCE_PATTERNS[kind]) {
+      out = out.replace(pattern, (whole, lead, quote, spec) => {
+        const target = resolveRef(rel, spec);
+        if (!target) return whole;
+        const hashed = hashedPath(target, [rel]);
+        const base = path.posix.basename(hashed);
+        const clean = spec.split(/[?#]/)[0];
+        const replacement = (spec.startsWith("/") ? "/" + hashed : clean.slice(0, clean.lastIndexOf("/") + 1) + base) + spec.slice(clean.length);
+        return `${lead}${quote}${replacement}${quote}`;
+      });
+    }
+    return out;
+  };
+
+  // A file's name depends on its contents after its own references are rewritten, so dependencies are named first.
+  const inProgress = new Set();
+  function hashedPath(rel, chain = []) {
+    if (finalName.has(rel)) return finalName.get(rel);
+    if (inProgress.has(rel)) throw new Error(`import cycle through ${[...chain, rel].join(" -> ")}`);
+    inProgress.add(rel);
+    const abs = path.join(dist, rel);
+    let content;
+    if (TEXT.test(rel)) {
+      content = Buffer.from(rewrite(rel, readFileSync(abs, "utf8")));
+    } else content = readFileSync(abs);
+    const hash = createHash("sha256").update(content).digest("hex").slice(0, 8);
+    const ext = path.posix.extname(rel);
+    const hashed = `${rel.slice(0, rel.length - ext.length)}.${hash}${ext}`;
+    writeFileSync(abs, content);
+    renameSync(abs, path.join(dist, hashed));
+    inProgress.delete(rel);
+    finalName.set(rel, hashed);
+    return hashed;
+  }
+  for (const rel of [...hashable]) hashedPath(rel);
+
+  // Unhashed text files that can refer to hashed ones (the page).
+  const indexPath = path.join(dist, "index.html");
+  let html = rewrite("index.html", readFileSync(indexPath, "utf8"));
+  html = html.replace(/(<meta name="build-info" content=")[^"]*(")/, `$1${commit};${builtAt}$2`);
+  writeFileSync(indexPath, html);
+
+  // Headers: security headers everywhere; Cache-Control per file, never stacked from two rules.
+  const base = readFileSync(path.join(src, "_headers"), "utf8");
+  const common = base.split(/\n\s*\n/)[0].split("\n").filter((line) => !/^\s*Cache-Control:/i.test(line)).join("\n");
+  const revalidate = ["/", "/index.html", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
+  const rules = [common];
+  for (const p of revalidate) rules.push(`${p}\n  Cache-Control: no-cache`);
+  for (const hashed of [...finalName.values()].sort()) rules.push(`/${hashed}\n  Cache-Control: public, max-age=31536000, immutable`);
+  writeFileSync(path.join(dist, "_headers"), rules.join("\n\n") + "\n");
+  return { files: Object.fromEntries(finalName), commit, builtAt };
+}
+
+function gitCommit(root) {
+  if (process.env.COMMIT_SHA) return process.env.COMMIT_SHA.trim();
+  try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(); } catch { return "dev"; }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const src = path.resolve(process.argv[2] || path.join(root, "public"));
+  const dist = path.resolve(process.argv[3] || path.join(root, "dist"));
+  const result = build({ src, dist, commit: gitCommit(root), builtAt: process.env.BUILD_TIME || new Date().toISOString() });
+  console.log(`built ${dist}: ${Object.keys(result.files).length} fingerprinted files, commit ${result.commit.slice(0, 7)}, ${result.builtAt}`);
+}
