@@ -76,8 +76,8 @@ function startWorker(site, cacheStorage) {
   });
   vm.runInNewContext(readFileSync(path.join(site.deploy.dist, "sw.js"), "utf8"), sandbox);
   const lifecycle = async (type) => { let p; listeners[type]({ waitUntil: (x) => { p = x; } }); await p; };
-  const fetchEvent = async (url, { mode = "same-origin", referrer, clientUrl } = {}) => {
-    const ev = { clientId: clientUrl ? "c1" : undefined, request: new Request(url, referrer ? { referrer } : {}), responded: null, waits: [], respondWith(p) { this.responded = p; }, waitUntil(p) { this.waits.push(p); } };
+  const fetchEvent = async (url, { mode = "same-origin", referrer, clientUrl, clientId = "c1" } = {}) => {
+    const ev = { clientId: clientUrl ? clientId : undefined, request: new Request(url, referrer ? { referrer } : {}), responded: null, waits: [], respondWith(p) { this.responded = p; }, waitUntil(p) { this.waits.push(p); } };
     Object.defineProperty(ev.request, "mode", { value: mode });
     listeners.fetch(ev);
     if (!ev.responded) return { intercepted: false };
@@ -233,11 +233,15 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   // A module script's referrer can read "about:client" inside the worker: the page is found by its client id.
   const viaClient = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true });
   assert.equal(viaClient.source, "network");
+  // An engine that names no client for a module's request: counts as the cold page's own right after its navigation.
   sw.sandbox.clientUrl = null;
+  const unnamed = await sw.fetchEvent(`${ORIGIN}/${mapJs}`);
+  assert.equal(unnamed.source, "network");
 
   site.requests.length = 0;
+  sw.sandbox.clientUrl = `${ORIGIN}/?perf=1`;
   const warmPage = await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
-  const warmAsset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: false });
+  const warmAsset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true, clientId: "c2" });
   assert.deepEqual(site.requests, [], "a normal load is answered from the cache");
   assert.deepEqual([warmPage.source, warmAsset.source], ["cache", "cache"]);
 });

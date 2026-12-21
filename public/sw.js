@@ -74,13 +74,19 @@ const straight = (request) => fetch(request.mode === "navigate" ? request.url : 
 // by its client id (remembered, so only the first request of a page pays for the lookup).
 const coldClients = new Map();
 let coldSeen = false;
+let coldUntil = 0; // a cold navigation was just answered: requests that cannot be tied to a page count as its own for a while
+const COLD_WINDOW_MS = 30_000;
 async function fromColdPage(event) {
   if (isColdUrl(event.request.referrer)) return true;
   const id = event.clientId;
-  if (!id) return false;
-  if (coldClients.has(id)) return coldClients.get(id);
+  if (id && coldClients.has(id)) return coldClients.get(id);
+  let known = false;
   let cold = false;
-  try { const client = await self.clients.get(id); cold = isColdUrl(client && client.url); } catch { /* treat as a normal page */ }
+  try {
+    const client = id ? await self.clients.get(id) : null;
+    if (client && client.url) { known = true; cold = isColdUrl(client.url); }
+  } catch { /* unknown */ }
+  if (!known) return Date.now() < coldUntil; // some engines name no client for a module's request
   if (cold) coldSeen = true;
   coldClients.set(id, cold);
   return cold;
@@ -94,6 +100,7 @@ self.addEventListener("fetch", (event) => {
     if (url.pathname === "/live" || url.pathname.startsWith("/live/") || url.pathname.startsWith("/sw")) return; // the relay and our own files: never ours
     if (isColdUrl(url.search)) {
       coldSeen = true;
+      coldUntil = Date.now() + COLD_WINDOW_MS;
       if (event.resultingClientId) coldClients.set(event.resultingClientId, true);
       event.respondWith(goStraight(request));
       return;
