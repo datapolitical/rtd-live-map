@@ -17,6 +17,27 @@ export function hubEscape(value) {
   return String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
+// --- Hub expansion ------------------------------------------------------------
+
+/** Flip one hub in the expanded set; returns whether it is now expanded. Per hub, in place. */
+export function toggleHub(expanded, hubId) {
+  if (expanded.has(hubId)) { expanded.delete(hubId); return false; }
+  expanded.add(hubId);
+  return true;
+}
+
+/**
+ * Which vehicles are drawn individually: every one not collapsed into a hub marker, plus the
+ * ones whose hub is expanded. `assignments` maps vehicle key to { hub }; the hub marker's count
+ * is unaffected (it always counts all assigned vehicles).
+ */
+export function drawnVehicles(vehicles, assignments, expanded, keyOf) {
+  return vehicles.filter((vehicle) => {
+    const assignment = assignments.get(keyOf(vehicle));
+    return !assignment || expanded.has(assignment.hub.id);
+  });
+}
+
 // --- Routes: names from the relay, colour from this page --------------------
 
 /**

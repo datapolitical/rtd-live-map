@@ -128,3 +128,22 @@ test("route line: the trip's stops in order, skipping stops with no position", (
   assert.deepEqual(routeLineLatLngs(stops), [[39.1, -104.1], [39.3, -104.3], [39.4, -104.4]]);
   assert.deepEqual(routeLineLatLngs(undefined), []);
 });
+
+test("hub expansion: toggle is per hub, and only expanded hubs release their vehicles to the map", async () => {
+  const { toggleHub, drawnVehicles } = await import("../public/display.mjs");
+  const expanded = new Set();
+  const vs = [bus({ id: "a" }), bus({ id: "b" }), bus({ id: "c" }), bus({ id: "d" })];
+  const keyOf = (v) => v.id;
+  const assignments = new Map([["a", { hub: { id: "union" } }], ["b", { hub: { id: "union" } }], ["c", { hub: { id: "civic" } }]]);
+  const ids = () => drawnVehicles(vs, assignments, expanded, keyOf).map(keyOf);
+  assert.deepEqual(ids(), ["d"], "collapsed: only vehicles outside every hub");
+  assert.equal(toggleHub(expanded, "union"), true);
+  assert.deepEqual(ids(), ["a", "b", "d"], "union open, civic still one aggregate");
+  assert.equal(toggleHub(expanded, "civic"), true);
+  assert.deepEqual(ids(), ["a", "b", "c", "d"], "both can stay open");
+  assert.equal(toggleHub(expanded, "union"), false);
+  assert.deepEqual(ids(), ["c", "d"], "tap again collapses just that hub");
+  const next = [...vs, bus({ id: "e" })];
+  assignments.set("e", { hub: { id: "civic" } });
+  assert.deepEqual(drawnVehicles(next, assignments, expanded, keyOf).map(keyOf), ["c", "d", "e"], "a vehicle arriving at an open hub is drawn; state survives updates");
+});

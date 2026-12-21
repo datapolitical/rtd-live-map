@@ -110,6 +110,8 @@ body.map-page {
   background: #0b0a09;
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.42);
   color: var(--text-bright, #f5efe6);
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 /* Stable edge slots keep the station lists readable without chasing map
@@ -208,6 +210,21 @@ body.map-page {
   font-weight: 700;
   white-space: nowrap;
   transform: translate(-50%, -50%);
+}
+
+.map-hub-map-marker {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* Expanded: the hub's vehicles are drawn individually; the marker stays, outlined. */
+.map-hub-map-marker-open {
+  border-color: #f5efe6;
+  box-shadow: 0 0 0 2px rgba(245, 239, 230, 0.35), 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+.map-hub-section-open {
+  border-color: #e1bc86;
 }
 
 .map-hub-map-badge {
