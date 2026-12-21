@@ -25,9 +25,11 @@ for (const zoom of [15, 16]) {
   const page = await context.newPage();
   await page.route(`${base}/`, (route) => route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: staleHtml }));
   await page.addInitScript((c) => localStorage.setItem("rtd-map-last-place", JSON.stringify(c)), CENTER);
+  page.on("console", (m) => { if (m.type() === "error") console.log("console: " + m.text().slice(0, 200)); });
+  page.on("pageerror", (e) => console.log("pageerror: " + e.message.slice(0, 200)));
   await page.goto(`${base}/`, { waitUntil: "load" });
-  await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
-  await page.evaluate(([c, z]) => window.__leafletMap.setView(c, z, { animate: false }), [CENTER, zoom]);
+  await page.waitForFunction(() => window.__leafletMap || window.__earlyMap, null, { timeout: 30_000 });
+  await page.evaluate(([c, z]) => (window.__leafletMap || window.__earlyMap).setView(c, z, { animate: false }), [CENTER, zoom]);
   const shown = () => page.evaluate((z) => {
     const imgs = [...document.querySelectorAll("#map .leaflet-tile-pane img.leaflet-tile")].filter((i) => i.naturalWidth > 0);
     return { drawn: imgs.length, meta: document.querySelector('meta[name="tile-version"]').content };
