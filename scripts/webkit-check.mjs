@@ -42,23 +42,29 @@ for (const width of WIDTHS) {
       return { union: r(".map-hub-slot-union"), civic: r(".map-hub-slot-civic"), controls: r(".leaflet-top.leaflet-left") };
     });
 
-    // Tap a drawn vehicle that has a route, in the open part of the map.
-    const point = await page.evaluate(() => {
+    // Tap drawn vehicles that have a route, in the open part of the map, until one has a trip
+    // whose stops load (a vehicle with no trip never gets stops; try the next one).
+    const points = await page.evaluate(() => {
+      const found = [];
       for (const el of document.querySelectorAll(".vehicle-marker-wrap:not(.vehicle-unassigned):not(.vehicle-inferred) .vehicle-badge")) {
         const r = el.getBoundingClientRect();
-        if (r.width > 0 && r.left > 40 && r.right < window.innerWidth - 40 && r.top > 160 && r.bottom < window.innerHeight - 80) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        if (r.width > 0 && r.left > 40 && r.right < window.innerWidth - 40 && r.top > 160 && r.bottom < window.innerHeight - 80) found.push({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
       }
-      return null;
+      return found.slice(0, 6);
     });
-    if (!point) entry.notes.push("no vehicle in the open part of the map to tap");
+    if (!points.length) entry.notes.push("no vehicle in the open part of the map to tap");
     else {
-      await page.mouse.click(point.x, point.y);
-      try {
-        await page.waitForFunction(() => window.__perf.stops != null, null, { timeout: 10_000 });
-        entry.tapToStopsMs = await page.evaluate(() => window.__perf.stops - window.__perf.tap);
-      } catch {
-        entry.notes.push("the stops did not arrive within 10 s");
+      for (const point of points) {
+        await page.mouse.click(point.x, point.y);
+        try {
+          await page.waitForFunction(() => window.__perf.stops != null, null, { timeout: 4_000 });
+          entry.tapToStopsMs = await page.evaluate(() => window.__perf.stops - window.__perf.tap);
+          break;
+        } catch {
+          await page.click("#vehicle-card-close").catch(() => {});
+        }
       }
+      if (entry.tapToStopsMs == null) entry.notes.push("the stops did not arrive for any of the vehicles tried");
       await page.screenshot({ path: path.join(outDir, `card-${width}.png`) });
     }
   } catch (error) {
