@@ -7,6 +7,9 @@ name: tile-variants
 
 on:
   workflow_dispatch:
+  # only so GitHub knows the workflow before it reaches the default branch; the jobs below run on a manual start
+  pull_request:
+    paths: [".github/workflows/tile-variants.yml"]
 
 permissions:
   contents: read
@@ -16,6 +19,7 @@ env:
 
 jobs:
   extract:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
       date: ${{ steps.date.outputs.date }}
@@ -38,6 +42,12 @@ jobs:
           tar -xzf bin/*.tar.gz -C bin pmtiles
           ./bin/pmtiles extract "https://build.protomaps.com/${{ steps.date.outputs.date }}.pmtiles" extract.pmtiles --bbox="$EXTRACT_BBOX" --maxzoom=15
           ls -l extract.pmtiles
+
+  noop:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "nothing to draw on a pull request; start this workflow by hand"
 
   render:
     needs: extract
@@ -84,6 +94,7 @@ jobs:
           compression-level: 0
 
   publish:
+    if: github.event_name == 'workflow_dispatch'
     needs: render
     runs-on: ubuntu-latest
     permissions:
