@@ -527,7 +527,14 @@ function loadFonts() {
   if (sheet) sheet.media = "all";
   document.fonts?.load('400 14px "Noto Sans"').then(() => performance.mark("font-ready"), () => {});
 }
-window.addEventListener("load", () => setTimeout(loadFonts, 2500));
+// The font file is 35 KB and would share the link with the map's tiles: start it once the first view's tiles are in.
+{
+  let waited = 0;
+  const waitForTiles = setInterval(() => {
+    waited += 250;
+    if (performance.getEntriesByName("tiles-loaded").length || waited >= 12_000) { clearInterval(waitForTiles); loadFonts(); }
+  }, 250);
+}
 
 requestAnimationFrame(alignStatusToAttribution);
 
@@ -1892,7 +1899,7 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFonts, 0); }
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); }
 }
 
 // --- The relay ----------------------------------------------------------------

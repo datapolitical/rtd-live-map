@@ -178,11 +178,11 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     const pg = await ctx.newPage();
     // The offline helper tags what it answers (x-rtd-source: cache or network), so this reads where the page's own files came from.
     const seen = [];
-    pg.on("response", async (r) => {
+    pg.on("response", (r) => {
       const u = new URL(r.url());
       if (u.origin !== new URL(url).origin) return;
       if (!(r.request().isNavigationRequest() || /\.[0-9a-f]{8}\.(m?js|css)$/.test(u.pathname))) return;
-      seen.push({ n: u.pathname, source: (await r.allHeaders())["x-rtd-source"] || "none" });
+      seen.push({ n: u.pathname, source: (r.headers()["x-rtd-source"]) || "none" });
     });
     const sources = () => { const by = {}; for (const x of seen) by[x.source] = (by[x.source] || 0) + 1; seen.length = 0; return by; };
     const open = async (query) => {
@@ -207,7 +207,8 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     if (!cold.network || cold.cache) extras.notes.push(`FAIL ?cold=1 files by source: ${JSON.stringify(cold)}`);
     if (!repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
     if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
-    await ctx.close();
+    pg.removeAllListeners("response");
+    await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);
   } catch (error) {
     extras.notes.push(`FAIL cold check: ${error.message.split("\n")[0]}`);
   }

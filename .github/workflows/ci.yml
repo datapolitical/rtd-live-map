@@ -78,6 +78,7 @@ jobs:
   # Opens the preview in WebKit at phone widths and times the first vehicle and the tap to stops.
   # Skips when there is no preview (no secrets, so nothing was deployed).
   webkit:
+    timeout-minutes: 15
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
