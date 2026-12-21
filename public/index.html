@@ -13,6 +13,7 @@
     <meta property="og:title" content="RTD Live Map" />
     <meta property="og:description" content="Every Denver RTD bus and train, live on a map." />
     <title>RTD Live Map</title>
+    <meta name="build-info" content="dev;" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
@@ -34,7 +35,7 @@
     <div class="map-hub-strip" id="map-hub-strip" hidden aria-label="Station vehicle listings"></div>
 
     <div class="map-status" id="map-status">
-      <span id="map-status-text">Loading vehicles…</span>
+      <button type="button" id="map-build" class="map-build" aria-label="Copy debug info">dev</button><span class="map-build-sep" aria-hidden="true"> · </span><span id="map-status-text">Loading vehicles…</span>
     </div>
 
     <div class="map-options" id="map-options">

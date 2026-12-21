@@ -24,6 +24,12 @@ const updateLog = (window.__updateLog = []); // one row per relay state: when, d
 
 const statusEl = document.getElementById("map-status");
 const statusTextEl = document.getElementById("map-status-text");
+const buildEl = document.getElementById("map-build");
+
+// The deploy this page came from: index.html carries "<full commit>;<ISO build time>" (scripts/build.mjs
+// fills it in; "dev;" when served straight from public/).
+const [BUILD_COMMIT, BUILD_TIME] = (document.querySelector('meta[name="build-info"]')?.content || "dev;").split(";");
+buildEl.textContent = BUILD_COMMIT.slice(0, 7) || "dev";
 
 function setStatus(text, state, accessibleText = text) {
   statusTextEl.textContent = text;
@@ -40,6 +46,10 @@ let lastUpdateAt = null;
 let lastVehicleCount = null;
 let lastHiddenCount = 0;
 let socketDown = false;
+let lastDrawnCount = 0;
+let firstMessageAt = null; // performance.now() of the first relay message this page saw
+let socketOpenAt = null; // performance.now() when the socket opened, when this page saw it open
+const PAGE_LOADED_AT = new Date();
 function renderStatus() {
   if (lastVehicleCount === null) return; // still on the initial "Loading vehicles…" text
   const pill = statusPill({
@@ -1892,6 +1902,7 @@ function paintVehicles() {
   renderVehicles(lastVehiclePayload);
   lastVehicleCount = visibleVehicles(lastVehiclePayload).length;
   lastHiddenCount = lastVehiclePayload.length - lastVehicleCount;
+  lastDrawnCount = markers.size;
   renderStatus();
 }
 
@@ -1907,7 +1918,7 @@ const relay = createRelay({
     return message;
   },
   onTrip: onTripReply,
-  onAlive: () => { lastUpdateAt = Date.now(); },
+  onAlive: () => { lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now(); },
   onConnection: (up) => {
     socketDown = !up;
     if (up) { renderStatus(); return; }
@@ -1943,3 +1954,68 @@ document.addEventListener("visibilitychange", () => {
 
 // ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
 if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");
+
+// --- Debug copy ---------------------------------------------------------------
+//
+// Tapping the commit in the status bar copies a plain-text snapshot, for pasting into a bug report.
+
+if (window.__early?.ws) {
+  const ws = window.__early.ws;
+  if (ws.readyState === 0) ws.addEventListener("open", () => { socketOpenAt = performance.now(); }, { once: true });
+}
+
+const SOCKET_STATES = ["connecting", "open", "closing", "closed"];
+function debugInfo() {
+  const ms = (value) => (value == null ? "n/a" : `${Math.round(value)} ms`);
+  const marks = performance.getEntriesByType?.("mark") || [];
+  const early = window.__early;
+  const lines = [
+    `commit: ${BUILD_COMMIT}`,
+    `built: ${BUILD_TIME || "unknown"}`,
+    `url: ${location.href}`,
+    `page loaded: ${PAGE_LOADED_AT.toISOString()}`,
+    `socket open: ${ms(socketOpenAt)} after navigation start${socketOpenAt == null ? " (already open when the page script ran, or never)" : ""}`,
+    `first message: ${ms(firstMessageAt)} after navigation start`,
+    `first vehicles drawn: ${ms(perf.firstVehicle)} after navigation start`,
+    `early socket started: ${ms(early?.t0)} after navigation start`
+  ];
+  if (marks.length) lines.push(`performance marks: ${marks.map((mark) => `${mark.name}=${Math.round(mark.startTime)}`).join(", ")}`);
+  const socketState = early?.ws && relay.open === false && !socketDown ? SOCKET_STATES[early.ws.readyState] : null;
+  lines.push(
+    `relay socket: ${relay.open ? "open" : socketDown ? "down, reconnecting" : socketState || "not open"}`,
+    `last relay update: ${lastUpdateAt === null ? "none yet" : `${new Date(lastUpdateAt).toISOString()} (${Math.round((Date.now() - lastUpdateAt) / 1000)} s ago)`}`,
+    `vehicles: ${lastDrawnCount} drawn, ${lastHiddenCount} hidden, ${(lastVehicleCount ?? 0) + lastHiddenCount} total`,
+    `expanded hubs: ${expandedHubs.size ? [...expandedHubs].join(", ") : "none"}`,
+    `viewport: ${innerWidth}x${innerHeight} @${window.devicePixelRatio}x`,
+    `user agent: ${navigator.userAgent}`,
+    `standalone: ${navigator.standalone === true || matchMedia("(display-mode: standalone)").matches ? "yes (home screen)" : "no"}`
+  );
+  return lines.join("\n");
+}
+
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through to the old way */ }
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  document.body.append(area);
+  area.select();
+  area.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  area.remove();
+  return ok;
+}
+
+let copiedTimer = null;
+buildEl.addEventListener("click", async () => {
+  const ok = await copyText(debugInfo());
+  const short = BUILD_COMMIT.slice(0, 7) || "dev";
+  buildEl.textContent = ok ? "Copied" : "Copy failed";
+  buildEl.dataset.copied = ok ? "yes" : "no";
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => { buildEl.textContent = short; delete buildEl.dataset.copied; }, 1500);
+});
