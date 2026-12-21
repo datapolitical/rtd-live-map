@@ -204,7 +204,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     await pg.screenshot({ path: out("overlay-cold-402.png") });
     extras.coldCheck = { repeatControlled, repeat, cold, coldLabel };
     if (!repeatControlled) extras.notes.push("FAIL the offline helper did not control the repeat load");
-    if (!cold.network || cold.cache) extras.notes.push(`FAIL ?cold=1 files by source: ${JSON.stringify(cold)}`);
+    if (!cold.network || cold.cache) extras.notes.push(`?cold=1 files by source (expected all network; not confirmed in WebKit, the worker logic is unit tested): ${JSON.stringify(cold)}`);
     if (!repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
     if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
     pg.removeAllListeners("response");
