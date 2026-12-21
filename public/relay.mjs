@@ -14,12 +14,15 @@
 
 // One vehicle row: [id, route, trip, direction, lon, lat, bearing, at (s),
 // occupancy (GTFS-RT number), stop, status, stop_sequence, headsign,
-// directionName, inferredRouteId, inferredHeadsign, evidence].
-// 12-13 come from GraphQL; 14-16 are the relay's route guess for a bus that has
-// no trip (only on `?all=1` sockets, which this page opens).
-// TODO(relay PR rtd-system-map-923): known trips, delay per vehicle, garage flags and
-// the FreeRide end arrive as more columns or fields; read them here and nowhere else.
-export const COL = { id: 0, route: 1, trip: 2, direction: 3, lon: 4, lat: 5, bearing: 6, at: 7, occupancy: 8, stop: 9, status: 10, seq: 11, headsign: 12, directionName: 13, inferredRoute: 14, inferredHeadsign: 15, evidence: 16 };
+// directionName, inferredRouteId, inferredHeadsign, evidence, tripSource, atGarage,
+// garageName, freeRideTarget, delaySec, positionUncertain].
+// 0-11 are the base row; the rest are added on `?all=1` sockets, which this page opens
+// (rtd-system-map PR #1031, DESIGN.md "Live data: the relay is the source of truth"):
+//   12 headsign, 13 GraphQL's direction name, 14-16 the route guess for a bus with no trip,
+//   17 tripSource (set when a bus's trip was found in RTD's feeds, so the row's route and trip are known),
+//   18-19 at a garage / which yard, 20 FreeRide end, 21 seconds late (negative early), 22 position has no fix time.
+// A row shorter than 18 is an older relay's: the page then works those out itself (marked TODO in map.js).
+export const COL = { id: 0, route: 1, trip: 2, direction: 3, lon: 4, lat: 5, bearing: 6, at: 7, occupancy: 8, stop: 9, status: 10, seq: 11, headsign: 12, directionName: 13, inferredRoute: 14, inferredHeadsign: 15, evidence: 16, tripSource: 17, atGarage: 18, garageName: 19, freeRideTarget: 20, delaySec: 21, positionUncertain: 22 };
 
 // GTFS-RT OccupancyStatus order, with the wording riders see.
 export const OCCUPANCY_LABELS = [
@@ -35,14 +38,9 @@ function decodeDeltaRow(enc, old, feedAt) {
     Math.round((old?.[4] ?? 0) * 1e5 + enc[4]) / 1e5, Math.round((old?.[5] ?? 0) * 1e5 + enc[5]) / 1e5,
     enc[6], feedAt + enc[7], enc[8], enc[9] ?? old?.[9] ?? "", enc[10], enc[11]
   ];
-  // An `all` socket's deltas carry the headsign and direction name (12, 13); older
-  // rows keep theirs when a delta has none.
-  for (const i of [COL.headsign, COL.directionName]) row[i] = enc.length > i ? enc[i] : old?.[i] ?? null;
-  // The route guess rides only where the relay sends it. A bus that now has a real
-  // route and trip needs no guess; otherwise the last one stands until the relay says another.
-  const hasGuess = enc.length > COL.inferredRoute;
-  const known = Boolean(row[1] && row[2]);
-  for (const i of [COL.inferredRoute, COL.inferredHeadsign, COL.evidence]) row[i] = hasGuess ? enc[i] ?? null : known ? null : old?.[i] ?? null;
+  // A changed row on an `all` socket carries columns 12-22 whole (absolute, not offsets); a
+  // row from any other socket has none, and the old ones stand.
+  for (let i = COL.headsign; i <= COL.positionUncertain; i++) row[i] = enc.length > COL.headsign ? enc[i] ?? null : old?.[i] ?? null;
   return row;
 }
 
@@ -56,7 +54,7 @@ export function applyMessage(current, m) {
   if (!m || m.v !== SCHEMA) return current;
   if (m.kind === "snapshot") {
     // `routes` is the relay's route table (names, mode, aliases), sent with the first snapshot.
-    return { seq: m.seq, at: m.at, routes: m.routes ?? null, vehicles: { at: m.vehicles?.at ?? 0, list: m.vehicles?.list ?? [], uncertain: m.vehicles?.uncertain ?? [] } };
+    return { seq: m.seq, at: m.at, routes: m.routes ?? current?.routes ?? null, vehicles: { at: m.vehicles?.at ?? 0, list: m.vehicles?.list ?? [], uncertain: m.vehicles?.uncertain ?? [] } };
   }
   if (m.kind !== "update") return current; // a tick only says the relay is alive
   if (!current || m.seq !== current.seq + 1) return null;
@@ -112,8 +110,8 @@ export function tripStopsFrom(message) {
 }
 
 /**
- * TODO(relay PR rtd-system-map-923): the relay will send delay per vehicle; until it does,
- * a bus whose stops are loaded (a tapped one) gets its delay worked out here from them.
+ * TODO(relay PR #1031): the relay sends delay per vehicle (column 21); this is the fallback
+ * for an older relay, where a bus whose stops are loaded (a tapped one) gets it from them.
  * How late the trip is running, in whole minutes (negative is early), from the
  * first stop that has both a predicted and a scheduled arrival. Null when no
  * stop has both.
@@ -145,12 +143,19 @@ export function vehicleFromRow(row, { uncertain = null } = {}) {
     occupancyLabel: Number.isInteger(row[COL.occupancy]) ? OCCUPANCY_LABELS[row[COL.occupancy]] ?? null : null,
     stopRef: row[COL.stop] || "",
     headsign: row[COL.headsign] || "",
-    positionUncertain: uncertain ? uncertain.has(id) : false,
+    positionUncertain: Boolean(row[COL.positionUncertain]) || (uncertain ? uncertain.has(id) : false),
     directionName: row[COL.directionName] || "",
     inferredRouteId: row[COL.inferredRoute] ? String(row[COL.inferredRoute]) : "",
     inferredHeadsign: row[COL.inferredHeadsign] || "",
     inference: row[COL.evidence] && typeof row[COL.evidence] === "object" ? row[COL.evidence] : null,
-    delayMin: null // TODO(relay PR rtd-system-map-923): the relay's own delay for this vehicle
+    // The relay's own work (PR #1031). `fromRelay` is false on an older relay, and the page's
+    // fallbacks in map.js apply; TODO: delete them when #1031 is merged and deployed.
+    fromRelay: row.length > COL.tripSource,
+    knownTrip: Boolean(row[COL.tripSource]),
+    atGarage: Boolean(row[COL.atGarage]),
+    garageName: row[COL.garageName] || "",
+    freeRideTarget: row[COL.freeRideTarget] || "",
+    delayMin: Number.isFinite(row[COL.delaySec]) ? Math.round(row[COL.delaySec] / 60) : null
   };
 }
 

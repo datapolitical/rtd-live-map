@@ -64,8 +64,10 @@ the page works without it and has a TODO at the spot).
 
 ## Waiting on the relay
 
-These need the relay change tracked as rtd-system-map-923, and are read in
-`public/relay.mjs` (the only place that knows the wire format) with a TODO there:
+These come from the relay change in rtd-system-map PR #1031 (worker rtd-system-map-923), open
+when this was written. The page already reads its columns and route table (`public/relay.mjs`,
+the only place that knows the wire format) and falls back to working them out itself while the
+relay doesn't send them; those fallbacks carry a TODO and go when #1031 is deployed:
 
 - trips known from RTD's feeds, shown as known rather than guessed
 - the guess sent in the first snapshot

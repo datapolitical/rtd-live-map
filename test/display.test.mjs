@@ -15,16 +15,23 @@ test("colour is the page's: a listed route gets its colour, an unknown route the
   assert.deepEqual(routeColours(""), NO_ROUTE_COLOUR);
 });
 
-test("route names come from the relay's table by short name or alias; the page's list is only a fallback", () => {
-  const names = routeNamesFrom([{ shortName: "E", longName: "E Line", mode: "RAIL", aliases: ["101E"] }, { shortName: "15", longName: "Colfax Avenue", mode: "BUS" }]);
-  assert.equal(routeLongName("101E", names), "E Line");
+test("route names come from the relay's table by id; the page's list is only a fallback", () => {
+  const table = {
+    columns: ["id", "shortName", "longName", "routeType", "mode", "kind", "of"],
+    rows: [["C", "C", "Union Station to Mineral Station", 0, "rail", "", null], ["101C", "C", "C Line", 0, "rail", "alias", "C"], ["15", "15", "Colfax Avenue", 3, "bus", "", null], ["MLX", "MLX", "MOG Loop Extra", 3, "bus", "loop-extra", null]]
+  };
+  const names = routeNamesFrom(table);
+  assert.equal(routeLongName("C", names), "Union Station to Mineral Station");
+  assert.equal(routeLongName("101C", names), "C Line");
   assert.equal(routeLongName("15", names), "Colfax Avenue");
+  assert.equal(routeLongName("MLX", names), "MOG Loop Extra", "a Loop Extra division no colour table lists");
   assert.equal(routeLongName("15", new Map()), ROUTE_COLOURS["15"][2], "no relay table: the fallback name");
   assert.equal(routeLongName("NEWROUTE", names), "", "unknown everywhere: no invented name");
-  assert.equal(isRail("101E", names), true);
+  assert.equal(isRail("C", names), true);
   assert.equal(isRail("15", names), false);
-  assert.equal(routeNamesFrom({ 15: { longName: "Colfax" } }).get("15").longName, "Colfax");
+  assert.equal(routeNamesFrom([{ id: "7", longName: "Seven" }]).get("7").longName, "Seven");
   assert.equal(routeNamesFrom(null).size, 0);
+  assert.deepEqual(routeColours("ZZ9"), DEFAULT_COLOUR, "an unknown route: default colour (its name would still come from the relay)");
 });
 
 test("inferred display: the likely route with a question mark, outlined as a guess; a real route is never overwritten", () => {

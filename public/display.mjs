@@ -20,21 +20,22 @@ export function hubEscape(value) {
 // --- Routes: names from the relay, colour from this page --------------------
 
 /**
- * The relay's route table as a lookup. Accepts an array of rows or an object keyed
- * by route id; each row has a short name, long name, mode and aliases (the names
- * RTD's feeds use for the same route, such as 101E for E).
- * TODO(relay PR rtd-system-map-923): confirm the field names against the merged contract.
+ * The relay's route table as a lookup, by the route ids vehicles carry. The relay sends
+ * `{ columns, rows }` with columns id, shortName, longName, routeType, mode, kind
+ * ("", "alias" or "loop-extra") and of (the real id, for an alias); an array of
+ * objects with the same names is accepted too. No colours: those are this page's.
+ * Aliases (GraphQL's upper-case short names) and Loop Extra divisions are rows of their own.
  */
 export function routeNamesFrom(table) {
   const byId = new Map();
   if (!table) return byId;
-  const rows = Array.isArray(table) ? table : Object.entries(table).map(([id, row]) => ({ shortName: id, ...(row || {}) }));
+  let rows;
+  if (Array.isArray(table.columns) && Array.isArray(table.rows)) rows = table.rows.map((row) => Object.fromEntries(table.columns.map((c, i) => [c, row[i]])));
+  else rows = Array.isArray(table) ? table : [];
   for (const row of rows) {
-    const shortName = String(row.shortName ?? row.short_name ?? row.id ?? "");
-    if (!shortName) continue;
-    const entry = { shortName, longName: row.longName ?? row.long_name ?? "", mode: row.mode ?? "", divisions: row.divisions ?? null };
-    byId.set(shortName, entry);
-    for (const alias of row.aliases ?? []) byId.set(String(alias), entry);
+    const id = String(row.id ?? row.shortName ?? "");
+    if (!id) continue;
+    byId.set(id, { id, shortName: String(row.shortName ?? id), longName: row.longName ?? "", mode: row.mode ?? "", kind: row.kind ?? "", of: row.of ?? null });
   }
   return byId;
 }

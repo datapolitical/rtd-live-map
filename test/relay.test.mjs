@@ -221,24 +221,45 @@ test("a no-trip row carries its guess: route, headsign and evidence reach the ve
   assert.equal(plain.delayMin, null, "delay is the relay's to send; none yet");
 });
 
-test("an update on an all socket keeps the guess until the relay changes it, and drops it once the bus has a real trip", () => {
+test("a changed row on an all socket carries columns 12-22 whole; a row from another socket leaves the old ones", () => {
   const old = noTrip("bus-7");
   const state = applyMessage(null, snapshot(1, [old]));
-  const same = [old[0], null, null, null, 0, 0, 90, 5, 1, null, null, 0, "", "Unknown"];
-  let next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1005, changed: [same] });
-  assert.equal(next.vehicles.list[0][COL.inferredRoute], "101E");
-  assert.equal(next.vehicles.list[0][COL.directionName], "Unknown");
-  const regained = [old[0], "15", "trip-1", null, 0, 0, 90, 5, 1, "s", null, 1, "Colfax", "East"];
-  next = applyMessage(next, { v: 2, kind: "update", seq: 3, at: 1, vehiclesAt: 1010, changed: [regained] });
+  const lead = [old[0], null, null, null, 0, 0, 90, 5, 1, null, null, 0];
+  // an all-socket delta: the extras follow the twelve offset columns, absolute
+  const moved = [...lead, "", "Unknown", "20", "Downtown", guess, null, false, null, null, 120, false];
+  let next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1005, changed: [moved] });
+  assert.equal(next.vehicles.list[0][COL.inferredRoute], "20");
+  assert.equal(next.vehicles.list[0][COL.delaySec], 120);
+  // a plain delta (twelve columns): nothing new, so the last values stand
+  next = applyMessage(next, { v: 2, kind: "update", seq: 3, at: 1, vehiclesAt: 1010, changed: [lead] });
+  assert.equal(next.vehicles.list[0][COL.inferredRoute], "20");
+  assert.equal(next.vehicles.list[0][COL.delaySec], 120);
+  // the bus has a real trip now: the relay sends the guess as null
+  const regained = [old[0], "15", "trip-1", null, 0, 0, 90, 5, 1, "s", null, 1, "Colfax", "East", null, null, null, "vehicle-position", false, null, null, -30, false];
+  next = applyMessage(next, { v: 2, kind: "update", seq: 4, at: 1, vehiclesAt: 1015, changed: [regained] });
   assert.equal(next.vehicles.list[0][COL.inferredRoute], null);
   assert.equal(next.vehicles.list[0][COL.route], "15");
-  const moved = [old[0], null, null, null, 0, 0, 90, 5, 1, null, null, 0, "", "Unknown", "20", "Downtown", guess];
-  next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1005, changed: [moved] });
-  assert.equal(next.vehicles.list[0][COL.inferredRoute], "20");
+  assert.equal(vehicleFromRow(next.vehicles.list[0]).knownTrip, true);
+});
+
+test("the relay's own work reaches the vehicle: garage, FreeRide end, delay in minutes, position fix", () => {
+  const full = (extra) => [...row("f1", { route: "FREE" }), "East", null, null, null, null, false, null, "union", null, false, ...[]].slice(0, 23).map((v, i) => (i in extra ? extra[i] : v));
+  const v = vehicleFromRow(full({ 18: true, 19: "Platte", 20: "civic", 21: 150, 22: true }));
+  assert.equal(v.fromRelay, true);
+  assert.equal(v.atGarage, true);
+  assert.equal(v.garageName, "Platte");
+  assert.equal(v.freeRideTarget, "civic");
+  assert.equal(v.delayMin, 3, "150 s is 3 min late (rounded)");
+  assert.equal(v.positionUncertain, true);
+  assert.equal(vehicleFromRow(full({ 21: -125 })).delayMin, -2);
+  assert.equal(vehicleFromRow(full({ 21: null })).delayMin, null, "no delay: none is invented");
+  const old = vehicleFromRow(row("f2"));
+  assert.equal(old.fromRelay, false, "an older relay: the page's fallbacks apply");
+  assert.equal(old.atGarage, false);
 });
 
 test("the route table rides on the snapshot and survives updates", () => {
-  const routes = [{ shortName: "15", longName: "Colfax", mode: "BUS", aliases: [] }];
+  const routes = { columns: ["id", "shortName", "longName", "routeType", "mode", "kind", "of"], rows: [["15", "15", "Colfax", 3, "bus", "", null]] };
   const state = applyMessage(null, { ...snapshot(1, [row("a")]), routes });
   assert.deepEqual(state.routes, routes);
   const next = applyMessage(state, { v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1000, changed: [] });

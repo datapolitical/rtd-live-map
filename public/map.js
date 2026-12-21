@@ -1067,7 +1067,7 @@ function onTripReply(tripKey, result) {
   showStops(tripKey, result.stops);
   const vehicle = selected?.marker?._vehicle;
   if (vehicle) {
-    if (vehicle.delayMin == null) vehicle.delayMin = tripDelayMinutes(result.stops); // TODO(relay PR rtd-system-map-923): the relay's delay
+    if (vehicle.delayMin == null) vehicle.delayMin = tripDelayMinutes(result.stops); // fallback for a relay with no delay
     patchOpenCardHead(cardHeadHtml(vehicle));
   }
 }
@@ -1812,29 +1812,35 @@ relayUrl.protocol = location.protocol === "https:" ? "wss:" : "ws:";
 if ("DecompressionStream" in globalThis) relayUrl.searchParams.set("gz", "1");
 relayUrl.searchParams.set("all", "1"); // also the buses with no trip: the relay guesses their route
 
+// TODO(relay PR #1031): delete this when the relay that sends garage flags, the FreeRide end and
+// delay per vehicle (row columns 18-21) is deployed. Until then the page works them out here.
+function applyFallbacks(vehicle, freeRideTargets) {
+  // A bus with no route (or direction Unknown) inside any yard is parked; Platte's buses are
+  // folded into one count marker whatever route they carry.
+  for (const facility of FACILITIES) {
+    if (!facility.platte && vehicle.routeId && vehicle.directionName !== "Unknown") continue;
+    if (!isAtFacility(vehicle.lat, vehicle.lng, facility)) continue;
+    vehicle.atGarage = true;
+    if (facility.platte) vehicle.garageName = "Platte";
+    break;
+  }
+  const target = freeRideTargets.get(vehicle.id);
+  if (target) vehicle.freeRideTarget = target;
+  // A tapped bus gets its delay from its loaded stops.
+  if (vehicle.delayMin == null && vehicle.tripId) {
+    const times = tripStopsCache.get(vehicle.tripId)?.times;
+    if (times) vehicle.delayMin = tripDelayMinutes(times);
+  }
+}
+
 function onRelayState(state) {
   const uncertain = new Set(state.vehicles.uncertain || []);
   if (state.routes) routeNames = routeNamesFrom(state.routes);
   const vehicles = state.vehicles.list.map((row) => vehicleFromRow(row, { uncertain }));
+  // TODO(relay PR #1031): the tracker is only the fallback for a relay without the FreeRide end.
   const targets = freeRide.update(vehicles);
   for (const vehicle of vehicles) {
-    // TODO(relay PR rtd-system-map-923): read the relay's garage flag instead of working this out here.
-    // A bus with no route (or direction Unknown) inside any yard is parked; Platte's buses are
-    // folded into one count marker whatever route they carry.
-    for (const facility of FACILITIES) {
-      if (!facility.platte && vehicle.routeId && vehicle.directionName !== "Unknown") continue;
-      if (!isAtFacility(vehicle.lat, vehicle.lng, facility)) continue;
-      vehicle.atGarage = true;
-      if (facility.platte) vehicle.garageName = "Platte";
-      break;
-    }
-    // A bus's delay comes from the relay; until it does, a tapped bus gets it from its loaded stops.
-    if (vehicle.delayMin == null && vehicle.tripId) {
-      const times = tripStopsCache.get(vehicle.tripId)?.times;
-      if (times) vehicle.delayMin = tripDelayMinutes(times);
-    }
-    const target = targets.get(vehicle.id);
-    if (target) vehicle.freeRideTarget = target;
+    if (!vehicle.fromRelay) applyFallbacks(vehicle, targets);
   }
   lastVehiclePayload = vehicles;
   lastNote = "";

@@ -45,7 +45,7 @@ The relay is documented in the "Live data" section of `DESIGN.md` in
 [datapolitical/rtd-system-map](https://github.com/datapolitical/rtd-system-map). The
 relay is the source of truth: when it changes, the page follows. Where the page
 still works something out itself because the relay doesn't send it yet, the spot
-carries a `TODO(relay PR rtd-system-map-923)` comment and `docs/parity.md` lists it.
+carries a `TODO(relay PR #1031)` comment and `docs/parity.md` lists it.
 
 ## Tests
 
