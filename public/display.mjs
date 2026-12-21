@@ -1,0 +1,187 @@
+// What the page shows for a vehicle: badge text and colours, the card's words, the
+// delay bands and the route lighting. Pure functions (no DOM, no Leaflet) so Node's
+// tests run them. Everything about the network (route names, trips, guesses, delay)
+// is read from the vehicle as the relay sent it; only colour is this page's choice.
+import { ROUTE_COLOURS } from "./routes.mjs";
+
+export const DEFAULT_COLOUR = { color: "#e1bc86", textColor: "#0b0a09" };
+export const NO_ROUTE_COLOUR = { color: "#594631", textColor: "#b99a73" };
+export const DIM_COLOUR = { color: "#4a443d", textColor: "#cfc6b8" }; // delay mode, delay unknown
+export const DELAY_COLOURS = {
+  ontime: { color: "#3fb27f", textColor: "#04140d" },
+  late: { color: "#e5534b", textColor: "#ffffff" },
+  early: { color: "#4a9eff", textColor: "#04101f" }
+};
+
+export function hubEscape(value) {
+  return String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+
+// --- Routes: names from the relay, colour from this page --------------------
+
+/**
+ * The relay's route table as a lookup. Accepts an array of rows or an object keyed
+ * by route id; each row has a short name, long name, mode and aliases (the names
+ * RTD's feeds use for the same route, such as 101E for E).
+ * TODO(relay PR rtd-system-map-923): confirm the field names against the merged contract.
+ */
+export function routeNamesFrom(table) {
+  const byId = new Map();
+  if (!table) return byId;
+  const rows = Array.isArray(table) ? table : Object.entries(table).map(([id, row]) => ({ shortName: id, ...(row || {}) }));
+  for (const row of rows) {
+    const shortName = String(row.shortName ?? row.short_name ?? row.id ?? "");
+    if (!shortName) continue;
+    const entry = { shortName, longName: row.longName ?? row.long_name ?? "", mode: row.mode ?? "", divisions: row.divisions ?? null };
+    byId.set(shortName, entry);
+    for (const alias of row.aliases ?? []) byId.set(String(alias), entry);
+  }
+  return byId;
+}
+
+/** The route's long name: the relay's table when it has the route, else this page's fallback list. */
+export function routeLongName(routeId, names = new Map(), colours = ROUTE_COLOURS) {
+  return names.get(routeId)?.longName || colours[routeId]?.[2] || "";
+}
+
+/** Rail routes list first in a station's strip. The relay's mode wins over the page's fallback. */
+export function isRail(routeId, names = new Map(), colours = ROUTE_COLOURS) {
+  const mode = names.get(routeId)?.mode || colours[routeId]?.[3] || "";
+  return String(mode).toUpperCase() === "RAIL";
+}
+
+/** A route's colours; an unknown route gets the default colour (its name still comes from the relay). */
+export function routeColours(routeId, colours = ROUTE_COLOURS) {
+  if (!routeId) return NO_ROUTE_COLOUR;
+  const row = colours[routeId];
+  return row ? { color: `#${row[0]}`, textColor: `#${row[1]}` } : DEFAULT_COLOUR;
+}
+
+// --- Inferred routes ---------------------------------------------------------
+// A bus the feeds give no trip (or a Loop Extra route no feed lists). The relay guesses
+// its route and sends the guess apart from the feed's own answer, which is never altered.
+
+export function inferredRouteOf(vehicle) {
+  return !vehicle?.routeId && vehicle?.inferredRouteId ? String(vehicle.inferredRouteId) : "";
+}
+
+export function displayRouteId(vehicle) {
+  return vehicle?.routeId || inferredRouteOf(vehicle);
+}
+
+/** The words under a "Likely Route" card: what the relay's evidence says, in plain terms. */
+export function inferenceEvidenceText(vehicle) {
+  const route = hubEscape(inferredRouteOf(vehicle));
+  const info = vehicle.inference || {};
+  if (info.source === "gtfs-rt-tripupdate") {
+    const fleet = info.fleet ? `bus ${hubEscape(info.fleet)}` : "this bus";
+    return `RTD's trip feed lists ${fleet} on this Route ${route} trip, but its position feed carries no trip for it.`;
+  }
+  if (info.source === "gtfs-block") {
+    const start = Number.isFinite(info.startsInMin)
+      ? (info.startsInMin > 0.5 ? `starts in ${Math.round(info.startsInMin)} min` : info.startsInMin < -0.5 ? `started ${Math.round(-info.startsInMin)} min ago` : "starts now")
+      : "is due now";
+    const prev = info.previousRouteId ? ` Route ${hubEscape(info.previousRouteId)}` : "";
+    return `RTD's feed shows no trip for this bus. Its last trip was${prev || " one"}; the next trip in that block is this Route ${route} trip, which ${start}, and the bus is at it.`;
+  }
+  const km = Number.isFinite(info.followedKm) ? `${info.followedKm} km` : "some distance";
+  const dev = Number.isFinite(info.deviationMin) ? Math.round(Math.abs(info.deviationMin)) : null;
+  const timing = dev === null || dev === 0 ? "on schedule" : `${dev} min ${info.deviationMin > 0 ? "late" : "early"}`;
+  const trip = info.tripHasNoVehicle === false ? "a trip RTD's trip updates give this bus" : "a trip with no bus";
+  return `RTD's feed shows no trip for this bus; it has followed Route ${route} for ${km}, ${timing} on ${trip}.`;
+}
+
+// --- Delay -------------------------------------------------------------------
+
+export function delayText(minutes) {
+  if (minutes == null || !Number.isFinite(minutes)) return "";
+  if (Math.abs(minutes) <= 1) return "on time";
+  return minutes > 0 ? `${minutes} min late` : `${-minutes} min early`;
+}
+
+/** "ontime" within a minute either way, "late" beyond it, "early" before it; null when the relay gave no delay. */
+export function delayBand(minutes) {
+  if (minutes == null || !Number.isFinite(minutes)) return null;
+  if (Math.abs(minutes) <= 1) return "ontime";
+  return minutes > 0 ? "late" : "early";
+}
+
+// --- Badge -------------------------------------------------------------------
+
+/**
+ * What a vehicle's own badge shows. With `byDelay` the badge takes the delay band's
+ * colour (grey when the relay has no delay for it); the label stays the route either way.
+ * An inferred bus wears its likely route's colour, a trailing "?" and a dashed outline.
+ */
+export function badgeStyle(vehicle, { byDelay = false, colours = ROUTE_COLOURS } = {}) {
+  const inferred = inferredRouteOf(vehicle);
+  const route = vehicle.routeId || inferred;
+  let paint = routeColours(route, colours);
+  if (byDelay && route) paint = DELAY_COLOURS[delayBand(vehicle.delayMin)] ?? DIM_COLOUR;
+  return { ...paint, label: route ? `${route}${inferred ? "?" : ""}` : "", inferred: Boolean(inferred), delayBand: delayBand(vehicle.delayMin) };
+}
+
+// --- Card --------------------------------------------------------------------
+
+const ageLabel = (timestampMs, now) => {
+  const sec = Math.max(0, Math.round((now - timestampMs) / 1000));
+  return sec < 60 ? `${sec}s ago` : `${Math.round(sec / 60)}m ago`;
+}
+
+/** Strips the "E-Line " style prefix RTD puts on some rail headsigns. */
+export function destinationLabel(vehicle) {
+  const headsign = typeof vehicle?.headsign === "string" ? vehicle.headsign.trim() : "";
+  if (!headsign) return null;
+  const routeId = typeof vehicle?.routeId === "string" ? vehicle.routeId.trim() : "";
+  if (!routeId) return headsign;
+  const escaped = routeId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return headsign.replace(new RegExp(`^${escaped}\\s*(?:[-–—]?\\s*line\\s+|[-–—]\\s*)`, "i"), "").trim() || headsign;
+}
+
+/**
+ * The card's header block as HTML. `longName` is the relay's name for the route;
+ * `details` is what the trip's stops add once loaded ({ destination, near }).
+ */
+export function cardHeadHtml(vehicle, { longName = "", details = {}, now = Date.now() } = {}) {
+  const inferredRoute = inferredRouteOf(vehicle);
+  const destination = destinationLabel(vehicle) || details.destination || "";
+  const routeName = inferredRoute
+    ? `Likely Route ${hubEscape(inferredRoute)}${vehicle.inferredHeadsign ? ` to ${hubEscape(vehicle.inferredHeadsign)}` : ""}`
+    : !vehicle.routeId
+      ? "Unassigned vehicle"
+      : destination
+        ? `${hubEscape(vehicle.routeId)} — to ${hubEscape(destination)}`
+        : longName
+          ? `${hubEscape(vehicle.routeId)} — ${hubEscape(longName)}`
+          : hubEscape(vehicle.routeId);
+  const freshness = vehicle.positionUncertain ? "position age unknown" : ageLabel(vehicle.timestamp, now);
+  const status = [details.near ? `near ${hubEscape(details.near)}` : "", delayText(vehicle.delayMin)].filter(Boolean).join(" &middot; ");
+  return `
+    <div class="vehicle-card-route">${routeName}</div>
+    <div class="vehicle-card-number">Vehicle ${hubEscape(vehicle.label || vehicle.id || "unknown")}</div>
+    ${vehicle.headsign ? `<div class="vehicle-card-headsign">${hubEscape(vehicle.headsign)}</div>` : ""}
+    ${inferredRoute ? `<div class="vehicle-card-inference">${inferenceEvidenceText(vehicle)}</div>` : ""}
+    <div class="vehicle-card-meta">
+      ${status ? `${status}<br />` : ""}
+      ${vehicle.occupancyLabel ? `${hubEscape(vehicle.occupancyLabel)} &middot; ` : ""}${freshness}
+    </div>
+  `;
+}
+
+// --- Route lighting ------------------------------------------------------------
+// Tapping a bus lights up its route: the route's other vehicles stay bright, every
+// other route fades, and the trip's stops are joined into a line.
+
+/** "lit" for the tapped bus and its route's vehicles, "faded" for the rest, "normal" when nothing is tapped. */
+export function lightState(vehicle, selectedRoute) {
+  if (!selectedRoute) return "normal";
+  return displayRouteId(vehicle) === selectedRoute ? "lit" : "faded";
+}
+
+/** The trip's stops in order as [lat, lng] pairs: the route line drawn when a bus is tapped. */
+export function routeLineLatLngs(stops) {
+  return (stops ?? [])
+    .filter((s) => Number.isFinite(s?.lat) && Number.isFinite(s?.lng) && Number.isFinite(s?.stopSequence))
+    .sort((a, b) => a.stopSequence - b.stopSequence)
+    .map((s) => [s.lat, s.lng]);
+}

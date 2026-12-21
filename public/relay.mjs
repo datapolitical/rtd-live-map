@@ -1,0 +1,248 @@
+// The page's side of the RTD system map's Live relay (a Durable Object that
+// polls RTD every 10 s for the whole network and pushes over one WebSocket).
+// The relay is the source of truth for network state; this file only decodes
+// what it sends. Pure protocol handling lives here, free of the DOM, so Node's
+// tests can run it; the socket itself is the only browser API used, and it is
+// injected. Contract: https://github.com/datapolitical/rtd-system-map (DESIGN.md, "Live data").
+//
+// Messages the relay sends (schema 2):
+//   {kind:"snapshot", seq, at, vehicles:{at, list, uncertain?}, ...}  every vehicle
+//   {kind:"update",   seq, at, vehiclesAt, changed, seen?, gone?}      only what changed
+//   {kind:"tick",     seq, at}                                         nothing changed
+//   {type:"trip", tripId, stops:[...], at} | {type:"trip", tripId, error}   answer to a trip request
+// A binary frame is a gzipped text frame (we ask for them with ?gz=1).
+
+// One vehicle row: [id, route, trip, direction, lon, lat, bearing, at (s),
+// occupancy (GTFS-RT number), stop, status, stop_sequence, headsign,
+// directionName, inferredRouteId, inferredHeadsign, evidence].
+// 12-13 come from GraphQL; 14-16 are the relay's route guess for a bus that has
+// no trip (only on `?all=1` sockets, which this page opens).
+// TODO(relay PR rtd-system-map-923): known trips, delay per vehicle, garage flags and
+// the FreeRide end arrive as more columns or fields; read them here and nowhere else.
+export const COL = { id: 0, route: 1, trip: 2, direction: 3, lon: 4, lat: 5, bearing: 6, at: 7, occupancy: 8, stop: 9, status: 10, seq: 11, headsign: 12, directionName: 13, inferredRoute: 14, inferredHeadsign: 15, evidence: 16 };
+
+// GTFS-RT OccupancyStatus order, with the wording riders see.
+export const OCCUPANCY_LABELS = [
+  "Few riders", "Many seats available", "Few seats available", "Standing room only",
+  "Very crowded", "Full", "Not accepting riders", null, "Not boardable"
+];
+
+const SCHEMA = 2;
+
+function decodeDeltaRow(enc, old, feedAt) {
+  const row = [
+    enc[0], enc[1] ?? old?.[1] ?? null, enc[2] ?? old?.[2] ?? null, enc[3],
+    Math.round((old?.[4] ?? 0) * 1e5 + enc[4]) / 1e5, Math.round((old?.[5] ?? 0) * 1e5 + enc[5]) / 1e5,
+    enc[6], feedAt + enc[7], enc[8], enc[9] ?? old?.[9] ?? "", enc[10], enc[11]
+  ];
+  // An `all` socket's deltas carry the headsign and direction name (12, 13); older
+  // rows keep theirs when a delta has none.
+  for (const i of [COL.headsign, COL.directionName]) row[i] = enc.length > i ? enc[i] : old?.[i] ?? null;
+  // The route guess rides only where the relay sends it. A bus that now has a real
+  // route and trip needs no guess; otherwise the last one stands until the relay says another.
+  const hasGuess = enc.length > COL.inferredRoute;
+  const known = Boolean(row[1] && row[2]);
+  for (const i of [COL.inferredRoute, COL.inferredHeadsign, COL.evidence]) row[i] = hasGuess ? enc[i] ?? null : known ? null : old?.[i] ?? null;
+  return row;
+}
+
+/**
+ * Fold one relay message into the page's state `{ seq, at, vehicles:{at,list,uncertain} }`.
+ * Returns the new state, the same state for a tick or an unknown kind, or
+ * null when the message cannot be applied (an update with no snapshot yet, or
+ * a gap in `seq`): the caller reconnects and the relay's snapshot resyncs it.
+ */
+export function applyMessage(current, m) {
+  if (!m || m.v !== SCHEMA) return current;
+  if (m.kind === "snapshot") {
+    // `routes` is the relay's route table (names, mode, aliases), sent with the first snapshot.
+    return { seq: m.seq, at: m.at, routes: m.routes ?? null, vehicles: { at: m.vehicles?.at ?? 0, list: m.vehicles?.list ?? [], uncertain: m.vehicles?.uncertain ?? [] } };
+  }
+  if (m.kind !== "update") return current; // a tick only says the relay is alive
+  if (!current || m.seq !== current.seq + 1) return null;
+  const byId = new Map(current.vehicles.list.map((r) => [r[COL.id], r]));
+  for (const id of m.gone ?? []) byId.delete(id);
+  for (const enc of m.changed ?? []) byId.set(enc[0], decodeDeltaRow(enc, byId.get(enc[0]), m.vehiclesAt));
+  for (const [id, at] of m.seen ?? []) {
+    const r = byId.get(id);
+    if (r) byId.set(id, r.map((v, i) => (i === COL.at ? at : v)));
+  }
+  return { seq: m.seq, at: m.at, routes: current.routes ?? null, vehicles: { at: m.vehiclesAt, list: [...byId.values()], uncertain: current.vehicles.uncertain } };
+}
+
+/** A frame (text, or gzipped bytes) as a parsed message; null when it is not one. */
+export async function parseFrame(data, { Decompress = globalThis.DecompressionStream } = {}) {
+  try {
+    if (typeof data === "string") return JSON.parse(data);
+    if (!Decompress) return null;
+    const stream = new Blob([data]).stream().pipeThrough(new Decompress("gzip"));
+    return JSON.parse(await new Response(stream).text());
+  } catch {
+    return null;
+  }
+}
+
+const ms = (value) => {
+  if (value == null) return null;
+  const n = typeof value === "number" ? value : Date.parse(value);
+  if (!Number.isFinite(n)) return null;
+  return n < 1e11 ? n * 1000 : n; // seconds -> milliseconds, should the relay ever send them
+};
+
+/**
+ * A trip reply's stops, in the names the card uses. Times are epoch ms (or
+ * null); stops with no sequence are dropped because the card keys on it.
+ */
+export function tripStopsFrom(message) {
+  return (message?.stops ?? [])
+    .filter((s) => Number.isFinite(s.stopSequence))
+    .map((s) => ({
+      stopId: s.stopId == null ? "" : String(s.stopId),
+      stopName: s.stopName ?? "",
+      stopSequence: s.stopSequence,
+      status: s.status ?? null,
+      predictedArrivalTime: ms(s.predictedArrival),
+      predictedDepartureTime: ms(s.predictedDeparture),
+      scheduledArrivalTime: ms(s.scheduledArrival),
+      scheduledDepartureTime: ms(s.scheduledDeparture),
+      lat: Number.isFinite(s.lat) ? s.lat : null,
+      lng: Number.isFinite(s.lng) ? s.lng : null
+    }))
+    .sort((a, b) => a.stopSequence - b.stopSequence);
+}
+
+/**
+ * TODO(relay PR rtd-system-map-923): the relay will send delay per vehicle; until it does,
+ * a bus whose stops are loaded (a tapped one) gets its delay worked out here from them.
+ * How late the trip is running, in whole minutes (negative is early), from the
+ * first stop that has both a predicted and a scheduled arrival. Null when no
+ * stop has both.
+ */
+export function tripDelayMinutes(stops, nowMs = Date.now()) {
+  for (const s of stops) {
+    const eta = s.predictedArrivalTime ?? null;
+    const plan = s.scheduledArrivalTime ?? null;
+    if (eta == null || plan == null || (s.scheduledArrivalTime ?? 0) < nowMs - 30 * 60_000) continue;
+    if (eta < nowMs - 60_000) continue; // already passed
+    return Math.round((eta - plan) / 60_000);
+  }
+  return null;
+}
+
+/** A relay row as the page's vehicle object (what the card and markers read). */
+export function vehicleFromRow(row, { uncertain = null } = {}) {
+  const id = String(row[COL.id]);
+  return {
+    id,
+    label: id,
+    routeId: row[COL.route] || "",
+    tripId: row[COL.trip] || "",
+    lat: row[COL.lat],
+    lng: row[COL.lon],
+    bearing: row[COL.bearing],
+    timestamp: row[COL.at] * 1000,
+    occupancyStatus: null,
+    occupancyLabel: Number.isInteger(row[COL.occupancy]) ? OCCUPANCY_LABELS[row[COL.occupancy]] ?? null : null,
+    stopRef: row[COL.stop] || "",
+    headsign: row[COL.headsign] || "",
+    positionUncertain: uncertain ? uncertain.has(id) : false,
+    directionName: row[COL.directionName] || "",
+    inferredRouteId: row[COL.inferredRoute] ? String(row[COL.inferredRoute]) : "",
+    inferredHeadsign: row[COL.inferredHeadsign] || "",
+    inference: row[COL.evidence] && typeof row[COL.evidence] === "object" ? row[COL.evidence] : null,
+    delayMin: null // TODO(relay PR rtd-system-map-923): the relay's own delay for this vehicle
+  };
+}
+
+const RECONNECT_MIN_MS = 1000;
+const RECONNECT_MAX_MS = 30_000;
+
+/**
+ * The live connection. Adopts `early` (a socket the page opened from an inline
+ * script before this module loaded, with the frames it had already got) or
+ * opens its own. Reconnects with back-off on a close or a seq gap; the relay
+ * sends a snapshot on every connect, so nothing else is needed to resync.
+ *
+ *   onState(state)           each new state (vehicles list)
+ *   onTrip(tripId, result)   result: { stops, at } or { error }
+ *   onConnection(up)         true on open, false on close
+ *   onAlive()                any state message arrived (a tick counts: the relay is alive)
+ */
+export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, setTimer = setTimeout, parse = parseFrame }) {
+  let socket = null;
+  let state = null;
+  let closedByPage = false;
+  let retryMs = RECONNECT_MIN_MS;
+  let retryTimer = null;
+  let chain = Promise.resolve(); // frames are decoded asynchronously (gunzip); keep them in order
+  let generation = 0;
+  const wantedTrips = new Set();
+
+  function handleFrame(data, mine) {
+    chain = chain.then(async () => {
+      const message = await parse(data);
+      if (mine !== generation || !message) return;
+      if (message.type === "trip") {
+        onTrip(message.tripId, message.error ? { error: message.error } : { stops: tripStopsFrom(message), at: message.at ?? Date.now() });
+        return;
+      }
+      onAlive();
+      const next = applyMessage(state, message);
+      if (next === null) { // a gap: start over on a fresh socket
+        state = null;
+        try { socket?.close(); } catch { /* already closed */ }
+        return;
+      }
+      if (next !== state) { state = next; onState(state); }
+    });
+  }
+
+  function attach(ws) {
+    const mine = ++generation;
+    socket = ws;
+    ws.binaryType = "arraybuffer";
+    ws.addEventListener("close", () => {
+      if (mine !== generation) return;
+      onConnection(false);
+      if (!closedByPage) { retryTimer = setTimer(connect, retryMs); retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS); }
+    });
+    ws.addEventListener("open", () => { retryMs = RECONNECT_MIN_MS; onConnection(true); for (const id of wantedTrips) send(id); });
+    return mine;
+  }
+
+  function connect() {
+    clearTimeout(retryTimer);
+    state = null;
+    closedByPage = false;
+    const ws = new WebSocketImpl(url);
+    const mine = attach(ws);
+    ws.addEventListener("message", (event) => handleFrame(event.data, mine));
+  }
+
+  function adopt(e) {
+    state = null;
+    const mine = attach(e.ws);
+    const frames = e.buf.splice(0);
+    e.sink = (data) => handleFrame(data, mine);
+    for (const data of frames) handleFrame(data, mine);
+    if (e.ws.readyState === 1) onConnection(true);
+  }
+
+  function send(tripId) {
+    if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "trip", tripId }));
+  }
+
+  if (early?.ws && early.ws.readyState <= 1) adopt(early);
+  else connect();
+
+  return {
+    /** Ask for a trip's stops; answered through onTrip, re-asked after a reconnect while wanted. */
+    requestTrip(tripId) { wantedTrips.add(tripId); send(tripId); },
+    forgetTrip(tripId) { wantedTrips.delete(tripId); },
+    /** Close for good until reopen() (a hidden page costs the relay nothing). */
+    close() { closedByPage = true; clearTimeout(retryTimer); try { socket?.close(); } catch { /* already closed */ } },
+    reopen() { if (closedByPage || !socket || socket.readyState > 1) connect(); },
+    get state() { return state; },
+    get open() { return socket?.readyState === 1; }
+  };
+}
