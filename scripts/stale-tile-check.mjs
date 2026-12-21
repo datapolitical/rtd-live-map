@@ -14,7 +14,6 @@ const html = await (await fetch(`${base}/`)).text();
 const current = (html.match(/<meta name="tile-version" content="([^"]+)"/) || [])[1];
 if (!current) { console.log("The preview has no tile version: nothing to check."); process.exit(0); }
 const stale = "0123456789";
-const staleHtml = html.replace(/(<meta name="tile-version" content=")[^"]+/, `$1${stale}`);
 
 const missing = await fetch(`${base}/tiles/img/${stale}/dark/15/1/1.webp`);
 if (missing.status !== 404) fail(`an unknown tile answered ${missing.status}, not 404`);
@@ -23,7 +22,11 @@ const browser = await webkit.launch();
 for (const zoom of [15, 16]) {
   const context = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, colorScheme: "dark", serviceWorkers: "block" });
   const page = await context.newPage();
-  await page.route(`${base}/`, (route) => route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: staleHtml }));
+  // The saved page names an old tile set: rewrite the meta tag the moment the parser creates it.
+  await page.addInitScript((old) => {
+    const fix = () => { const m = document.querySelector('meta[name="tile-version"]'); if (m) { m.content = old; return true; } return false; };
+    if (!fix()) new MutationObserver((_, obs) => { if (fix()) obs.disconnect(); }).observe(document, { childList: true, subtree: true });
+  }, stale);
   await page.addInitScript((c) => localStorage.setItem("rtd-map-last-place", JSON.stringify(c)), CENTER);
   page.on("console", (m) => { if (m.type() === "error") console.log("console: " + m.text().slice(0, 200)); });
   page.on("pageerror", (e) => console.log("pageerror: " + e.message.slice(0, 200)));
