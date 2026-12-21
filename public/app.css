@@ -1104,7 +1104,7 @@ body.map-page {
   transform: translate(-50%, -50%) scale(0.7);
 }
 
-/* The heading pointer: a solid triangle in the route colour with the same dark
+/* The heading pointer: a solid white triangle with the same dark
    outline as the pill, its base tucked 4px under the pill so it joins flush.
    The pill is drawn over the tucked part, so nothing but the point shows. */
 .vehicle-direction-bulge {
@@ -1120,7 +1120,7 @@ body.map-page {
 .vehicle-direction-bulge::before {
   position: absolute;
   inset: 0;
-  background: var(--vehicle-color, #e1bc86);
+  background: #fff;
   clip-path: var(--pointer-inner);
   content: "";
 }
