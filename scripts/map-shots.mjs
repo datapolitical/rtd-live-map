@@ -1,6 +1,6 @@
 // Close-ups of the live map in WebKit at phone size, light and dark as the phone's setting says, at zoom 15 and 16
 // between Union Station and 16th & California, with live vehicles drawn. For a human to look at.
-// Usage: PREVIEW_URL=https://... node scripts/map-shots.mjs [outDir]
+// Usage: PREVIEW_URL=https://preview-live.chrisfnicholson.com node scripts/map-shots.mjs [outDir]
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { webkit } from "playwright";

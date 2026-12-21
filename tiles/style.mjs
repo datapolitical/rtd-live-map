@@ -35,7 +35,7 @@ const PALETTES = {
     wscale: { motorway: 1.15, trunk: 1.1, primary: 1.05, secondary: 0.95, tertiary: 0.85, residential: 0.7, service: 0.7 },
     serviceMin: 16, casingExtra: 0.8,
     rail: "#3d3a45", railTie: "#000000", lightRail: "#7a5fb0", lightRailTie: "#000000", railScale: 0.65,
-    labelRoad: "#e6e6e6", labelHighway: "#f0e2c4", halo: "#000000", haloSoft: "#000000", haloW: 1.8,
+    labelRoad: "#ffffff", labelHighway: "#ffffff", halo: "#000000", haloSoft: "#000000", haloW: 2, haloBlur: 0.3, streetFontLocal: "Noto Sans Medium",
     place: "#9a9a9a", neighbourhood: "#8a8a8a", poi: "#8a8a8a", waterLabel: "#5f8db8", parkLabel: "#5e8a68", stationLabel: "#7a5fb0", station: "#7a5fb0",
     stop: "#6b6b6b", stopLine: "#000000", stopScale: 0.8, dimStation: true
   }
@@ -112,10 +112,10 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
       filter: ["all", rd, notTunnel, notLink, hasName, t.filter],
       layout: {
         "symbol-placement": "line", "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"],
-        "text-font": [t.font], "text-size": t.size, "text-letter-spacing": 0.01,
+        "text-font": [tier === "local" && c.streetFontLocal ? c.streetFontLocal : t.font], "text-size": t.size, "text-letter-spacing": 0.01,
         "text-padding": 1, "symbol-spacing": t.spacing, "text-max-angle": 55
       },
-      paint: { "text-color": tier === "arterial" ? ["case", ["==", ["get", "kind"], "highway"], c.labelHighway, c.labelRoad] : c.labelRoad, "text-halo-color": c.halo, "text-halo-width": c.haloW || 1.5 }
+      paint: { "text-color": tier === "arterial" ? ["case", ["==", ["get", "kind"], "highway"], c.labelHighway, c.labelRoad] : c.labelRoad, "text-halo-color": c.halo, "text-halo-width": c.haloW || 1.5, ...(c.haloBlur ? { "text-halo-blur": c.haloBlur } : {}) }
     };
   });
 

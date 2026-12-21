@@ -102,10 +102,22 @@ jobs:
         with:
           name: webkit-results
           path: webkit-results/
+      - name: Wait for the preview domain to serve this deploy
+        id: shots-wait
+        continue-on-error: true
+        run: |
+          for i in $(seq 1 30); do
+            curl -s "https://preview-live.chrisfnicholson.com/" | grep -q "$EXPECTED_COMMIT" && exit 0
+            sleep 10
+          done
+          exit 1
+        env:
+          EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha }}
       - run: node scripts/map-shots.mjs map-shots
+        if: steps.shots-wait.outcome == 'success'
         continue-on-error: true
         env:
-          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+          PREVIEW_URL: https://preview-live.chrisfnicholson.com
       - uses: actions/upload-artifact@v4
         if: always()
         with:
