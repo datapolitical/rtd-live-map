@@ -12,7 +12,7 @@ const PALETTES = {
   dark: {
     land: "#1f2125", urban: "#212328", park: "#26382b", wild: "#232c26", water: "#2a4a66",
     building: "#2a2d32", buildingLine: "#33373d", hospital: "#35282c", school: "#33311f", industrial: "#1c1e22", pedestrian: "#26292e", path: "#5a6068",
-    minor: "#3b3f46", medium: "#6c737c", major: "#c6cbd2", highway: "#c98b46",
+    minor: "#3b3f46", medium: "#6c737c", major: "#aab0b8", primary: "#dde1e6", highway: "#c98b46",
     casing: "#121315", minorCasing: "#17181a", majorCasing: "#121315", highwayCasing: "#47321a", bridgeCasing: "#121315",
     rail: "#4a4f57", lightRail: "#3d9bff", lightRailDash: "#1f2125",
     labelHighway: "#e3b97f", labelMajor: "#d4d8de", labelMedium: "#9aa2aa", halo: "#1f2125",
@@ -21,7 +21,7 @@ const PALETTES = {
   light: {
     land: "#e9e8e5", urban: "#e2e1de", park: "#cde5c0", wild: "#dde3d8", water: "#aad3df",
     building: "#e0dcd6", buildingLine: "#d2cdc6", hospital: "#efddd9", school: "#eeead0", industrial: "#dcdad6", pedestrian: "#efeeec", path: "#b8b6b0",
-    minor: "#f6f5f2", medium: "#ffffff", major: "#fbe38a", highway: "#f4a259",
+    minor: "#f6f5f2", medium: "#ffffff", major: "#fbe9a6", primary: "#f7d04e", highway: "#f4a259",
     casing: "#cbc9c4", minorCasing: "#dcdad5", majorCasing: "#c4a748", highwayCasing: "#c47a2c", bridgeCasing: "#b9b7b1",
     rail: "#b3b6b8", lightRail: "#1f6fe0", lightRailDash: "#f4f4f2",
     labelHighway: "#7a4a12", labelMajor: "#3a3f45", labelMedium: "#6f747a", halo: "#eceae7",
@@ -37,9 +37,13 @@ export function makeStyle(name, { tilesUrl, glyphsUrl }) {
   const notLink = ["!", ["has", "is_link"]];
   // Arterials: the data's major roads plus secondary roads (Colfax, Colorado Blvd). Tertiary stays the middle tier.
   const secondary = ["==", ["get", "kind_detail"], "secondary"];
-  const arterial = ["any", ["==", ["get", "kind"], "major_road"], ["all", ["==", ["get", "kind"], "medium_road"], secondary]];
+  // The data files some tertiary roads (16th Street) under major_road: they go to the middle tier.
+  const tertiary = ["==", ["get", "kind_detail"], "tertiary"];
+  const arterial = ["all", ["!", tertiary], ["any", ["==", ["get", "kind"], "major_road"], ["all", ["==", ["get", "kind"], "medium_road"], secondary]]];
+  const isPrimary = ["in", ["get", "kind_detail"], ["literal", ["primary", "trunk"]]];
+  const middle = ["any", tertiary, ["all", ["==", ["get", "kind"], "medium_road"], ["!", secondary]]];
   const arterialRoad = (extra = []) => ["all", arterial, notTunnel, ...extra];
-  const tertiaryRoad = (extra = []) => ["all", ["==", ["get", "kind"], "medium_road"], ["!", secondary], notTunnel, ...extra];
+  const tertiaryRoad = (extra = []) => ["all", middle, ["in", ["get", "kind"], ["literal", ["major_road", "medium_road"]]], notTunnel, ...extra];
   // Two names Chris asked to drop, plus every unnamed feature.
   const hasName = ["all", ["has", "name"], ["!", ["in", ["get", "name"], ["literal", ["Utah Junction", "The Mouse Trap"]]]]];
   const isLink = ["has", "is_link"];
@@ -120,8 +124,11 @@ export function makeStyle(name, { tilesUrl, glyphsUrl }) {
     line("other", ["all", ["==", ["get", "kind"], "other"], notTunnel, ["!=", ["get", "kind_detail"], "pier"]], c.minor, widthOf("other"), 16),
     line("medium-casing", tertiaryRoad([notLink]), c.casing, widthOf("medium", 1, 1.2), 14),
     line("medium", tertiaryRoad([notLink]), c.medium, widthOf("medium"), 12),
-    line("major-casing", arterialRoad([notLink]), c.majorCasing, widthOf("major", 1, 1.6), 12),
-    line("major", arterialRoad([notLink]), c.major, widthOf("major"), 10),
+    // Two arterial tiers: secondary roads, and above them primary and trunk roads (Colfax, Broadway, Colorado Blvd).
+    line("major-casing", arterialRoad([notLink, ["!", isPrimary]]), c.majorCasing, widthOf("major", 0.85, 1.6), 12),
+    line("major", arterialRoad([notLink, ["!", isPrimary]]), c.major, widthOf("major", 0.85), 10),
+    line("primary-casing", arterialRoad([notLink, isPrimary]), c.majorCasing, widthOf("major", 1.2, 1.8), 11),
+    line("primary", arterialRoad([notLink, isPrimary]), c.primary, widthOf("major", 1.2), 10),
     line("highway-casing", road("highway", [notLink]), c.highwayCasing, widthOf("highway", 1, 1.8), 11),
     line("highway", road("highway", [notLink]), c.highway, widthOf("highway"), 9),
     line("link-casing", road("highway", [isLink]), c.highwayCasing, widthOf("major", 0.7, 1.2), 14),
@@ -151,7 +158,7 @@ export function makeStyle(name, { tilesUrl, glyphsUrl }) {
     },
     {
       id: "road-names-medium", type: "symbol", source: "pm", "source-layer": "roads", minzoom: z(15),
-      filter: ["all", ["==", ["get", "kind"], "medium_road"], ["!", secondary], notTunnel, notLink, hasName],
+      filter: ["all", middle, ["in", ["get", "kind"], ["literal", ["major_road", "medium_road"]]], notTunnel, notLink, hasName],
       layout: {
         "symbol-placement": "line", "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"],
         "text-font": ["Noto Sans Medium"], "text-size": 10.5,
