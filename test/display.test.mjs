@@ -147,3 +147,26 @@ test("hub expansion: toggle is per hub, and only expanded hubs release their veh
   assignments.set("e", { hub: { id: "civic" } });
   assert.deepEqual(drawnVehicles(next, assignments, expanded, keyOf).map(keyOf), ["c", "d", "e"], "a vehicle arriving at an open hub is drawn; state survives updates");
 });
+
+test("a pinned vehicle (open card, or a tapped station-box badge) keeps its marker inside a collapsed hub", async () => {
+  const { drawnVehicles } = await import("../public/display.mjs");
+  const vs = [bus({ id: "a" }), bus({ id: "b" }), bus({ id: "d" })];
+  const keyOf = (v) => v.id;
+  const assignments = new Map([["a", { hub: { id: "union" } }], ["b", { hub: { id: "union" } }]]);
+  const expanded = new Set();
+  assert.deepEqual(drawnVehicles(vs, assignments, expanded, keyOf, "b").map(keyOf), ["b", "d"]);
+  assert.deepEqual(drawnVehicles(vs, assignments, expanded, keyOf, null).map(keyOf), ["d"]);
+  assert.deepEqual(drawnVehicles(vs, assignments, expanded, keyOf, "nope").map(keyOf), ["d"]);
+});
+
+test("status bar words: age always, reconnecting when the socket is down, never the count", async () => {
+  const { statusPill } = await import("../public/display.mjs");
+  assert.equal(statusPill({ ageSeconds: 3, shown: 269, total: 355 }).text, "updated just now");
+  const old = statusPill({ ageSeconds: 45, shown: 269, total: 355 });
+  assert.equal(old.text, "updated 45s ago");
+  assert.match(old.title, /269 of 355 vehicles/);
+  assert.doesNotMatch(old.text, /\d+ ?(of|\/) ?\d+|vehicles/);
+  const down = statusPill({ ageSeconds: 2, socketDown: true, shown: 5, total: 5 });
+  assert.equal(down.text, "Reconnecting…");
+  assert.equal(down.state, "error");
+});

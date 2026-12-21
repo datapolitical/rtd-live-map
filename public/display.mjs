@@ -17,6 +17,23 @@ export function hubEscape(value) {
   return String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
+// --- Connection status --------------------------------------------------------
+
+/**
+ * The bottom bar's words: how long ago the relay last updated, or "Reconnecting…" while the
+ * socket is down. The vehicle count is never drawn; `title` carries the full text, with the
+ * count, for hover and screen readers.
+ */
+export function statusPill({ ageSeconds, socketDown = false, shown = 0, total = 0 }) {
+  const known = Number.isFinite(ageSeconds);
+  const sec = known ? Math.max(0, Math.round(ageSeconds)) : null;
+  const age = !known ? "" : sec < 5 ? "updated just now" : `updated ${sec}s ago`;
+  const text = socketDown ? "Reconnecting…" : age || "Waiting for data…";
+  const counts = total > shown ? `${shown} of ${total} vehicles` : `${shown} vehicles`;
+  const title = `${counts}${socketDown ? " · reconnecting" : ""}${age ? ` · ${age}` : ""}`;
+  return { text, title, state: socketDown ? "error" : "" };
+}
+
 // --- Hub expansion ------------------------------------------------------------
 
 /** Flip one hub in the expanded set; returns whether it is now expanded. Per hub, in place. */
@@ -29,12 +46,13 @@ export function toggleHub(expanded, hubId) {
 /**
  * Which vehicles are drawn individually: every one not collapsed into a hub marker, plus the
  * ones whose hub is expanded. `assignments` maps vehicle key to { hub }; the hub marker's count
- * is unaffected (it always counts all assigned vehicles).
+ * is unaffected (it always counts all assigned vehicles). `pinnedKey` is a vehicle whose card is
+ * open (or being opened from a station box): it keeps its marker even inside a collapsed hub.
  */
-export function drawnVehicles(vehicles, assignments, expanded, keyOf) {
+export function drawnVehicles(vehicles, assignments, expanded, keyOf, pinnedKey = null) {
   return vehicles.filter((vehicle) => {
     const assignment = assignments.get(keyOf(vehicle));
-    return !assignment || expanded.has(assignment.hub.id);
+    return !assignment || expanded.has(assignment.hub.id) || (pinnedKey != null && keyOf(vehicle) === pinnedKey);
   });
 }
 

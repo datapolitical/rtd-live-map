@@ -12,12 +12,16 @@ the page works without it and has a TODO at the spot).
 
 | Feature | Status |
 | --- | --- |
-| Every vehicle live, drawn as a route badge with a service-direction bulge | kept |
+| Every vehicle live, drawn as a route badge with a solid triangular pointer, flush to the pill, toward the service direction (no direction, no pointer; nothing is drawn behind the pill) | kept, reshaped |
 | Route colours | kept (the page's own table, `public/routes.mjs`; unknown route gets the default colour) |
 | FreeRide shown as endpoint-coded dots (white for Union Station, black for Civic Center), offset to the side of the street | kept (which end comes from the headsign or the last few positions; waiting on relay for the relay's own FreeRide end) |
 | Vehicles with no route drawn as small dim dots | kept |
 | Position-age-unknown vehicles marked and worded plainly | kept |
 | Buses RTD gives no trip, with a guessed route: "15?" badge, dashed outline, same badge in station listings | kept (the guess comes from the relay) |
+| Tap a route badge in a station box (Union Station, Civic Center, Decatur): opens the same vehicle card as tapping the vehicle on the map, without folding or opening the box | new |
+| Settings gear in the left column under the locate button, same size and style | moved (was top right) |
+| Station boxes (Union Station, Civic Center): compact rounded boxes flush with the top edge (under the iPhone safe area), side by side to the right of the left control column | moved (was 52px down, with map showing above them) |
+| Bottom status line | kept, without the vehicle count: "updated just now" / "updated 45s ago" always shown, "Reconnecting…" while the socket is down; the full text with the count is in the title |
 | Map opens at once at the last view, or downtown the first time | kept |
 | Blue location dot with accuracy circle, live while the page is visible; locate button | kept (nothing waits on location) |
 | Pan, zoom, double-tap zoom on touch, tap through a stack of overlapping badges | kept |

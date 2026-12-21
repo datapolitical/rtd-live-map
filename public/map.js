@@ -9,7 +9,7 @@ import { createFreeRideTracker } from "/freeride.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
-  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, hubEscape, isRail,
+  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, hubEscape, isRail, statusPill,
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
@@ -21,47 +21,28 @@ const statusTextEl = document.getElementById("map-status-text");
 
 function setStatus(text, state, accessibleText = text) {
   statusTextEl.textContent = text;
+  statusEl.hidden = false;
   statusEl.title = accessibleText;
   statusEl.setAttribute("aria-label", accessibleText);
   if (state) statusEl.dataset.state = state;
   else delete statusEl.dataset.state;
 }
 
-// Ticks independently of whether fetches are succeeding, so staleness is
-// always visible — a frozen "47s ago" is an honest signal something's
-// wrong, instead of a vehicle count that silently stops updating with no
-// way to tell it's stale.
+// Ticks independently of whether updates are arriving, so a stale page shows its age
+// (see statusPill in display.mjs; the vehicle count is not shown).
 let lastUpdateAt = null;
 let lastVehicleCount = null;
 let lastHiddenCount = 0;
-let lastNote = "";
-function freshnessLabel() {
-  if (lastUpdateAt === null) return "";
-  const sec = Math.round((Date.now() - lastUpdateAt) / 1000);
-  return sec < 5 ? "updated just now" : `updated ${sec}s ago`;
-}
+let socketDown = false;
 function renderStatus() {
   if (lastVehicleCount === null) return; // still on the initial "Loading vehicles…" text
-  // "237 of 271" rather than a bare 237 whenever the out-of-service filter
-  // is holding something back — a count that silently omits a third of the
-  // fleet is the kind of thing you'd otherwise only notice by wondering
-  // where everything went.
-  const count =
-    lastHiddenCount > 0
-      ? `${lastVehicleCount} of ${lastVehicleCount + lastHiddenCount} vehicles`
-      : `${lastVehicleCount} vehicles`;
-  const freshness = freshnessLabel();
-  const fullStatus = `${count}${lastNote} · ${freshness}`;
-  // The full source/fallback note is useful on desktop, but it cannot fit in
-  // the small strip left beside OSM attribution on a phone. Keep the live
-  // count and freshness visible there and retain the full explanation in the
-  // native title/accessible text.
-  const compactCount = lastHiddenCount > 0
-    ? `${lastVehicleCount}/${lastVehicleCount + lastHiddenCount}`
-    : String(lastVehicleCount);
-  const compactStatus = `${compactCount} · ${freshness}`;
-  const compact = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 520px)").matches;
-  setStatus(compact ? compactStatus : fullStatus, undefined, fullStatus);
+  const pill = statusPill({
+    ageSeconds: lastUpdateAt === null ? NaN : (Date.now() - lastUpdateAt) / 1000,
+    socketDown,
+    shown: lastVehicleCount,
+    total: lastVehicleCount + lastHiddenCount
+  });
+  setStatus(pill.text, pill.state || undefined, pill.title);
 }
 setInterval(renderStatus, 1000);
 
@@ -116,6 +97,7 @@ function visibleVehicles(vehicles) {
 // repaints immediately off what's already in hand instead of making you wait
 // out a poll to see the effect.
 let lastVehiclePayload = null;
+let pendingPinKey = null; // a station-box badge was tapped: draw that vehicle's marker for the tap
 
 const optionsRoot = document.getElementById("map-options");
 const optionsToggle = document.getElementById("map-options-toggle");
@@ -360,6 +342,20 @@ function recenterOnCurrentLocation(button) {
   locationControl.addTo(map);
 }
 
+// The settings gear sits in the left column, directly below the locate button. The element
+// stays the one in index.html (its panel and checkboxes are wired by id below); Leaflet only
+// places it, so it stacks under the other controls and shares their spacing.
+{
+  const gearControl = L.control({ position: "topleft" });
+  gearControl.onAdd = () => {
+    const container = document.getElementById("map-options");
+    L.DomEvent.disableClickPropagation(container);
+    L.DomEvent.disableScrollPropagation(container);
+    return container;
+  };
+  gearControl.addTo(map);
+}
+
 // iOS Safari does not reliably synthesize Leaflet's `dblclick` event for a
 // two-finger-independent double tap. Use the touch stream directly on touch
 // devices, and disable Leaflet's parallel handler so one gesture cannot zoom
@@ -424,19 +420,12 @@ if (TOUCH_DEVICE) {
   }, { passive: true, capture: true });
 }
 
-// Leaflet measures #map once, at construction. Nothing in this file used to
-// tell it the box had changed — correct on a phone only because the viewport
-// never changes size there without a reload. It does change on rotation, and
-// it changes when this map is an iframe in a pane that appears or resizes.
+// Pins the status bar's right edge to Leaflet's attribution so the two share the bottom row.
 function alignStatusToAttribution() {
   const attribution = map.getContainer().querySelector(".leaflet-control-attribution");
   if (!attribution) return;
   const mapRect = map.getContainer().getBoundingClientRect();
   const attributionRect = attribution.getBoundingClientRect();
-  // Explicitly pin both horizontal edges. With only `right` set, a long
-  // fallback message makes an absolutely positioned element use its
-  // shrink-to-fit width and spill off the left side before ellipsis can take
-  // effect.
   statusEl.style.left = `${Math.max(0, Math.ceil(mapRect.left))}px`;
   statusEl.style.right = `${Math.max(0, Math.ceil(mapRect.right - attributionRect.left))}px`;
 }
@@ -469,6 +458,7 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   maxZoom: 19
 }).addTo(map);
+
 
 requestAnimationFrame(alignStatusToAttribution);
 
@@ -1099,7 +1089,7 @@ map.on("zoomstart", () => {
 });
 
 // Most markers are route-number badges — always upright and legible — with
-// a broad white bulge attached to the badge's service-direction side. FreeRide vehicles use
+// a solid triangular pointer attached flush to the badge's service-direction side. FreeRide vehicles use
 // endpoint-coded circles instead: white with a black border for Union Station
 // and black with a white border for Civic Center.
 // This is deliberately the trip's broad direction (Eastbound, Westbound,
@@ -1245,21 +1235,22 @@ function sortHubVehicles(vehicles) {
 }
 
 function hubVehicleHtml(vehicle, hub, direction) {
+  const key = hubEscape(vehicleKey(vehicle));
   const { color, textColor, label, freeRide, inferred } = vehicleIconStyle(vehicle);
   if (freeRide) {
     const target = freeRideTarget(vehicle, hub, direction);
-    return `<span class="map-hub-vehicle" aria-label="FreeRide vehicle to ${hub?.name || target}"><span class="map-hub-free vehicle-freeride-${target}"></span></span>`;
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="FreeRide vehicle to ${hub?.name || target}"><span class="map-hub-free vehicle-freeride-${target}"></span></span>`;
   }
   // No route to badge — a deadhead or layover sitting in the catchment. It
   // still gets an entry, as a plain dot, because the hub's count includes it
   // and a listing shorter than the number above it reads as a broken box.
   if (!label) {
-    return `<span class="map-hub-vehicle" aria-label="Unassigned vehicle"><span class="map-hub-unassigned"></span></span>`;
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="Unassigned vehicle"><span class="map-hub-unassigned"></span></span>`;
   }
   if (inferred) {
-    return `<span class="map-hub-vehicle" aria-label="Likely route ${hubEscape(label.replace(/\?$/, ""))}, from schedule match"><span class="map-hub-badge map-hub-badge-inferred" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="Likely route ${hubEscape(label.replace(/\?$/, ""))}, from schedule match"><span class="map-hub-badge map-hub-badge-inferred" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
   }
-  return `<span class="map-hub-vehicle" aria-label="${hubEscape(label)}"><span class="map-hub-badge" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
+  return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="${hubEscape(label)}"><span class="map-hub-badge" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
 }
 
 // Every vehicle in the row gets an entry, routed or not: this listing and the
@@ -1295,7 +1286,26 @@ function toggleHubExpansion(hubId) {
   if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
 }
 
+// A vehicle badge in a station box opens that vehicle's card, the same one a tap on the map
+// opens. Inside a collapsed hub the vehicle has no marker yet, so it is drawn for the tap.
+function openCardFromBadge(key) {
+  pendingPinKey = key;
+  try {
+    if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
+  } finally {
+    pendingPinKey = null;
+  }
+  const marker = markers.get(key);
+  if (marker) openClickedCard(key, marker, null);
+}
+
 mapHubStrip.addEventListener("click", (event) => {
+  const badge = event.target.closest?.("[data-vehicle-key]");
+  if (badge) {
+    event.stopPropagation();
+    openCardFromBadge(badge.dataset.vehicleKey);
+    return;
+  }
   const section = event.target.closest?.("[data-hub-id]");
   if (section) toggleHubExpansion(section.dataset.hubId);
 });
@@ -1769,7 +1779,7 @@ function renderVehicles(allVehicles) {
   const stationVehicles = hubAssignments(vehicles);
   // The relay sends the whole network; only what is near the view is drawn as markers.
   const nearView = map.getBounds().pad(0.4);
-  const mapVehicles = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey).filter((vehicle) => {
+  const mapVehicles = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey, pendingPinKey || selected?.key).filter((vehicle) => {
     const key = vehicleKey(vehicle);
     return (key === selected?.key || nearView.contains([vehicle.lat, vehicle.lng]));
   });
@@ -1859,7 +1869,6 @@ function onRelayState(state) {
     if (!vehicle.fromRelay) applyFallbacks(vehicle, targets);
   }
   lastVehiclePayload = vehicles;
-  lastNote = "";
   paintVehicles();
 }
 
@@ -1878,9 +1887,10 @@ const relay = createRelay({
   onTrip: onTripReply,
   onAlive: () => { lastUpdateAt = Date.now(); },
   onConnection: (up) => {
-    if (up) { lastNote = ""; return; }
+    socketDown = !up;
+    if (up) { renderStatus(); return; }
     if (lastVehicleCount === null) setStatus("Connecting…");
-    else { lastNote = " · reconnecting"; renderStatus(); }
+    else renderStatus();
   }
 });
 
