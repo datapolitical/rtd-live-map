@@ -42,7 +42,7 @@ test("every local reference in dist exists and none names an unhashed script or 
     }
   }
   assert.ok(checked > 15, `only ${checked} references checked`);
-  const unhashed = walk(dist).filter((f) => /\.(m?js|css)$/.test(f) && !hashedName.test(f));
+  const unhashed = walk(dist).filter((f) => /\.(m?js|css)$/.test(f) && !hashedName.test(f) && path.basename(f) !== "sw.js"); // the offline helper keeps its name
   assert.deepEqual(unhashed, [], "scripts or stylesheets left without a hash in their name");
 });
 
@@ -75,4 +75,44 @@ test("dist/_headers: hashed files immutable, the page and the rest revalidated, 
   assert.match(blocks.get("/"), /no-cache/);
   assert.match(blocks.get("/manifest.json"), /no-cache/);
   for (const hashed of Object.values(result.files)) assert.match(blocks.get(`/${hashed}`), /public, max-age=31536000, immutable/);
+});
+
+test("the head preloads map.js and every module it imports, however deep, under the fingerprinted names", () => {
+  const { dist, result } = buildOnce();
+  const html = readFileSync(path.join(dist, "index.html"), "utf8");
+  const preloaded = new Set([...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
+  // Walk the built files from the built map.js: every static import must be preloaded.
+  const seen = new Set();
+  const visit = (href) => {
+    if (seen.has(href)) return;
+    seen.add(href);
+    const text = readFileSync(path.join(dist, href), "utf8");
+    for (const m of text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;'"]*?\bfrom\s*"(\/[^"]+)"|(?:^|\n)\s*import\s*"(\/[^"]+)"/g)) visit((m[1] || m[2]).slice(1));
+  };
+  visit(`${result.files["map.js"]}`);
+  assert.ok(seen.size >= 8, `only ${seen.size} modules found`);
+  for (const href of seen) assert.ok(preloaded.has(`/${href}`), `${href} is imported but not preloaded`);
+  assert.ok(!html.includes("perf."), "the ?perf overlay is dynamic and must not be preloaded");
+});
+
+test("the head order: relay socket first, above every stylesheet; Leaflet and the map builder next", () => {
+  const { dist } = buildOnce();
+  const html = readFileSync(path.join(dist, "index.html"), "utf8");
+  const at = (needle) => { const i = html.indexOf(needle); assert.ok(i >= 0, needle); return i; };
+  assert.ok(at('id="early"') < at('rel="stylesheet"'));
+  assert.ok(at('id="early"') < at("leaflet."));
+  assert.ok(at("leaflet.") < at("early-map.") && at("early-map.") < at('rel="modulepreload"'));
+  assert.match(html, /leaflet\.[0-9a-f]{8}\.js" fetchpriority="high"/);
+  assert.ok(at('rel="modulepreload"') < at('rel="stylesheet"'));
+});
+
+test("sw.js is not fingerprinted, is revalidated, and lists this deploy's files and commit", () => {
+  const { dist, result } = buildOnce();
+  const sw = readFileSync(path.join(dist, "sw.js"), "utf8");
+  const build = JSON.parse(/^const BUILD = (.*); \/\/ @build$/m.exec(sw)[1]);
+  assert.equal(build.commit, COMMIT);
+  assert.deepEqual(build.files, Object.values(result.files).map((f) => "/" + f).sort());
+  const text = readFileSync(path.join(dist, "_headers"), "utf8");
+  assert.match(text, /\/sw\.js\n\s+Cache-Control: no-cache/);
+  assert.match(text, /connect-src[^;]*https:\/\/\*\.tile\.openstreetmap\.org/);
 });

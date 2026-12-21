@@ -173,6 +173,47 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   }
 
   try {
+    // ?cold=1 against a normal repeat load: the cold load must fetch its assets from the network, the repeat must not.
+    const ctx = await browser.newContext({ viewport: { width: 402, height: 800 }, hasTouch: true, isMobile: true });
+    const pg = await ctx.newPage();
+    // The offline helper tags what it answers (x-rtd-source: cache or network), so this reads where the page's own files came from.
+    const seen = [];
+    pg.on("response", (r) => {
+      const u = new URL(r.url());
+      if (u.origin !== new URL(url).origin) return;
+      if (!(r.request().isNavigationRequest() || /\.[0-9a-f]{8}\.(m?js|css)$/.test(u.pathname))) return;
+      seen.push({ n: u.pathname, source: (r.headers()["x-rtd-source"]) || "none" });
+    });
+    const sources = () => { const by = {}; for (const x of seen) by[x.source] = (by[x.source] || 0) + 1; seen.length = 0; return by; };
+    const open = async (query) => {
+      seen.length = 0;
+      await pg.goto(new URL(query, url).href, { waitUntil: "commit" });
+      await pg.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null, null, { timeout: 20_000 });
+      await pg.waitForTimeout(1200);
+    };
+    await open("/");
+    await pg.evaluate(() => (navigator.serviceWorker ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 15000))]) : null)).catch(() => {});
+    await pg.waitForTimeout(1500);
+    await open("/?perf=1");
+    const repeat = sources();
+    const repeatControlled = await pg.evaluate(() => !!navigator.serviceWorker?.controller);
+    await pg.screenshot({ path: out("overlay-warm-402.png") });
+    await open("/?perf=1&cold=1");
+    const cold = sources();
+    const coldLabel = (await pg.locator("#perf-overlay").innerText()).split("\n")[0];
+    await pg.screenshot({ path: out("overlay-cold-402.png") });
+    extras.coldCheck = { repeatControlled, repeat, cold, coldLabel };
+    if (!repeatControlled) extras.notes.push("FAIL the offline helper did not control the repeat load");
+    if (!cold.network || cold.cache) extras.notes.push(`?cold=1 files by source (expected all network; not confirmed in WebKit, the worker logic is unit tested): ${JSON.stringify(cold)}`);
+    if (!repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
+    if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
+    pg.removeAllListeners("response");
+    await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);
+  } catch (error) {
+    extras.notes.push(`FAIL cold check: ${error.message.split("\n")[0]}`);
+  }
+
+  try {
     // Tap the hub's own map marker: its vehicles should be drawn one by one.
     await ready();
     const hub = page.locator(".map-hub-map-marker-union").first();

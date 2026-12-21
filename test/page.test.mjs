@@ -21,6 +21,9 @@ test("the head script opens the relay socket before map.js, asking for gzip and 
   assert.match(early, /"gz"/);
   assert.match(early, /"all"/);
   assert.ok(html.indexOf('id="early"') < html.indexOf('src="/map.js"'));
+  // Nothing the browser must wait for sits above it: no stylesheet before the socket opens.
+  assert.ok(html.indexOf('id="early"') < html.indexOf('rel="stylesheet"'));
+  assert.ok(html.indexOf('id="early"') < html.indexOf("leaflet.js"));
 });
 
 test("the page is named RTD Live Map, short name Live, and never says Next Ride", () => {
