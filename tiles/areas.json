@@ -1,0 +1,14 @@
+{
+  "note": "Leaflet zoom levels. Data comes from three Protomaps extracts: data zoom <=10, 11-12 and 13-15.",
+  "areas": [
+    { "name": "district", "bbox": [-105.35, 39.45, -104.55, 40.15], "zooms": [10, 11] },
+    { "name": "metro", "bbox": [-105.2, 39.58, -104.78, 39.9], "zooms": [12, 13] },
+    { "name": "downtown", "bbox": [-105.03, 39.71, -104.94, 39.78], "zooms": [14, 15, 16] }
+  ],
+  "extracts": [
+    { "name": "district", "bbox": [-105.36, 39.44, -104.54, 40.16], "maxzoom": 10 },
+    { "name": "metro", "bbox": [-105.21, 39.57, -104.77, 39.91], "maxzoom": 12 },
+    { "name": "downtown", "bbox": [-105.04, 39.70, -104.93, 39.79], "maxzoom": 15 }
+  ],
+  "districtForEstimate": [-105.35, 39.45, -104.55, 40.15]
+}

@@ -21,6 +21,26 @@
     { id: "pm-dark-gl", label: "Protomaps dark (GL)", dark: true, kind: "pm-gl", flavor: "dark", note: "Protomaps dark, own tile files, drawn by MapLibre GL" }
   ];
 
+  // Our own raster tiles, drawn in CI from OpenStreetMap data (Protomaps daily build). One entry per variant:
+  // style (dark/light) x pixel density (1x = 256 px files, 2x = 512 px files over the same ground) x format.
+  var OWN_ATTR = "&copy; OpenStreetMap contributors";
+  var OWN_FORMATS = [
+    { dir: "webp-q80", ext: "webp", label: "WebP q80" },
+    { dir: "webp-ll", ext: "webp", label: "WebP lossless" },
+    { dir: "png", ext: "png", label: "PNG" }
+  ];
+  ["dark", "light"].forEach(function (look) {
+    ["1x", "2x"].forEach(function (res) {
+      OWN_FORMATS.forEach(function (f) {
+        STYLES.push({
+          id: "own-" + look + "-" + res + "-" + f.dir, label: "Own " + look + " " + res + " " + f.label, dark: look === "dark", kind: "own",
+          url: "/tiles/own/" + look + "/" + res + "/" + f.dir + "/{z}/{x}/{y}." + f.ext,
+          note: "Our own " + look + " raster tiles, " + res + " " + f.label + ", drawn from OpenStreetMap data"
+        });
+      });
+    });
+  });
+
   var params = new URLSearchParams(location.search);
   var chosen = STYLES.find(function (s) { return s.id === params.get("style"); }) || STYLES[0];
   var center = [39.7527, -104.9996]; // Union Station
@@ -57,7 +77,7 @@
   note.textContent = chosen.note;
 
   var mapEl = document.getElementById("map");
-  mapEl.style.background = chosen.dark ? "#0c0c0c" : "#eceae4";
+  mapEl.style.background = chosen.kind === "own" ? (chosen.dark ? "#0d0e0f" : "#e9e8e5") : (chosen.dark ? "#0c0c0c" : "#eceae4");
   var map = L.map("map", { minZoom: 9, maxZoom: 18, zoomControl: true }).setView(center, zoom);
   window.__leafletMap = map;
   map.attributionControl.setPrefix(false);
@@ -115,6 +135,16 @@
     start = Promise.resolve().then(function () {
       libsReady();
       var t = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: OSM_ATTR, maxZoom: 19 });
+      t.once("load", done);
+      t.addTo(map);
+    });
+  } else if (chosen.kind === "own") {
+    start = Promise.resolve().then(function () {
+      libsReady();
+      var t = L.tileLayer(chosen.url, {
+        attribution: OWN_ATTR, tileSize: 256, minNativeZoom: 10, maxNativeZoom: 16, maxZoom: 18,
+        errorTileUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+      });
       t.once("load", done);
       t.addTo(map);
     });

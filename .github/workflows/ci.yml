@@ -22,11 +22,78 @@ jobs:
           node-version: 22
       - run: node --test
 
+  # Draws our own raster tiles from OpenStreetMap data (Protomaps daily build, ODbL) with MapLibre in
+  # headless Chromium. The result is cached on the style files plus the data date and handed to the
+  # preview deploy; nothing is committed.
+  tiles:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: date
+        run: echo "date=$(cat tiles/DATA_DATE)" >> "$GITHUB_OUTPUT"
+      - id: out
+        uses: actions/cache@v4
+        with:
+          path: tiles-out
+          key: own-tiles-${{ hashFiles('tiles/style.mjs', 'tiles/render.mjs', 'tiles/areas.json', 'tiles/package.json') }}-${{ steps.date.outputs.date }}
+      - id: extracts
+        if: steps.out.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: tiles-extracts
+          key: pm-extract-${{ steps.date.outputs.date }}-${{ hashFiles('tiles/areas.json') }}
+      - name: Cut the data extracts from the Protomaps daily build
+        if: steps.out.outputs.cache-hit != 'true' && steps.extracts.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p tiles-extracts bin
+          gh release download v1.31.2 --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir bin
+          tar -xzf bin/*.tar.gz -C bin pmtiles
+          date=${{ steps.date.outputs.date }}
+          jq -c '.extracts[]' tiles/areas.json | while read -r e; do
+            name=$(echo "$e" | jq -r .name)
+            bbox=$(echo "$e" | jq -r '.bbox | map(tostring) | join(",")')
+            maxzoom=$(echo "$e" | jq -r .maxzoom)
+            ./bin/pmtiles extract "https://build.protomaps.com/$date.pmtiles" "tiles-extracts/$name.pmtiles" --bbox="$bbox" --maxzoom="$maxzoom"
+          done
+          ls -l tiles-extracts
+      - name: Install renderer
+        if: steps.out.outputs.cache-hit != 'true'
+        working-directory: tiles
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pngquant
+          npm install --no-save --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Render tiles
+        if: steps.out.outputs.cache-hit != 'true'
+        working-directory: tiles
+        run: node render.mjs ../tiles-extracts ../fonts-src/fonts ../tiles-out
+      - name: Pack
+        run: |
+          find tiles-out -type f | wc -l
+          du -sh tiles-out
+          tar -czf own-tiles.tar.gz -C tiles-out .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: own-tiles
+          path: own-tiles.tar.gz
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: own-tiles-metrics
+          path: tiles-out/metrics.json
+
   # Deploys need the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
   # Without them (not set yet, or a pull request from a fork) the job says so and ends green.
   preview:
     if: github.event_name == 'pull_request'
-    needs: test
+    needs: [test, tiles]
     runs-on: ubuntu-latest
     outputs:
       url: ${{ steps.deploy.outputs.url }}
@@ -39,6 +106,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: own-tiles
+      - name: Add the own tiles to the deploy output (not committed)
+        run: |
+          mkdir -p public/tiles/own
+          tar -xzf own-tiles.tar.gz -C public/tiles/own --exclude=metrics.json
+          find public -type f | wc -l
       - id: deploy
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -102,3 +177,12 @@ jobs:
         with:
           name: styles-results
           path: styles-results/
+      - run: node scripts/tiles-check.mjs tiles-results
+        if: always()
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tiles-results
+          path: tiles-results/
