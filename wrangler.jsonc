@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rtd-live-map",
+  "compatibility_date": "2026-08-20",
+  "pages_build_output_dir": "./public",
+  "durable_objects": {
+    "bindings": [
+      {
+        // The RTD system map's Live relay (worker rtd-system-map-live): vehicles and
+        // trip stops over one WebSocket. This project has no poller of its own.
+        "name": "LIVE_ROOM",
+        "class_name": "LiveRoom",
+        "script_name": "rtd-system-map-live"
+      }
+    ]
+  }
+}

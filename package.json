@@ -1,0 +1,12 @@
+{
+  "name": "rtd-live-map",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RTD Live Map: every Denver RTD bus and train, live on a map.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "check:webkit": "node scripts/webkit-check.mjs"
+  },
+  "license": "MIT"
+}
