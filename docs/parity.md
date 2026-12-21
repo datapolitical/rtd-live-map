@@ -20,7 +20,7 @@ the page works without it and has a TODO at the spot).
 | Buses RTD gives no trip, with a guessed route: "15?" badge, dashed outline, same badge in station listings | kept (the guess comes from the relay) |
 | Tap a route badge in a station box (Union Station, Civic Center, Decatur): opens the same vehicle card as tapping the vehicle on the map, without folding or opening the box | new |
 | Settings gear in the left column under the locate button, same size and style | moved (was top right) |
-| Station boxes (Union Station, Civic Center) as one full-width band flush with the top edge, under the iPhone safe area; the left controls sit below it | moved |
+| Station boxes (Union Station, Civic Center): compact rounded boxes flush with the top edge (under the iPhone safe area), side by side to the right of the left control column | moved (was 52px down, with map showing above them) |
 | Bottom status line | kept, without the vehicle count: "updated just now" / "updated 45s ago" always shown, "Reconnecting…" while the socket is down; the full text with the count is in the title |
 | Map opens at once at the last view, or downtown the first time | kept |
 | Blue location dot with accuracy circle, live while the page is visible; locate button | kept (nothing waits on location) |

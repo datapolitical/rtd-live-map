@@ -36,6 +36,11 @@ for (const width of WIDTHS) {
     await page.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null, null, { timeout: 20_000 });
     entry.firstVehicleMs = await page.evaluate(() => window.__perf.firstVehicle);
     await page.screenshot({ path: path.join(outDir, `map-${width}.png`) });
+    await page.screenshot({ path: path.join(outDir, `top-${width}.png`), clip: { x: 0, y: 0, width, height: 260 } });
+    entry.top = await page.evaluate(() => {
+      const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
+      return { union: r(".map-hub-slot-union"), civic: r(".map-hub-slot-civic"), controls: r(".leaflet-top.leaflet-left") };
+    });
 
     // Tap a drawn vehicle that has a route, in the open part of the map.
     const point = await page.evaluate(() => {
@@ -81,13 +86,12 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   };
   try {
     await ready();
-    // The whole top of the page (station band and the left controls under it) and the bottom edge.
-    await page.screenshot({ path: out("top-402.png"), clip: { x: 0, y: 0, width: 402, height: 320 } });
-    await page.screenshot({ path: out("bottom-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
+    // The whole top of the page (the two station boxes beside the left controls; also taken at every width as top-<width>.png) and the bottom edge.
+        await page.screenshot({ path: out("bottom-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
     extras.layout = await page.evaluate(() => {
       const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) }; };
       const status = document.getElementById("map-status");
-      return { band: r(".map-hub-band"), zoom: r(".leaflet-control-zoom"), locate: r(".map-location-button"), gear: r("#map-options-toggle"), statusText: status ? status.textContent : null };
+      return { union: r(".map-hub-slot-union"), civic: r(".map-hub-slot-civic"), zoom: r(".leaflet-control-zoom"), locate: r(".map-location-button"), gear: r("#map-options-toggle"), statusText: status ? status.textContent : null };
     });
     // Real markers, one close crop per heading found on screen.
     const found = await page.evaluate(() => {
@@ -169,5 +173,5 @@ for (const note of extras.notes) console.log(`::warning::${note}`);
 console.log(JSON.stringify(extras));
 await browser.close();
 await writeFile(path.join(outDir, "results.json"), JSON.stringify({ url, targets: TARGETS, results, extras }, null, 2));
-console.table(results.map(({ notes, ...rest }) => ({ ...rest, notes: notes.join("; ") })));
+console.table(results.map(({ notes, top, ...rest }) => ({ ...rest, notes: notes.join("; ") })));
 process.exit(failed ? 1 : 0);

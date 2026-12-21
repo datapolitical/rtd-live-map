@@ -1346,8 +1346,6 @@ function renderHubMarkers(grouped, bounds) {
   }
 }
 
-const BAND_HUBS = new Set(["union", "civic"]);
-
 function renderHubStrip(vehicles, assignments) {
   const grouped = new Map(HUBS.map((hub) => [hub.id, { hub, rows: new Map() }]));
   const bounds = map.getBounds();
@@ -1361,21 +1359,15 @@ function renderHubStrip(vehicles, assignments) {
   }
 
   const sections = [];
-  const band = [];
   for (const { hub, rows } of grouped.values()) {
     if (!bounds.contains([hub.lat, hub.lng]) || !hubIsVisible(hub, rows)) continue;
     const counts = hubCounts(rows);
     const detailHtml = `<div class="map-hub-list">${hubRowsHtml(rows, hub)}</div>`;
-    (BAND_HUBS.has(hub.id) ? band : sections).push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading"><span class="map-hub-name">${hubEscape(hub.name)}</span></div>${detailHtml}</section>`);
+    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading"><span class="map-hub-name">${hubEscape(hub.name)}</span></div>${detailHtml}</section>`);
   }
   renderHubMarkers(grouped, bounds);
-  // Union Station and Civic Center share one full-width band flush with the top edge;
-  // the left controls start below it (--top-band, read by app.css).
-  const bandHtml = band.length ? `<div class="map-hub-band">${band.join("")}</div>` : "";
-  mapHubStrip.innerHTML = bandHtml + sections.join("");
-  mapHubStrip.hidden = !bandHtml && sections.length === 0;
-  const bandEl = mapHubStrip.querySelector(".map-hub-band");
-  document.documentElement.style.setProperty("--top-band", bandEl ? `${bandEl.offsetHeight}px` : "0px");
+  mapHubStrip.innerHTML = sections.join("");
+  mapHubStrip.hidden = sections.length === 0;
 }
 
 // Vehicles report their true position, always — nothing here nudges a badge

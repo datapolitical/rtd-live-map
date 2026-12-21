@@ -115,15 +115,15 @@ body.map-page {
 }
 
 /* Stable edge slots keep the station lists readable without chasing map
-   movement or covering the downtown vehicle field. The top controls occupy
-   the first ~44px, so the two top summaries start underneath that chrome. */
+   movement or covering the downtown vehicle field. The two boxes sit flush
+   with the top edge (under the safe area), beside the left control column. */
 .map-hub-slot-union {
-  top: calc(env(safe-area-inset-top) + 52px);
+  top: env(safe-area-inset-top);
   left: calc(env(safe-area-inset-left) + 54px);
 }
 
 .map-hub-slot-civic {
-  top: calc(env(safe-area-inset-top) + 52px);
+  top: env(safe-area-inset-top);
   right: calc(env(safe-area-inset-right) + 8px);
   min-width: 160px;
 }
@@ -409,39 +409,6 @@ body.map-page {
   background: #c1392b;
 }
 
-/* One band across the very top, flush with the edge and under the safe area, so no map
-   shows above or between the boxes. */
-.map-hub-band {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  display: flex;
-  align-items: stretch;
-  padding-top: env(safe-area-inset-top);
-  box-sizing: border-box;
-  background: #0b0a09;
-  border-bottom: 1px solid var(--line-strong, #55452f);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-  pointer-events: auto;
-}
-
-.map-hub-band .map-hub-section {
-  position: static;
-  flex: 1 1 0;
-  width: auto;
-  min-width: 0;
-  max-width: none;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.map-hub-band .map-hub-section + .map-hub-section {
-  border-left: 1px solid var(--line-strong, #55452f);
-}
-
 .map-hub-list {
   display: flex;
   flex-direction: column;
@@ -460,7 +427,7 @@ body.map-page {
        gutter on a narrow phone. Share the remaining width instead, letting
        the vehicle row wrap inside the card rather than making the cards
        collide or run off the right edge. */
-    width: calc(50% - 32px);
+    width: calc(50% - 34px);
     min-width: 0;
     max-width: none;
     padding-inline: 5px;
@@ -602,8 +569,7 @@ body.map-page {
 /* Keep Leaflet's own controls in the same safe-area coordinate system as the
    sibling map overlays. */
 .leaflet-top {
-  /* Below the station band (--top-band is its height, safe area included) */
-  top: max(env(safe-area-inset-top), var(--top-band, 0px));
+  top: env(safe-area-inset-top);
 }
 
 .leaflet-left {
@@ -766,7 +732,7 @@ body.map-page {
 
    `top` clears the map controls and the station summaries above it. The
    summary cards are intentionally kept visible while a vehicle card is open,
-   so the card starts below their reserved top band instead of obscuring them.
+   so the card starts below them instead of obscuring them.
 
    This is a plain element outside the Leaflet map, not a Leaflet popup —
    which is what makes "it never moves" true by construction instead of by
@@ -774,7 +740,7 @@ body.map-page {
    See the info-card section in map.js. */
 .vehicle-card {
   position: absolute;
-  top: calc(max(env(safe-area-inset-top), var(--top-band, 0px)) + 176px);
+  top: calc(env(safe-area-inset-top) + 176px);
   left: calc(env(safe-area-inset-left) + 10px);
   right: auto;
   width: fit-content;
