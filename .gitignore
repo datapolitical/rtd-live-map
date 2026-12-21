@@ -2,3 +2,4 @@ node_modules/
 .wrangler/
 webkit-results/
 *.log
+dist/

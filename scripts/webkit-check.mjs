@@ -91,6 +91,40 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     await page.waitForTimeout(500);
   };
   try {
+    // The deploy: the page names fingerprinted files and they come back 200 and immutable;
+    // the bottom bar shows the short commit and tapping it copies debug text naming the commit.
+    const html = await (await fetch(url)).text();
+    const refs = [...html.matchAll(/(?:href|src)="(\/[^"]+\.(?:m?js|css))"/g)].map((m) => m[1]);
+    const unhashed = refs.filter((r) => !/\.[0-9a-f]{8}\.(m?js|css)$/.test(r));
+    extras.fingerprints = { refs: refs.length, unhashed, bad: [] };
+    if (!refs.length || unhashed.length) extras.notes.push(`FAIL page references unhashed files: ${unhashed.join(", ") || "none found"}`);
+    for (const ref of refs) {
+      const res = await fetch(new URL(ref, url));
+      const cc = res.headers.get("cache-control") || "";
+      if (res.status !== 200 || !/immutable/.test(cc)) extras.fingerprints.bad.push(`${ref} ${res.status} ${cc}`);
+    }
+    if (extras.fingerprints.bad.length) extras.notes.push(`FAIL fingerprinted files not 200 immutable: ${extras.fingerprints.bad.join("; ")}`);
+    await page.addInitScript(() => {
+      window.__copied = null;
+      const clip = navigator.clipboard;
+      if (clip) clip.writeText = (text) => { window.__copied = text; return Promise.resolve(); };
+    });
+    await ready();
+    const shown = await page.locator("#map-build").innerText();
+    await page.screenshot({ path: out("bottom-hash-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
+    await page.locator("#map-build").tap();
+    await page.waitForFunction(() => document.getElementById("map-build").dataset.copied === "yes", null, { timeout: 3000 });
+    const copied = await page.evaluate(() => window.__copied);
+    const confirmation = await page.locator("#map-build").innerText();
+    await page.screenshot({ path: out("bottom-copied-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
+    extras.copy = { shown, confirmation, text: copied };
+    if (!/^[0-9a-f]{7}$/.test(shown)) extras.notes.push(`FAIL bottom bar shows "${shown}", not a short hash`);
+    if (process.env.EXPECTED_COMMIT && (!copied || !copied.includes(process.env.EXPECTED_COMMIT))) extras.notes.push("FAIL copied text does not contain the commit");
+    if (confirmation !== "Copied") extras.notes.push(`FAIL confirmation reads "${confirmation}"`);
+  } catch (error) {
+    extras.notes.push(`FAIL copy check: ${error.message.split("\n")[0]}`);
+  }
+  try {
     await ready();
     // The whole top of the page (the two station boxes beside the left controls; also taken at every width as top-<width>.png) and the bottom edge.
         await page.screenshot({ path: out("bottom-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
@@ -176,6 +210,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   await context.close();
 }
 for (const note of extras.notes) console.log(`::warning::${note}`);
+if (extras.notes.some((n) => n.startsWith("FAIL"))) failed = true;
 console.log(JSON.stringify(extras));
 await browser.close();
 await writeFile(path.join(outDir, "results.json"), JSON.stringify({ url, targets: TARGETS, results, extras }, null, 2));
