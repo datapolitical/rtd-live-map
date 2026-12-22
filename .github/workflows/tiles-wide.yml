@@ -3,10 +3,11 @@ name: tiles-wide
 # Draws the wider set of the lowest zooms (tiles/make-wide.mjs): zoom 9 tiles of their own and zoom 10 tiles well past the
 # RTD district, so the land fills the screen when the map is zoomed all the way out. It has its own Protomaps extract
 # (a wide box, zoom 0-10 only) and does not touch the "tiles" workflow, the release "tiles" or anything it holds.
-# Nothing is published: the result is the Actions artifact "tiles-wide" (tiles-wide.tar plus reports).
+# Nothing is published here: the result is the Actions artifact "tiles-wide" (tiles-wide.tar plus reports).
 # To ship it, upload that tar to the release as an asset of its own (scripts/fetch-tiles.sh overlays it when present):
 #   gh release upload tiles tiles-wide.tar --repo datapolitical/rtd-live-map
-# Run by hand (Run workflow), or called by another workflow.
+# It is called by the monthly run of the tiles workflow, which uploads the tar to the release after a successful draw of both
+# sets, so the wide tiles are redrawn with the ordinary ones. Run by hand (Run workflow) it publishes nothing.
 
 on:
   workflow_dispatch:
@@ -71,6 +72,13 @@ jobs:
           TILE_LIST: ../wide-out/wide-list.json
           WIDE_DARK: soft
         run: node render.mjs ../extract-wide.pmtiles ../fonts-src/fonts ../rendered ../stops.json
+      # Zoom 11 outside the district (only the tiles the ordinary set lacks), in the ordinary dark palette: the district's own
+      # zoom 11 tiles are not touched, and the new ones meet them without a seam.
+      - name: Draw zoom 11 outside the district
+        working-directory: tiles
+        env:
+          TILE_LIST: ../wide-out/wide-list-11.json
+        run: node render.mjs ../extract-wide.pmtiles ../fonts-src/fonts ../rendered ../stops.json
       # The ordinary zoom 10 tiles, read only, to say which tiles of the wide set replace one and how far each moved.
       - name: Compare with the ordinary zoom 10 tiles
         working-directory: tiles
@@ -99,4 +107,5 @@ jobs:
             wide-out/wide-plan.json
             wide-out/wide.json
             wide-out/wide-list.json
+            wide-out/wide-list-11.json
           compression-level: 0

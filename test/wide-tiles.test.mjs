@@ -93,8 +93,10 @@ test("with the tag zoom 9 is drawn from its own tiles and zoom 10 reaches past t
   assert.ok(page.exists(10, 209, 384));
   assert.ok(page.exists(10, 212, 388));
   assert.ok(!page.exists(10, 200, 384));
-  assert.ok(page.exists(11, 424, 777), "zoom 11 is unchanged");
-  assert.ok(!page.exists(11, 420, 771), "zoom 11 is unchanged");
+  assert.ok(page.exists(11, 424, 777), "the district's own zoom 11 tiles are still there");
+  assert.ok(page.exists(11, 420, 771), "zoom 11 reaches past the district too");
+  assert.ok(!page.exists(11, 410, 771));
+  assert.ok(!earlyMap(null).exists(11, 420, 771), "without the tag zoom 11 is the district only");
 });
 
 test("a tag that cannot be read leaves the ordinary tiles", () => {
@@ -191,4 +193,23 @@ test("the dark land is for zoom 10 and below only: render.mjs asks for it with t
   // the wide workflow draws the dark tiles on the default
   const wideYml = fs.readFileSync(path.join(root, ".github/workflows/tiles-wide.yml"), "utf8");
   assert.match(wideYml, /WIDE_DARK: soft/);
+});
+
+// ---- zoom 11 outside the district ----
+test("zoom 11: the area holds every ordinary zoom 11 tile, only the missing tiles are drawn, and a screen at the district's edge sees none missing", () => {
+  const { outerList } = plan(coverage);
+  assert.ok(outerList.length > 0 && outerList.every((t) => t.z === 11));
+  for (const [y, runs] of coverage[11]) for (const [a, b] of runs) for (let x = a; x <= b; x++) assert.ok(inCoverage(zooms[11], x, y), `11/${x}/${y}`);
+  for (const t of outerList) { assert.ok(!inCoverage(coverage[11], t.x, t.y), `11/${t.x}/${t.y} is already ordinary`); assert.ok(inCoverage(zooms[11], t.x, t.y)); }
+  assert.equal(outerList.length + p.zoom11.alreadyInTheOrdinarySet, p.zoom11.tiles);
+  const d = districtBox(coverage, 11);
+  for (let cx = d.x0; cx <= d.x1; cx += 0.25) for (let cy = d.y0; cy <= d.y1; cy += 0.25) for (const [w, h] of [[PHONE.w, PHONE.h], [PHONE.h, PHONE.w]]) for (const [x, y] of tilesShown(cx, cy, 11, w, h)) assert.ok(inCoverage(zooms[11], x, y), `zoom 11: tile ${x}/${y} missing for a ${w}x${h} screen centred at ${cx},${cy}`);
+});
+
+test("zoom 11 stays in the dark palette of the ordinary tiles (the wide land colour is for zoom 10 and below), and the monthly run redraws and publishes the wide set", () => {
+  const wideYml = fs.readFileSync(path.join(root, ".github/workflows/tiles-wide.yml"), "utf8");
+  assert.match(wideYml, /TILE_LIST: \.\.\/wide-out\/wide-list-11\.json\n\s+run:/);
+  const tilesYml = fs.readFileSync(path.join(root, ".github/workflows/tiles.yml"), "utf8");
+  assert.match(tilesYml, /uses: \.\/\.github\/workflows\/tiles-wide\.yml/);
+  assert.match(tilesYml, /gh release upload tiles wide-artifact\/tiles-wide\.tar --clobber/);
 });

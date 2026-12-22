@@ -1,0 +1,80 @@
+name: label-bend-wide-ci
+# Temporary, branch-only: draws the wide set (zoom 9-11) as the tiles-wide workflow does, and screen pictures at the district's edge. Never publishes.
+on:
+  push:
+    branches: [label-bend]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: plan
+        run: |
+          node tiles/make-wide.mjs plan wide-out
+          echo "bbox=$(node tiles/make-wide.mjs bbox)" >> "$GITHUB_OUTPUT"
+          echo "date=$(cat tiles/DATA_DATE)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: extract-wide.pmtiles
+          key: pm-extract-wide-${{ steps.plan.outputs.date }}-${{ hashFiles('wide-out/wide-plan.json') }}-z10
+      - name: Cut the wide box
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p bin
+          gh release download v1.31.2 --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir bin
+          tar -xzf bin/*.tar.gz -C bin pmtiles
+          ./bin/pmtiles extract "https://build.protomaps.com/${{ steps.plan.outputs.date }}.pmtiles" extract-wide.pmtiles --bbox="${{ steps.plan.outputs.bbox }}" --maxzoom=10
+          ls -l extract-wide.pmtiles
+      - name: Install renderer
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - run: echo '{"bus":[]}' > stops.json
+      - name: Draw zoom 9-10
+        working-directory: tiles
+        env:
+          TILE_LIST: ../wide-out/wide-list.json
+          WIDE_DARK: soft
+        run: node render.mjs ../extract-wide.pmtiles ../fonts-src/fonts ../rendered ../stops.json
+      - name: Draw zoom 11 outside the district
+        working-directory: tiles
+        env:
+          TILE_LIST: ../wide-out/wide-list-11.json
+        run: node render.mjs ../extract-wide.pmtiles ../fonts-src/fonts ../rendered ../stops.json
+      - name: Ordinary tiles (read only)
+        run: |
+          mkdir -p ordinary
+          gh release download tiles --repo "$GITHUB_REPOSITORY" --pattern tiles.tar --dir ordinary
+          tar -tf ordinary/tiles.tar | wc -l > ordinary-count.txt
+          tar -xf ordinary/tiles.tar -C ordinary --wildcards '*img/*/10/*' '*img/*/11/*' '*img/*/12/*'
+      - name: Pack and count
+        run: |
+          rm -f rendered/metrics-*.json
+          mkdir -p site-wide/img
+          for s in light dark; do cp -r "rendered/$s" "site-wide/img/$s"; done
+          cp wide-out/wide.json site-wide/wide.json
+          tar -cf tiles-wide.tar -C site-wide .
+          { echo "ordinary tar entries: $(cat ordinary-count.txt)"; echo "wide files: $(find site-wide -type f | wc -l)"; ls -l tiles-wide.tar; du -sh site-wide/img/*; for z in 9 10 11; do echo "z$z files: $(find site-wide/img -path "*/$z/*" -type f | wc -l) bytes: $(find site-wide/img -path "*/$z/*" -type f -printf '%s\n' | paste -sd+ | bc)"; done; cat wide-out/wide-plan.json; } | tee counts.txt
+      - name: Pictures
+        working-directory: tiles
+        run: |
+          ls ../ordinary
+          OD=$(dirname $(find ../ordinary -type d -path '*img/dark' | head -1))
+          node wide-pics.mjs ../rendered $OD ../pics
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wide-pics
+          path: |
+            pics/
+            counts.txt

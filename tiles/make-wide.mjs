@@ -1,4 +1,4 @@
-// The wider set of the lowest zooms (9 and 10), so the land fills the screen when the map is zoomed all the way out.
+// The wider set of the lowest zooms (9 and 10, and zoom 11 outside the district), so the land fills the screen when the map is zoomed all the way out.
 // The ordinary tiles cover the RTD district only (tiles/make-coverage.py -> public/tile-coverage.js); this works out
 // which zoom 9 and zoom 10 tiles a screen can show when it is centred anywhere in the district, and writes
 //   wide-list.json   [{z,x,y}, ...] for tiles/render.mjs (TILE_LIST)
@@ -21,6 +21,9 @@ export const PHONE = { w: 430, h: 932 };
 export const DESKTOP = { w: 1920, h: 1080 };
 export const DOWNTOWN = { lat: 39.7455, lng: -104.9926 }; // where the map opens (public/early-map.js)
 export const WIDE_ZOOMS = [9, 10];
+// Zoom 11: only the tiles the ordinary set lacks are drawn (wide-list-11.json), in the ordinary dark palette, so the district's own
+// zoom 11 tiles are not touched and the new ones meet them without a seam. wide.json names the whole rectangle (it contains the ordinary tiles).
+export const OUTER_ZOOMS = [11];
 
 // The dark wide tiles (zoom 9 and 10 only) are drawn on a dark gray land, #131416, so the map does not end in black blocks
 // on the page's lighter ground (--map-ground, #222326) where tiles stop, and without the jump to black land at zoom 11.
@@ -93,6 +96,15 @@ export function plan(coverage = readCoverage()) {
     for (const t of tilesOf(coverage[z] || [])) if (t.x < a.x0 || t.x > a.x1 || t.y < a.y0 || t.y > a.y1) throw new Error(`ordinary tile ${z}/${t.x}/${t.y} lies outside the wide area`);
     zooms[z] = rowsOf(a);
   }
+  const outer = {}, outerList = [];
+  for (const z of OUTER_ZOOMS) {
+    const a = areaFor(z, coverage);
+    areas[z] = a;
+    for (const t of tilesOf(coverage[z] || [])) if (t.x < a.x0 || t.x > a.x1 || t.y < a.y0 || t.y > a.y1) throw new Error(`ordinary tile ${z}/${t.x}/${t.y} lies outside the wide area`);
+    zooms[z] = rowsOf(a);
+    for (const t of tilesOf(zooms[z])) if (!inCoverage(coverage[z], t.x, t.y)) outerList.push({ z, x: t.x, y: t.y });
+    outer[z] = { x: [a.x0, a.x1], y: [a.y0, a.y1], tiles: count(a), alreadyInTheOrdinarySet: tilesOf(coverage[z] || []).length, added: outerList.filter((t) => t.z === z).length };
+  }
   const list = [];
   for (const z of WIDE_ZOOMS) for (const t of tilesOf(zooms[z])) list.push({ z, x: t.x, y: t.y });
   const perZoom = {};
@@ -105,7 +117,7 @@ export function plan(coverage = readCoverage()) {
   // a zoom 9 tile for the renderer's padding, in degrees.
   const META = 4;
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
-  for (const z of WIDE_ZOOMS) {
+  for (const z of [...WIDE_ZOOMS, ...OUTER_ZOOMS]) {
     const a = areas[z];
     const mx0 = Math.floor(a.x0 / META) * META, mx1 = (Math.floor(a.x1 / META) + 1) * META;
     const my0 = Math.floor(a.y0 / META) * META, my1 = (Math.floor(a.y1 / META) + 1) * META;
@@ -114,12 +126,8 @@ export function plan(coverage = readCoverage()) {
   }
   const padLon = 360 / 2 ** 9 / 2, padLat = 0.3;
   const bbox = [w - padLon, s - padLat, e + padLon, n + padLat].map((v) => Math.round(v * 100) / 100);
-  // What zoom 11 would add (not built): the same rule at zoom 11.
-  const a11 = areaFor(11, coverage);
-  const old11 = tilesOf(coverage[11] || []).length;
-  const zoom11 = { x: [a11.x0, a11.x1], y: [a11.y0, a11.y1], tiles: count(a11), alreadyInTheOrdinarySet: old11, added: count(a11) - old11 };
   const metas = (zs) => { const set = new Set(); for (const t of list.filter((t) => zs.includes(t.z))) set.add(`${t.z}/${Math.floor(t.x / META)}/${Math.floor(t.y / META)}`); return set.size; };
-  return { zooms, list, plan: { phone: PHONE, desktop: DESKTOP, downtown: DOWNTOWN, perZoom, totalTiles: list.length, perStyle: list.length, metaRenders: metas(WIDE_ZOOMS), extractBbox: bbox.join(","), extractMaxZoom: 10, zoom11 } };
+  return { zooms, list, outerList, plan: { phone: PHONE, desktop: DESKTOP, downtown: DOWNTOWN, perZoom, totalTiles: list.length, perStyle: list.length, metaRenders: metas(WIDE_ZOOMS), extractBbox: bbox.join(","), extractMaxZoom: 10, zoom11: outer[11], zoom11Drawn: outerList.length } };
 }
 
 export { rowsOf, inCoverage, tilesOf };
@@ -131,7 +139,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   else if (cmd === "plan" && outDir) {
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(path.join(outDir, "wide-list.json"), JSON.stringify(result.list));
-    fs.writeFileSync(path.join(outDir, "wide.json"), JSON.stringify({ version: 1, note: "Zoom 9 and 10 tiles of the wide set. Per zoom: [y, [[x0, x1], ...]] in Leaflet XYZ.", zooms: result.zooms }));
+    fs.writeFileSync(path.join(outDir, "wide-list-11.json"), JSON.stringify(result.outerList));
+    fs.writeFileSync(path.join(outDir, "wide.json"), JSON.stringify({ version: 1, note: "Zoom 9 and 10 tiles of the wide set, and the zoom 11 area (the ordinary zoom 11 tiles plus the added ones). Per zoom: [y, [[x0, x1], ...]] in Leaflet XYZ.", zooms: result.zooms }));
     fs.writeFileSync(path.join(outDir, "wide-plan.json"), JSON.stringify(result.plan, null, 2));
     console.log(JSON.stringify(result.plan, null, 2));
   } else { console.error("usage: node make-wide.mjs plan <outDir> | bbox"); process.exit(2); }
