@@ -7,7 +7,7 @@ import { isAtFacility } from "/facility.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker } from "/freeride.mjs";
-import { startOffline, updateNow, OPEN_TEST, OPEN_LABEL } from "/offline.mjs";
+import { startOffline, updateNow, routeStatus, OPEN_TEST, OPEN_LABEL } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
@@ -2159,6 +2159,10 @@ if (OPEN_TEST !== "routes") {
   setInterval(() => helperStats().then((stats) => { helperSnapshot = stats; }), 15_000);
 }
 
+// What the worker recorded about its static routes, read from the cache a few seconds in (test B only).
+let routeNote = "not read yet";
+if (OPEN_TEST === "routes") setTimeout(() => routeStatus().then((text) => { routeNote = text; }), 6000);
+
 function timingLines(helper) {
   const rounded = (value) => (Number.isFinite(value) && value >= 0 ? `${Math.round(value)} ms` : "n/a");
   const lines = [];
@@ -2172,6 +2176,7 @@ function timingLines(helper) {
   lines.push(`open test: ${OPEN_TEST}`);
   const text = (value) => (typeof value === "string" && value ? value : "n/a");
   lines.push(`navigation worker: workerStart ${rounded(nav?.workerStart)}, workerRouterEvaluationStart ${rounded(nav?.workerRouterEvaluationStart)}, workerCacheLookupStart ${rounded(nav?.workerCacheLookupStart)}, workerMatchedRouterSource ${text(nav?.workerMatchedRouterSource)}, workerFinalRouterSource ${text(nav?.workerFinalRouterSource)}`);
+  if (OPEN_TEST === "routes") lines.push(`static routes: ${routeNote}`);
   const mark = (name) => performance.getEntriesByName(name, "mark")[0]?.startTime;
   lines.push(`tiles: first ${rounded(mark("first-tile"))}, all visible ${rounded(mark("tiles-loaded"))} after navigation start`);
   const tiles = (performance.getEntriesByType?.("resource") || []).filter((r) => /\.tile\.openstreetmap\.org/.test(r.name));

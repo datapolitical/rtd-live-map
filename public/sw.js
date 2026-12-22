@@ -8,6 +8,8 @@
 //  - Pages and fingerprinted files come from the cache. Map tiles are cached too: stale while revalidate,
 //    the last 300 only, through the browser's normal HTTP cache so OSM's cache headers are honoured.
 //  - ?cold=1 in the address: that page and everything it requests bypass this helper's caches (see goStraight).
+//  - Where the browser supports static routing, the page and its fingerprinted files are answered without
+//    starting this worker at all (see addRoutes below); everything else here is the fallback.
 //  - It never touches /live/ (the relay: WebSocket and everything else), its own files, or any other request.
 //
 // build.mjs fills in the line marked @build with this deploy's commit and its fingerprinted files.
@@ -21,8 +23,51 @@ const stats = { tileFromCache: 0, tileFromNetwork: 0, since: Date.now() }; // fo
 const TILE_HOST = /^[abc]\.tile\.openstreetmap\.org$/;
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(prepare());
+  // addRoutes is called before anything is awaited: the browser only accepts it while the install event is being dispatched.
+  event.waitUntil(Promise.all([addRoutes(event), prepare()]));
 });
+
+// Static routing (InstallEvent.addRoutes): the browser answers these requests itself, without starting this
+// worker, which on a phone takes 1 to 2 s. Rules are tried in order and the first match wins.
+//  1. the app page itself (GET navigation to "/", no query) comes from this deploy's page cache
+//  2. fingerprinted files come from the asset cache
+//  3. everything else (the relay, map tiles, our own files, any other page) goes straight to the network
+//     and never waits for the worker. Tiles rely on the browser's HTTP cache (OSM sends cache headers).
+// A cache miss in 1 or 2 falls through to the network, so the rules are safe before the caches are filled.
+// Where the browser has no addRoutes (or no URLPattern) nothing is registered and the fetch handler below
+// does everything, as before.
+// Known and accepted: with these rules ?cold=1 no longer bypasses the asset cache (the rule answers before
+// the fetch handler can see the flag); the page request itself still goes to the network because of its query.
+// A cacheName rule does not make the browser check for a newer sw.js the way "cache" and "network" rules do, so
+// the page asks itself (offline.mjs: registration.update() once the vehicles are drawn).
+function routeRules() {
+  const here = self.location.href;
+  let files;
+  try {
+    files = new URLPattern({ pathname: "/:file(.+\\.[0-9a-f]{8}\\.(?:mjs|js|css|woff2))", baseURL: here });
+  } catch {
+    files = new URLPattern({ pathname: "/*", baseURL: here }); // no regular expressions in patterns: any file of ours; a miss is a network request
+  }
+  return [
+    { condition: { urlPattern: new URLPattern({ pathname: "/", search: "", baseURL: here }), requestMode: "navigate", requestMethod: "GET" }, source: { cacheName: PAGES } },
+    { condition: { urlPattern: files, requestMethod: "GET" }, source: { cacheName: ASSETS } },
+    { condition: { urlPattern: new URLPattern({}) }, source: "network" }
+  ];
+}
+
+async function addRoutes(event) {
+  const status = { addRoutes: typeof event.addRoutes === "function", urlPattern: typeof URLPattern === "function" };
+  try {
+    if (status.addRoutes && status.urlPattern) {
+      await event.addRoutes(routeRules());
+      status.registered = true;
+    }
+  } catch (error) {
+    status.error = String((error && error.message) || error).slice(0, 200);
+  }
+  // Left for the page to read straight from the cache (the page never messages this worker while it opens).
+  try { await (await caches.open("route-status")).put("/route-status", new Response(JSON.stringify({ commit: BUILD.commit, ...status }))); } catch { /* informational only */ }
+}
 
 async function prepare() {
   const assets = await caches.open(ASSETS);

@@ -62,11 +62,11 @@ function makeCaches() {
 }
 
 // Start one version of the worker: the sw.js text the site serves at that moment, run in its own global.
-function startWorker(site, cacheStorage) {
+function startWorker(site, cacheStorage, options = {}) {
   const listeners = {};
   const sandbox = {
     self: null, caches: cacheStorage, fetch: site.fetch, Request, Response, Headers, URL, Promise, JSON, Set, Math, Error,
-    console, setTimeout, clearTimeout,
+    console, setTimeout, clearTimeout, URLPattern: "URLPattern" in options ? options.URLPattern : globalThis.URLPattern,
     Date: { now: () => (sandbox.now ?? Date.now()) }
   };
   sandbox.self = Object.assign(sandbox, {
@@ -76,7 +76,15 @@ function startWorker(site, cacheStorage) {
     clients: { claim: async () => { sandbox.claimed = true; }, get: async () => (sandbox.clientUrl ? { url: sandbox.clientUrl } : null) }
   });
   vm.runInNewContext(readFileSync(path.join(site.deploy.dist, "sw.js"), "utf8"), sandbox);
-  const lifecycle = async (type) => { let p; listeners[type]({ waitUntil: (x) => { p = x; } }); await p; };
+  // options.routes: an array that collects what the worker passes to InstallEvent.addRoutes (the event has no addRoutes without it).
+  const lifecycle = async (type) => {
+    let p;
+    const event = { waitUntil: (x) => { p = x; } };
+    if (type === "install" && options.routes) event.addRoutes = (rules) => { options.routes.push(...[].concat(rules)); sandbox.routesAddedDuringDispatch = !sandbox.dispatched; return options.addRoutesFails ? Promise.reject(new Error("rules refused")) : Promise.resolve(); };
+    listeners[type](event);
+    sandbox.dispatched = true;
+    await p;
+  };
   const fetchEvent = async (url, { mode = "same-origin", referrer, clientUrl, clientId = "c1" } = {}) => {
     const ev = { clientId: clientUrl ? clientId : undefined, request: new Request(url, referrer ? { referrer } : {}), responded: null, waits: [], respondWith(p) { this.responded = p; }, waitUntil(p) { this.waits.push(p); } };
     Object.defineProperty(ev.request, "mode", { value: mode });
@@ -252,4 +260,97 @@ test("cold=1 registers nothing and keeps the kill switch separate", () => {
   const text = readFileSync(path.join(root, "public/offline.mjs"), "utf8");
   assert.ok(text.indexOf('flag === "off"') < text.indexOf('has("cold")'), "?sw=off still works with cold=1");
   assert.match(readFileSync(path.join(root, "public/map.js"), "utf8"), /if \(COLD_LOAD\) return null/);
+});
+
+// --- Static routing (InstallEvent.addRoutes) ---------------------------------------------------------------
+// What a browser does with the rules, in the order it tries them: the first rule whose condition matches decides.
+function routeFor(rules, url, { mode = "no-cors", method = "GET" } = {}) {
+  for (const rule of rules) {
+    const c = rule.condition;
+    if (c.requestMethod && c.requestMethod !== method) continue;
+    if (c.requestMode && c.requestMode !== mode) continue;
+    if (c.urlPattern && !c.urlPattern.test(url)) continue;
+    return typeof rule.source === "string" ? rule.source : `cache:${rule.source.cacheName}`;
+  }
+  return "fetch handler";
+}
+const needsURLPattern = { skip: typeof URLPattern === "undefined" ? "this Node has no URLPattern (needs Node 24)" : false };
+
+test("static routes: the page, its fingerprinted files, the relay and the tiles are each routed as intended", needsURLPattern, async () => {
+  const deploy = buildDeploy(A);
+  const site = makeSite(deploy);
+  const rules = [];
+  const sw = startWorker(site, makeCaches(), { routes: rules });
+  await sw.install();
+  assert.ok(sw.sandbox.routesAddedDuringDispatch, "addRoutes must be called while the install event is being dispatched");
+  assert.ok(rules.length <= 4, "few rules: browsers limit their number");
+
+  assert.equal(routeFor(rules, `${ORIGIN}/`, { mode: "navigate" }), `cache:pages-${A}`, "the page");
+  assert.equal(routeFor(rules, `${ORIGIN}/?cold=1`, { mode: "navigate" }), "network", "the page with a query goes to the network");
+  assert.equal(routeFor(rules, `${ORIGIN}/?perf=1&sw=off`, { mode: "navigate" }), "network");
+  assert.equal(routeFor(rules, `${ORIGIN}/`, { mode: "same-origin" }), "network", "a plain fetch of / is not the page");
+  assert.equal(routeFor(rules, `${ORIGIN}/`, { mode: "navigate", method: "POST" }), "network");
+  for (const file of Object.values(deploy.result.files)) assert.equal(routeFor(rules, `${ORIGIN}/${file}`), "cache:assets", file);
+  assert.equal(routeFor(rules, `${ORIGIN}/map.js`), "network", "an unfingerprinted name is not an asset");
+  assert.equal(routeFor(rules, "https://other.test/map.1a2b3c4d.js"), "network", "another origin's file is not ours");
+  assert.equal(routeFor(rules, `${ORIGIN}/live/snapshot`), "network");
+  assert.equal(routeFor(rules, `${ORIGIN}/live/stream?gz=1`), "network");
+  assert.equal(routeFor(rules, `${ORIGIN}/sw.js`), "network");
+  assert.equal(routeFor(rules, `${ORIGIN}/other`, { mode: "navigate" }), "network");
+  assert.equal(routeFor(rules, "https://a.tile.openstreetmap.org/14/3/5.png"), "network", "tiles");
+});
+
+test("static routes name the caches this worker fills, and the route status is left in a cache for the page", needsURLPattern, async () => {
+  const site = makeSite(buildDeploy(A));
+  const cacheStorage = makeCaches();
+  const rules = [];
+  const sw = startWorker(site, cacheStorage, { routes: rules });
+  await sw.install();
+  const named = rules.map((r) => r.source?.cacheName).filter(Boolean);
+  assert.deepEqual(named, [`pages-${A}`, "assets"]);
+  for (const name of named) assert.ok((await cacheStorage.keys()).includes(name), `${name} was filled by the install`);
+  const status = JSON.parse(await (await (await cacheStorage.open("route-status")).match("/route-status")).text());
+  assert.deepEqual(status, { commit: A, addRoutes: true, urlPattern: true, registered: true });
+});
+
+test("a browser without addRoutes keeps the fetch handler exactly as before", async () => {
+  const site = makeSite(buildDeploy(A));
+  const cacheStorage = makeCaches();
+  const sw = startWorker(site, cacheStorage); // no addRoutes on the install event
+  await sw.install();
+  await sw.activate();
+  site.requests.length = 0;
+  const open = await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
+  assert.ok(open.intercepted && open.text.includes(A) && open.source === "cache");
+  assert.deepEqual(site.requests, []);
+  const status = JSON.parse(await (await (await cacheStorage.open("route-status")).match("/route-status")).text());
+  assert.equal(status.addRoutes, false);
+  assert.equal(status.registered, undefined);
+});
+
+test("no URLPattern, or rules the browser refuses: install still succeeds and the fetch handler keeps working", async () => {
+  const site = makeSite(buildDeploy(A));
+  const none = startWorker(site, makeCaches(), { routes: [], URLPattern: undefined });
+  await none.install();
+  await none.activate();
+  assert.equal((await none.fetchEvent(`${ORIGIN}/`, { mode: "navigate" })).source, "cache");
+
+  const cacheStorage = makeCaches();
+  const refused = startWorker(site, cacheStorage, { routes: [], addRoutesFails: true });
+  if (typeof URLPattern !== "undefined") {
+    await refused.install();
+    await refused.activate();
+    assert.equal((await refused.fetchEvent(`${ORIGIN}/`, { mode: "navigate" })).source, "cache");
+    const status = JSON.parse(await (await (await cacheStorage.open("route-status")).match("/route-status")).text());
+    assert.equal(status.error, "rules refused");
+  }
+});
+
+test("the page never asks the worker anything while it opens, and asks for updates itself once the vehicles are drawn", () => {
+  const offline = readFileSync(path.join(root, "public/offline.mjs"), "utf8");
+  assert.match(offline, /OPEN_TEST === "routes" \? "first-vehicles"/, "registration waits for the first vehicles");
+  assert.match(offline, /registration\.update\(\)/);
+  const map = readFileSync(path.join(root, "public/map.js"), "utf8");
+  assert.match(map, /OPEN_TEST === "routes"\) return Promise\.resolve\(null\)/, "no stats message to the worker under static routing");
+  assert.match(map, /if \(OPEN_TEST !== "routes"\) \{\n  setTimeout\(\(\) => helperStats/, "no stats polling under static routing");
 });

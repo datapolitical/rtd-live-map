@@ -8,7 +8,7 @@
 
 // Test addresses compare two ways of opening the page: "direct" (A: no service worker at all) and
 // "routes" (B: a service worker whose static routes answer the page and its files without starting it).
-export const OPEN_TEST = "direct";
+export const OPEN_TEST = "routes";
 export const OPEN_LABEL = OPEN_TEST === "routes" ? "B" : "A";
 
 const STALE_MS = 24 * 3600 * 1000;
@@ -30,16 +30,28 @@ async function killFileExists() {
   } catch { return false; }
 }
 
+// B opens with the worker asleep, so nothing starts it (or asks it anything) until the vehicles are on the screen.
+const IDLE_MARK = OPEN_TEST === "routes" ? "first-vehicles" : "tiles-loaded";
+
 function whenIdle(fn) {
-  // After the first tiles are in, so the helper's own fetches never share the link with the first draw.
+  // After the first vehicles (B) or tiles (otherwise) are in, so the helper's own fetches never share the link with the first draw.
   let done = false;
   const go = () => { if (!done) { done = true; fn(); } };
-  if (performance.getEntriesByName("tiles-loaded").length) { go(); return; }
+  if (performance.getEntriesByName(IDLE_MARK).length) { go(); return; }
   try {
-    const observer = new PerformanceObserver((list) => { if (list.getEntries().some((e) => e.name === "tiles-loaded")) { observer.disconnect(); go(); } });
+    const observer = new PerformanceObserver((list) => { if (list.getEntries().some((e) => e.name === IDLE_MARK)) { observer.disconnect(); go(); } });
     observer.observe({ type: "mark", buffered: true });
   } catch { /* no observer: the timer below covers it */ }
   setTimeout(go, 10_000);
+}
+
+/** What the worker's install recorded about its static routes (written to a cache, so reading it never starts the worker). */
+export async function routeStatus() {
+  try {
+    if (!(await caches.has("route-status"))) return "none recorded yet";
+    const hit = await (await caches.open("route-status")).match("/route-status");
+    return hit ? await hit.text() : "none recorded yet";
+  } catch { return "unreadable"; }
 }
 
 async function fetchNewVersionNow(registration) {
@@ -86,6 +98,8 @@ export function startOffline({ builtAt } = {}) {
   const start = async () => {
     if (await killFileExists()) { stopOffline(); return; }
     const registration = await navigator.serviceWorker.register("/sw.js");
+    // Static routes answer the page without the browser's own check for a newer sw.js: ask for it here, once the vehicles are drawn.
+    if (OPEN_TEST === "routes") registration.update().catch(() => {});
     if (stale && !recentlyReloaded) await fetchNewVersionNow(registration);
   };
   if (stale && !recentlyReloaded) start().catch(() => {}); // old build: do not wait for the tiles

@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24 # URLPattern (the static-routing tests) is built in from Node 24
       - run: node --test
 
   # Deploys need the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
@@ -134,3 +134,26 @@ jobs:
         with:
           name: perf-results
           path: perf-results/
+
+  # The two test addresses (open-direct = A, open-routes = B): response headers, then Chromium (static routing:
+  # stop the worker, reopen, the cache route must answer; network off) and WebKit (reports whether its build has addRoutes).
+  open-check:
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-save playwright@1
+      - run: npx playwright install --with-deps chromium webkit
+      - run: node scripts/open-check.mjs open-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: open-results
+          path: open-results/
