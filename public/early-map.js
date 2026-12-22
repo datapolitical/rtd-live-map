@@ -4,7 +4,7 @@
 // pick; map.js adopts window.__earlyMap and carries on from there. A classic script on purpose:
 // nothing it needs is a module.
 // Our own map tiles (see tiles/ and .github/workflows/tiles.yml). Light and dark follow the phone's setting.
-// Zoom 10-15 are plain image files, zoom 16 comes out of PMTiles archives by range request; the index that says where
+// Zoom 10-15 are plain image files (and zoom 9 when the wide set is deployed, see below), zoom 16 comes out of PMTiles archives by range request; the index that says where
 // each tile sits arrives with the page (a preload link) and is read when the page is idle after its first paint. Outside the tiles that exist (public/tile-coverage.js)
 // nothing is requested and the map shows its plain background.
 window.__rtdTiles = function (L, map) {
@@ -13,6 +13,20 @@ window.__rtdTiles = function (L, map) {
   Object.keys(coverage).forEach(function (z) {
     var byRow = (rows[z] = {});
     coverage[z].forEach(function (r) { byRow[r[0]] = r[1]; });
+  });
+  // The wider set of the lowest zooms (tiles/make-wide.mjs): when the deploy has it, scripts/inject-tile-index.mjs
+  // names its coverage in a meta tag of the page, a tile of zoom 9 exists (so zoom 9 is drawn from its own tiles
+  // instead of zoom 10 scaled down) and zoom 10 reaches well past the district. Each of its rows replaces the same row
+  // of the ordinary coverage (it contains it). Without the tag nothing changes.
+  var wide = null;
+  try {
+    var wideMeta = document.querySelector('meta[name="tile-wide"]');
+    var parsed = wideMeta && wideMeta.content ? JSON.parse(wideMeta.content) : null;
+    if (parsed && parsed.zooms && parsed.zooms["9"] && parsed.zooms["10"]) wide = parsed.zooms;
+  } catch (_) { wide = null; }
+  if (wide) Object.keys(wide).forEach(function (z) {
+    var byRow = (rows[z] = rows[z] || {});
+    wide[z].forEach(function (r) { byRow[r[0]] = r[1]; });
   });
   function has(z, x, y) {
     var runs = rows[z] && rows[z][y];
@@ -138,7 +152,7 @@ window.__rtdTiles = function (L, map) {
     }
   });
   var layer = new Layer("", {
-    minNativeZoom: 10, maxNativeZoom: packed ? 16 : 15, maxZoom: 19,
+    minNativeZoom: wide ? 9 : 10, maxNativeZoom: packed ? 16 : 15, maxZoom: 19,
     // Required by the data's licence (ODbL): visible attribution with the standard link to openstreetmap.org/copyright.
     // Kept as short as before, the status bar shares its row.
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
