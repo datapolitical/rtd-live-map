@@ -217,3 +217,12 @@ test("marker look: any other guessed route keeps its badge and colour, ringed; d
   assert.equal(markerLook(guessed({ delayMin: 8 }), { byDelay: true }).color, DELAY_COLOURS.late.color);
   assert.equal(markerLook(bus()).inferred, false);
 });
+
+test("isUnrouted is true only for the red pill: no RTD route and no guess", async () => {
+  const { isUnrouted } = await import("../public/display.mjs");
+  assert.equal(isUnrouted({ routeId: "", inferredRouteId: "" }), true);
+  assert.equal(isUnrouted({}), true);
+  assert.equal(isUnrouted({ routeId: "15" }), false);
+  assert.equal(isUnrouted({ routeId: "", inferredRouteId: "15" }), false);
+  assert.equal(isUnrouted({ routeId: "", inferredRouteId: "FREE" }), false);
+});

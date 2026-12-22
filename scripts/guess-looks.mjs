@@ -131,6 +131,7 @@ async function scenario(name, mode, body) {
       await page.evaluate(([marks, byId, dark]) => {
         document.querySelectorAll(".guess-label").forEach((n) => n.remove());
         for (const m of marks) {
+          if (byId[m.id] === "") continue;
           const el = document.createElement("div");
           el.className = "guess-label";
           el.textContent = byId[m.id] ?? m.id;
@@ -255,6 +256,71 @@ for (const mode of ["light", "dark"]) {
     c.check(/Likely Route FREE/.test(await page.locator("#vehicle-card-body").innerText()), "the card for a guessed FreeRide lost its Likely Route words");
     await c.label(names);
     await page.screenshot({ path: c.out("selected-circle"), clip: { x: 0, y: 0, width: WIDTH, height: 520 } });
+  });
+
+  // Red pills (no route, none guessed) sit under every vehicle that has a route, wherever they overlap.
+  await scenario("stack", mode, async (c) => {
+    const { page } = c;
+    await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 18, { animate: false }), [P.lat, P.lng]);
+    const FREE_NO_END = { route: "FREE", headsign: FREE_UNION };
+    // Each pair: the routed vehicle at (x, y) and, 12 px south of it so the two overlap and the red one has the higher latitude row, a red pill.
+    const pairs = [
+      { name: "red listed after", x: 80, y: 230, north: { id: "3101", route: "15", trip: "t3101", headsign: "Union Station" }, south: { id: "3102" }, order: "north-first" },
+      { name: "red listed first", x: 200, y: 230, north: { id: "3103", route: "15", trip: "t3103", headsign: "Union Station" }, south: { id: "3104" }, order: "south-first" },
+      { name: "red gains a route", x: 320, y: 230, north: { id: "3105", route: "15", trip: "t3105", headsign: "Union Station" }, south: { id: "3106" }, order: "north-first" },
+      { name: "red under a selected pair", x: 80, y: 350, north: { id: "3107", route: "15", trip: "t3107", headsign: "Union Station" }, south: { id: "3108" }, order: "north-first" },
+      { name: "red under a guess", x: 200, y: 350, north: { id: "3109", guess: FREE_NO_END }, south: { id: "3110" }, order: "south-first" },
+      { name: "routed loses its route", x: 320, y: 350, north: { id: "3111", route: "15", trip: "t3111", headsign: "Union Station" }, south: { id: "3112", route: "20", trip: "t3112", headsign: "Union Station" }, order: "north-first" }
+    ];
+    const at = await page.evaluate((list) => list.flatMap((p) => ["north", "south"].map((k) => { const ll = window.__leafletMap.containerPointToLatLng([p.x, p.y + (k === "south" ? 12 : 0)]); return [ll.lat, ll.lng]; })), pairs);
+    const rowsFor = (override = {}) => pairs.flatMap((p, i) => {
+      const made = { north: row({ ...p.north, ...override[p.north.id], lat: at[i * 2][0], lng: at[i * 2][1] }), south: row({ ...p.south, ...override[p.south.id], lat: at[i * 2 + 1][0], lng: at[i * 2 + 1][1] }) };
+      return p.order === "north-first" ? [made.north, made.south] : [made.south, made.north];
+    });
+    // Which marker is on top where two overlap: the vehicle owning the element the browser hits halfway between their centres.
+    const topAt = (a, b) => page.evaluate(([ida, idb]) => {
+      const centre = (id) => {
+        let found = null;
+        window.__leafletMap.eachLayer((l) => { if (l._vehicle?.id === id && l.getElement) { const r = l.getElement().querySelector(".vehicle-badge, .vehicle-freeride-marker").getBoundingClientRect(); found = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } });
+        return found;
+      };
+      const pa = centre(ida), pb = centre(idb);
+      const hit = document.elementFromPoint((pa.x + pb.x) / 2, (pa.y + pb.y) / 2)?.closest(".leaflet-marker-icon");
+      let owner = null;
+      window.__leafletMap.eachLayer((l) => { if (l.getElement && l.getElement() === hit) owner = l._vehicle?.id; });
+      return owner;
+    }, [a, b]);
+    c.push(snap(1, rowsFor()));
+    await c.until((n) => document.querySelectorAll(".vehicle-marker-wrap").length === n, pairs.length * 2);
+    await page.waitForTimeout(600);
+    for (const p of pairs.slice(0, 4)) {
+      if (p.name === "red under a selected pair") continue;
+      c.check((await topAt(p.north.id, p.south.id)) === p.north.id, `${p.name}: the red pill is on top of the routed vehicle`);
+    }
+    c.check((await topAt("3109", "3110")) === "3109", "the red pill is on top of the guessed FreeRide with no end");
+    c.check((await topAt("3111", "3112")) === "3112", "two routed vehicles are no longer in latitude order");
+    c.check((await topAt("3107", "3108")) === "3107", "the red pill is on top of the routed vehicle before selection");
+    await c.label(Object.fromEntries(pairs.flatMap((p) => [[p.north.id, p.name], [p.south.id, ""]])));
+    await page.screenshot({ path: c.out("overlap"), clip: { x: 0, y: 140, width: WIDTH, height: 300 } });
+    await page.evaluate(() => document.querySelectorAll(".guess-label").forEach((n) => n.remove()));
+    // A red pill nothing covers can still be tapped, and the selected one comes to the front, then drops back.
+    const red = await page.evaluate(() => { let r = null; window.__leafletMap.eachLayer((l) => { if (l._vehicle?.id === "3108") { const b = l.getElement().querySelector(".vehicle-badge").getBoundingClientRect(); r = { x: b.left + b.width / 2, y: b.bottom - 3 }; } }); return r; });
+    await page.mouse.click(red.x, red.y);
+    await c.until(() => !document.getElementById("vehicle-card").hidden);
+    await page.waitForTimeout(400);
+    c.check(/3108/.test(await page.locator("#vehicle-card-body").innerText()) || /3108/.test(await page.locator("#vehicle-card").innerText()), "tapping the uncovered part of the red pill did not open its card");
+    c.check((await topAt("3107", "3108")) === "3108", "the selected red pill did not come to the front");
+    await page.click("#vehicle-card-close");
+    await page.waitForTimeout(400);
+    c.check((await topAt("3107", "3108")) === "3107", "the red pill did not drop back under the routed vehicle after it was deselected");
+    // Gaining and losing a route while on screen.
+    c.push(snap(2, rowsFor({ 3106: { route: "20" }, 3112: { route: "" } })));
+    await page.waitForTimeout(800);
+    c.check((await topAt("3105", "3106")) === "3106", "a red pill that gained a route is still under the vehicle north of it");
+    c.check((await topAt("3111", "3112")) === "3111", "a vehicle that lost its route is still on top of the one north of it");
+    c.push(snap(3, rowsFor({ 3112: { route: "" } })));
+    await page.waitForTimeout(800);
+    c.check((await topAt("3105", "3106")) === "3105", "a red pill that gained a route and then lost it is not back under the vehicle north of it");
   });
 
   // The hub's listing: the same cases inside Union Station's catchment.

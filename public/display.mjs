@@ -131,6 +131,11 @@ export function isGuessed(vehicle) {
   return Boolean(inferredRouteOf(vehicle));
 }
 
+/** A vehicle drawn as the red pill: no route from RTD and none guessed by the relay. */
+export function isUnrouted(vehicle) {
+  return !vehicle?.routeId && !inferredRouteOf(vehicle);
+}
+
 /** The end of the downtown FreeRide the relay says a guessed FreeRide is heading for ("union" or "civic"), or "" while it is not sure. */
 export function guessedFreeRideEnd(vehicle) {
   return inferredRouteOf(vehicle) === "FREE" && (vehicle.freeRideTarget === "union" || vehicle.freeRideTarget === "civic") ? vehicle.freeRideTarget : "";

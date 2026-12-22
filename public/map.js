@@ -1685,6 +1685,13 @@ function restoreOwnIcon(marker) {
   marker._combinedMembers = null;
 }
 
+// Leaflet stacks markers by screen row (further south on top) plus this offset. A red pill (no route, known or
+// guessed) goes under every vehicle that has one, wherever they overlap: far enough below that no row can win.
+const UNROUTED_Z_OFFSET = -1_000_000;
+function baseZOffset(marker) {
+  return isUnrouted(marker._vehicle) ? UNROUTED_Z_OFFSET : 0;
+}
+
 function setMarkerZOffset(marker, offset) {
   if (marker._zOffset === offset) return;
   marker.setZIndexOffset(offset);
@@ -1714,7 +1721,7 @@ function layOutMarkerBadges() {
       marker._combinedMembers = null;
       // The selected vehicle's badge is how you find the vehicle whose card
       // you're reading, and with overlap allowed it can end up buried.
-      setMarkerZOffset(marker, key === selected?.key ? 1000 : 0);
+      setMarkerZOffset(marker, key === selected?.key ? 1000 : baseZOffset(marker));
       showMarkerWrap(marker);
     }
     return;
@@ -1794,7 +1801,7 @@ function layOutMarkerBadges() {
     if (slot.members.length === 1) {
       restoreOwnIcon(leader);
       leader._combinedMembers = null;
-      setMarkerZOffset(leader, 0);
+      setMarkerZOffset(leader, baseZOffset(leader));
     } else {
       const { color, textColor, label } = combinedIconStyle(slot.members.map((m) => m.marker._vehicle));
       // A folded badge stands for every vehicle in it, so it wears the orange ring when any of them is a guess.
