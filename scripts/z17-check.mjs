@@ -67,7 +67,8 @@ const none = await serve(dist, { hide: /(z17-|index17|-17\.json)/ });
   await view(s.page, EDGE, 17); await settle(s.page);
   const shot = await s.page.screenshot();
   const rects = await s.page.evaluate(() => [...document.querySelectorAll(".leaflet-layer img")].filter((i) => !i.getAttribute("src") && i.getBoundingClientRect().width > 100).map((i) => { const r = i.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; }));
-  const vis = rects.filter((r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= 430 && r.y + r.h <= 932);
+  // a missing square at the edge reaches past the screen: keep the part of it that is on screen
+  const vis = rects.map((r) => { const x = Math.max(r.x, 0), y = Math.max(r.y, 0); return { x, y, w: Math.min(r.x + r.w, 430) - x, h: Math.min(r.y + r.h, 932) - y }; }).filter((r) => r.w > 40 && r.h > 40);
   check("the edge view has zoom 17 tiles that do not exist", vis.length > 0, `${vis.length} empty squares in view`);
   let ok = vis.length > 0; const sds = [];
   for (const r of vis) { const sd = await stddev(shot, { left: r.x * 2, top: r.y * 2, width: r.w * 2, height: r.h * 2 }); sds.push(Math.round(sd * 10) / 10); if (sd < 2) ok = false; }
