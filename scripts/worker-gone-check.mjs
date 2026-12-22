@@ -15,6 +15,8 @@ import path from "node:path";
 import { chromium, webkit } from "playwright";
 
 const { OLD_DIST, NEW_DIST, OLD_COMMIT, NEW_COMMIT, PREVIEW_URL } = process.env;
+const OLD_ROOT = OLD_DIST ? path.resolve(OLD_DIST) : "";
+const NEW_ROOT = NEW_DIST ? path.resolve(NEW_DIST) : "";
 const engine = process.argv[2] || "chromium";
 const out = process.argv[3] || "worker-gone-results";
 for (const [k, v] of Object.entries({ OLD_DIST, NEW_DIST, OLD_COMMIT, NEW_COMMIT, PREVIEW_URL })) if (!v) { console.error(`${k} is not set`); process.exit(2); }
@@ -22,7 +24,7 @@ mkdirSync(out, { recursive: true });
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".txt": "text/plain", ".woff2": "font/woff2" };
 const HASHED = /\.[0-9a-f]{8}\.[a-z0-9]+$/;
-let current = NEW_DIST;
+let current = NEW_ROOT;
 const log = [];
 
 async function passThrough(req, res) {
@@ -43,7 +45,7 @@ const server = http.createServer((req, res) => {
   if (/^\/(live|tiles)\//.test(u.pathname) || u.pathname === "/tile-version.txt") return void passThrough(req, res);
   let rel = decodeURIComponent(u.pathname).replace(/^\/+/, "") || "index.html";
   let file = path.join(current, rel);
-  if (!file.startsWith(current)) { res.writeHead(403); return void res.end(); }
+  if (!file.startsWith(current + path.sep)) { res.writeHead(403); return void res.end(); }
   try { if (statSync(file).isDirectory()) file = path.join(file, "index.html"); readFileSync(file); } catch { res.writeHead(404, { "content-type": "text/plain" }); return void res.end("not found"); }
   const cache = HASHED.test(file) ? "public, max-age=31536000, immutable" : "no-cache";
   res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream", "cache-control": cache });
@@ -103,7 +105,7 @@ try {
   for (const variant of ["noChoice", "turnedOffAndOn"]) {
     const c = results.cases[`upgrade-${variant}`] = {};
     const ctx = await newContext(); const page = await ctx.newPage();
-    current = OLD_DIST; log.length = 0;
+    current = OLD_ROOT; log.length = 0;
     await go(page);
     if ((await buildOf(page)) !== OLD_COMMIT) fail(`upgrade ${variant}: the old build was not served (page says ${await buildOf(page)})`);
     if (variant === "turnedOffAndOn") {
@@ -120,7 +122,7 @@ try {
     say(`upgrade ${variant}: before ${JSON.stringify(c.old)}, sw.js served ${c.oldSwRequests}x`);
     if (!oldHelper) fail(`upgrade ${variant}: the old helper did not install (its cache pages-${OLD_COMMIT} is missing), so this case is not covered: ${JSON.stringify(c.old)}`);
     // swap to the new build and open it through the old worker
-    current = NEW_DIST;
+    current = NEW_ROOT;
     let navigations = 0;
     page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations++; });
     await go(page);
@@ -157,7 +159,7 @@ try {
   {
     const c = results.cases.returnVisit = {};
     const ctx = await newContext(); const page = await ctx.newPage();
-    current = NEW_DIST;
+    current = NEW_ROOT;
     await go(page);
     await page.waitForTimeout(4000);
     log.length = 0;

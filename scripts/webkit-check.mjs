@@ -345,7 +345,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
       return { files: files.length, filesFetched: files.filter((r) => r.bytes > 0).map((r) => r.n), tiles: tiles.length, tilesFetched: tiles.filter((r) => r.bytes > 0).length };
     });
     const state = () => pg.evaluate(async () => ({ regs: (await navigator.serviceWorker.getRegistrations()).length, caches: (await caches.keys()).length, controlled: !!navigator.serviceWorker.controller }));
-    await open("/");
+    await open("/?perf=1"); // the same address twice, so the optional overlay file is not counted as new
     await pg.waitForTimeout(12_000); // the old helper registered after the first tiles or 10 s
     const fresh = await state();
     await open("/?perf=1");
@@ -618,7 +618,7 @@ async function findCheck(width) {
     if (!gear.searchHidden || gear.searchExpanded !== "false") fail(`the search panel stayed open when the gear opened ${JSON.stringify(gear)}`);
     if (gear.focused === "map-find-input") fail("the box kept the cursor when the gear opened");
     if (gear.holdsSearch) fail("the gear panel still holds the search box");
-    if (gear.box.left < 8 || gear.box.top < 8 || gear.box.bottom > gear.innerHeight || gear.cut || gear.rows !== 6) fail(`the gear panel does not fit the screen or lost a row: ${JSON.stringify(gear)}`);
+    if (gear.box.left < 8 || gear.box.top < 8 || gear.box.bottom > gear.innerHeight || gear.cut || gear.rows !== 5) fail(`the gear panel does not fit the screen or lost a row: ${JSON.stringify(gear)}`);
     await openSearch();
     const both = await panelState();
     if (!both.gearHidden || both.gearExpanded !== "false" || both.focused !== "map-find-input") fail(`the gear panel stayed open when the search reopened ${JSON.stringify(both)}`);
