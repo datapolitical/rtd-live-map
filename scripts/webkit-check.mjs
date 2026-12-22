@@ -384,7 +384,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
       extras.hubExpanded = { markersBefore: before, markersAfter: after, open: await page.locator(".map-hub-map-marker-union.map-hub-map-marker-open").count() === 1 };
       await page.screenshot({ path: out("dus-expanded-402.png") });
       // The bar now shows that station alone, whole, under half the screen; a bus from it and back; then the close button.
-      const picked = () => page.evaluate(() => { const s = document.getElementById("map-hub-strip"); const b = s.getBoundingClientRect(); return { picked: s.classList.contains("map-hub-strip-picked"), sections: s.querySelectorAll(".map-hub-section").length, h: b.height, b: b.bottom, vh: innerHeight, text: s.querySelector(".map-hub-heading")?.innerText.replace(/\s+/g, " ") }; });
+      const picked = () => page.evaluate(() => { const s = document.getElementById("map-hub-strip"); const b = s.getBoundingClientRect(); return { picked: s.classList.contains("map-hub-strip-picked"), sections: s.querySelectorAll(".map-hub-section").length, rows: Math.max(1, ...[...s.querySelectorAll(".map-hub-section")].map((c) => new Set([...c.querySelectorAll(".map-hub-vehicle")].map((v) => Math.round(v.getBoundingClientRect().top))).size)), h: b.height, b: b.bottom, vh: innerHeight, text: s.querySelector(".map-hub-heading")?.innerText.replace(/\s+/g, " ") }; });
       const p = await picked();
       extras.hubExpanded.picked = p;
       if (!p.picked || p.sections !== 1 || p.h < 54 || p.h > p.vh * 0.45) extras.notes.push(`FAIL the bar does not show the tapped station alone: ${JSON.stringify(p)}`);
@@ -400,7 +400,8 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
       await page.locator(".map-hub-strip-picked .vehicle-card-close").tap();
       await page.waitForTimeout(400);
       const folded = await picked();
-      if (folded.picked || Math.abs(folded.h - 54) > 1) extras.notes.push(`FAIL the station's close button did not go back to all stations: ${JSON.stringify(folded)}`);
+      // Live data, so the box is as tall as its badges need: 54px for one row and 28px for each row after it.
+      if (folded.picked || Math.abs(folded.h - (54 + 28 * (folded.rows - 1))) > 1) extras.notes.push(`FAIL the station's close button did not go back to all stations: ${JSON.stringify(folded)}`);
     }
   } catch (error) {
     extras.notes.push(`FAIL hub expand: ${error.message.split("\n")[0]}`);

@@ -1568,7 +1568,26 @@ function renderHubStrip(vehicles, assignments) {
   if (stripHtml !== hubStripHtml) mapHubStrip.innerHTML = hubStripHtml = stripHtml; // left alone when unchanged, so a tap is never swallowed
   mapHubStrip.classList.toggle("map-hub-strip-picked", pickedHub !== null);
   mapHubStrip.hidden = sections.length === 0;
+  syncBarExtra(); // same task as the redraw, before anything is painted: the buttons move with the box
 }
+
+// The box at rest wraps each station's badges onto as many rows as they need, so every vehicle in the count is visible,
+// and is as tall as its tallest station needs (one row is the same height as always, --bar-height). What sits above the
+// bar's place (the buttons, the search panel) follows the measured height through --bar-extra. The height is read when the
+// box is redrawn (which only happens when what it shows changed) and when its size changes (rotation, resize, fonts), and
+// written only when it differs, so a data refresh that changes nothing moves nothing. No transition: the box, the buttons
+// and the search panel change in the same frame, and a jump never lags behind them.
+let barExtraPx = -1;
+function syncBarExtra() {
+  const baseline = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-height")) || 54;
+  const shown = !mapHubStrip.hidden && !mapHubStrip.classList.contains("map-hub-strip-picked") && getComputedStyle(mapHubStrip).display !== "none";
+  const extra = shown ? Math.max(0, Math.round(mapHubStrip.offsetHeight - baseline)) : 0;
+  if (extra === barExtraPx) return;
+  barExtraPx = extra;
+  document.documentElement.style.setProperty("--bar-extra", `${extra}px`);
+}
+if (window.ResizeObserver) new ResizeObserver(syncBarExtra).observe(mapHubStrip);
+document.fonts?.ready.then(syncBarExtra);
 
 // Vehicles report their true position, always — nothing here nudges a badge
 // away from where it actually is. What it does instead is decide which

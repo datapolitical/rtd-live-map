@@ -126,6 +126,10 @@ jobs:
     needs: stage
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    # Playwright's own image for the pinned version (by digest): browsers and their system packages are already in it,
+    # so nothing is downloaded from an apt mirror. Keep the tag in step with playwright@1.66.1 in .github/actions/browser-checks.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -190,6 +194,10 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    # Playwright's own image for the pinned version (by digest): browsers and their system packages are already in it,
+    # so nothing is downloaded from an apt mirror. Keep the tag in step with playwright@1.66.1 in .github/actions/browser-checks.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -256,6 +264,28 @@ jobs:
             pinch-results/
             debug-strip-results/
             bus-size-results/
+
+  # The station box at the bottom grows to show every vehicle in its count, and the buttons follow its height (WebKit, scripted feed).
+  station-more:
+    timeout-minutes: 30
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.66.1
+      - run: npx playwright install --with-deps webkit
+      - run: node scripts/station-more-check.mjs station-more-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: station-more-results
+          path: station-more-results/
 
   # A saved page naming an old tile set (what a returning phone holds after a tile rebuild) must still draw tiles.
   stale-tiles:
