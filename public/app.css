@@ -81,9 +81,8 @@ body.map-page {
   background: var(--map-ground);
 }
 
-/* The bar: one place along the bottom that describes whatever is picked. Three elements share it and
-   one shows at a time: a vehicle (.vehicle-card), a picked station or the stations in view
-   (.map-hub-strip), or the one route being shown (.map-find-chip). */
+/* The bar: one place along the bottom that describes whatever is picked: a vehicle (.vehicle-card) or the one
+   route being shown (.map-find-chip); one shows at a time. The station boxes (.map-hub-strip) sit along the top. */
 .vehicle-card,
 .map-hub-strip,
 .map-find-chip {
@@ -101,16 +100,15 @@ body.map-page {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
 }
 
-body:has(.vehicle-card:not([hidden])) .map-hub-strip,
-body:has(.vehicle-card:not([hidden])) .map-find-chip,
-body:has(.map-hub-strip-picked:not([hidden])) .map-find-chip,
-body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
+body:has(.vehicle-card:not([hidden])) .map-find-chip {
   display: none;
 }
 
-/* At rest: the stations in view side by side, each its name, how many are there, and every
+/* Along the top. At rest: the stations in view side by side, each its name, how many are there, and every
    badge, wrapped onto as many rows as it takes. A tap on one opens its whole list. */
 .map-hub-strip {
+  top: calc(env(safe-area-inset-top) + var(--edge-gap));
+  bottom: auto;
   display: flex;
   min-height: var(--bar-height);
   max-height: 44%;
@@ -165,15 +163,69 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   padding-right: 8px;
 }
 
-/* One station picked: its whole list, badges large enough to tap. */
+/* A station that is folded to its name: a real button, as tall as a thumb needs. */
+.map-hub-fold {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-bright);
+  font: 700 13px/20px "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-hub-fold + .map-hub-fold {
+  border-left: 1px solid var(--line-strong);
+}
+
+.map-hub-fold-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-hub-fold-arrow {
+  flex: none;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.map-hub-fold:focus-visible {
+  outline: 2px solid var(--text-bright);
+  outline-offset: -3px;
+}
+
+/* All folded: one slim line. */
+.map-hub-strip-folded {
+  min-height: 0;
+}
+
+/* One station picked: its whole list, badges large enough to tap; the others folded under it. */
 .map-hub-strip-picked {
+  flex-direction: column;
   height: auto;
   max-height: 44%;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
+.map-hub-strip-picked .map-hub-fold {
+  flex: none;
+  border-top: 1px solid var(--line-strong);
+  border-left: 0;
+}
+
 .map-hub-strip-picked .map-hub-section {
+  flex: none;
   padding: 0 12px 10px;
   cursor: default;
 }
@@ -448,7 +500,7 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
    While the map is live there is nothing to say and nothing is drawn. */
 .map-status {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + var(--edge-gap));
+  top: calc(env(safe-area-inset-top) + var(--edge-gap) + var(--top-extra, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 1000;
@@ -575,7 +627,7 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   position: absolute;
   right: calc(100% + 8px);
   bottom: 0;
-  max-height: calc(100dvh - env(safe-area-inset-bottom) - var(--credit-height) - var(--bar-height) - var(--bar-extra, 0px) - 4 * var(--edge-gap));
+  max-height: calc(100dvh - env(safe-area-inset-bottom) - var(--credit-height) - var(--bar-height) - 4 * var(--edge-gap));
   overflow-y: auto;
   width: min(280px, calc(100vw - 76px));
   box-sizing: border-box;
@@ -640,7 +692,7 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
 
 /* The lowest button clears the bar's place whether or not the bar is up, so the buttons never move. */
 .leaflet-bottom .map-options {
-  margin-bottom: calc(var(--bar-height) + var(--bar-extra, 0px) + 2 * var(--edge-gap));
+  margin-bottom: calc(var(--bar-height) + 2 * var(--edge-gap));
 }
 
 /* A panel opened from a button goes over the bar. */
@@ -1426,7 +1478,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
    open, so the results scroll above the phone's keyboard; this is the fallback. */
 .map-find-panel {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + var(--edge-gap));
+  top: calc(env(safe-area-inset-top) + var(--edge-gap) + var(--top-extra, 0px));
   right: calc(env(safe-area-inset-right) + var(--edge-gap));
   width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
   max-height: calc(100dvh - 190px);

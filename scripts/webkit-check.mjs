@@ -87,10 +87,10 @@ async function spacingCheck(width) {
     else {
       const G = 8;
       near(s.credit.r, s.inner, "credit right"); near(s.credit.b, s.innerH, "credit bottom");
-      near(s.credit.t - s.bar.b, G, "bar to credit gap"); near(s.bar.l, G, "bar left"); near(s.bar.h, 54, "bar height");
+      near(s.bar.t, G, "bar top"); near(s.bar.l, G, "bar left"); near(s.bar.h, 54, "bar height");
       if (s.bar.r > s.inner - G + 1) fail(`the bar runs to ${s.bar.r} of ${s.inner}`);
       near(s.union.w, s.civic.w, "station widths", 2);
-      near(s.bar.t - s.gear.b, G, "gear to bar gap"); near(s.gear.t - s.locate.b, G, "locate to gear gap"); near(s.locate.t - s.find.b, G, "search to locate gap");
+      near(s.credit.t - s.gear.b, G + 54 + G, "gear above the bottom bar's place"); near(s.gear.t - s.locate.b, G, "locate to gear gap"); near(s.locate.t - s.find.b, G, "search to locate gap");
       for (const [n, c] of [["search", s.find], ["locate", s.locate], ["gear", s.gear]]) { near(s.inner - c.r, G, `${n} to right edge`); near(c.w, 44, `${n} width`, 0.5); near(c.h, 44, `${n} height`, 0.5); }
       if (s.zoom) fail("the zoom buttons are drawn on a phone");
       if (!/OpenStreetMap/.test(s.creditText) || !s.creditLink) fail(`credit text "${s.creditText}" or its link is missing`);
@@ -103,6 +103,7 @@ async function spacingCheck(width) {
       const a = st.getBoundingClientRect(); const r = { l: a.left, r: a.right, t: a.top, cut: st.scrollWidth > st.clientWidth };
       t.textContent = old; if (state) st.dataset.state = state; else delete st.dataset.state; return r;
     });
+    if (s?.bar && longest.t < s.bar.b + G - 1) fail(`the message at the top is not below the station boxes: ${JSON.stringify({ message: longest.t, boxes: s.bar.b })}`);
     if (longest.l < 7.5 || longest.r > width - 7.5 || longest.cut) fail(`the message at the top does not fit: ${JSON.stringify(longest)}`);
     spacing.longest = longest;
     await page.screenshot({ path: path.join(outDir, `edges-${width}.png`) });
@@ -199,9 +200,9 @@ for (const width of WIDTHS) {
         await page.click("#vehicle-card-bar");
         const again = await box();
         if (Math.abs(again.h - folded.h) > 0.5) bad("a second tap did not fold it", again);
-        const rest = entry.spacing?.bar;
-        if (rest && (Math.abs(again.t - rest.t) > 1 || Math.abs(again.b - rest.b) > 1 || Math.abs(again.l - rest.l) > 1 || Math.abs(again.r - rest.r) > 1)) bad("not in the same place as the stations' bar", { again, rest });
-        if (await page.evaluate(() => document.getElementById("map-hub-strip").getBoundingClientRect().height > 0)) bad("the stations are drawn with a vehicle open", again);
+        // With a vehicle open the stations are one slim line of names along the top, not open boxes.
+        const line = await page.evaluate(() => { const s = document.getElementById("map-hub-strip"); return { open: s.querySelectorAll(".map-hub-section").length, folds: [...s.querySelectorAll(".map-hub-fold")].map((b) => ({ h: b.getBoundingClientRect().height, expanded: b.getAttribute("aria-expanded"), tag: b.tagName })), folded: s.classList.contains("map-hub-strip-folded") }; });
+        if (line.open || !line.folded || line.folds.length < 1 || line.folds.some((f) => f.h < 43.5 || f.expanded !== "false" || f.tag !== "BUTTON")) bad("the stations are not one slim line of buttons with a vehicle open", line);
       }
     }
   } catch (error) {
@@ -409,12 +410,11 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     const badge = page.locator(".map-hub-vehicle[data-vehicle-key] .map-hub-badge").first();
     if (await badge.count() === 0) extras.notes.push("no route badge in the stations' bar");
     else {
-      const section = badge.locator("xpath=ancestor::section[1]");
-      const expandedBefore = await section.getAttribute("aria-expanded");
+      const expandedBefore = await page.locator(".map-hub-map-marker-union").first().getAttribute("aria-expanded");
       await badge.click({ timeout: 5000 });
       await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 5000 });
       await page.waitForTimeout(1500);
-      const expandedAfter = await page.locator(".map-hub-section").first().getAttribute("aria-expanded");
+      const expandedAfter = await page.locator(".map-hub-map-marker-union").first().getAttribute("aria-expanded");
       extras.stationBadge = { cardOpen: true, hubToggled: expandedBefore !== expandedAfter, cardText: (await page.locator("#vehicle-card-bar").innerText()).slice(0, 120).replace(/\s+/g, " ") };
       await page.screenshot({ path: out("station-badge-card-402.png") });
     }
