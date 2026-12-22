@@ -716,6 +716,8 @@ async function findCheck(width) {
       // The keyboard covers the lower part of the screen without changing the page's height; the page limits the
       // panel to the visual viewport. A short window stands in for the keyboard here (WebKit on a computer has none):
       // its visual viewport shrinks the same way. A real phone's keyboard was not tried.
+      // A card is open beneath the panel on purpose: the results must stay above it.
+      if (await page.evaluate(() => document.getElementById("vehicle-card").hidden)) await tapUntilCard(await openVehicleTargets());
       await openSearchAndType("1");
       await page.setViewportSize({ width, height: 420 });
       await page.waitForTimeout(600);
@@ -729,12 +731,15 @@ async function findCheck(width) {
         const box = panel.getBoundingClientRect();
         const last = rows.at(-1)?.getBoundingClientRect();
         const input = document.getElementById("map-find-input").getBoundingClientRect();
-        return { panelBottom: box.bottom, panelTop: box.top, bottom, innerHeight, scrolls: results.scrollHeight > results.clientHeight + 1, lastBottom: last ? last.bottom : null, rows: rows.length, inputTop: input.top, inputBottom: input.bottom, focused: document.activeElement?.id || "" };
+        const topAt = (r) => (r && r.bottom > box.top && r.top < box.bottom ? document.elementFromPoint(r.left + r.width / 2, Math.min(Math.max(r.top + r.height / 2, box.top + 2), box.bottom - 2)) : null);
+        const coveredRows = [input, last].filter(Boolean).filter((r) => { const hit = topAt(r); return hit && !panel.contains(hit); }).length;
+        return { cardOpen: !document.getElementById("vehicle-card").hidden, coveredRows, panelBottom: box.bottom, panelTop: box.top, bottom, innerHeight, scrolls: results.scrollHeight > results.clientHeight + 1, lastBottom: last ? last.bottom : null, rows: rows.length, inputTop: input.top, inputBottom: input.bottom, focused: document.activeElement?.id || "" };
       });
       if (short.panelBottom > short.bottom + 0.5) fail(`the panel runs below the visual viewport: ${JSON.stringify(short)}`);
       if (short.rows >= 5 && !short.scrolls) fail(`the results do not scroll in a short window: ${JSON.stringify(short)}`);
       if (short.lastBottom != null && short.lastBottom > short.bottom + 0.5) fail(`the last result cannot be scrolled above the bottom edge: ${JSON.stringify(short)}`);
       if (short.inputTop < short.panelTop - 0.5 || short.inputBottom > short.panelBottom) fail(`the box scrolled out of the panel with the results: ${JSON.stringify(short)}`);
+      if (short.coveredRows) fail(`something covers the box or the results (an open card: ${short.cardOpen}): ${JSON.stringify(short)}`);
       if (short.focused !== "map-find-input") fail("the box lost the cursor when the window shrank");
       await shot("short");
       await page.setViewportSize({ width, height: 800 });

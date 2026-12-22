@@ -1495,6 +1495,12 @@ body.map-filtered .map-hub-slot-decatur {
   bottom: calc(env(safe-area-inset-bottom) + 20px + 2 * var(--edge-gap) + 36px);
 }
 
+/* A card open beneath the panel must not cover the results: while the panel is open, the left column (and the
+   panel in it) sits above the card. */
+body:has(#map-find-panel:not([hidden])) .leaflet-top.leaflet-left {
+  z-index: 1100;
+}
+
 /* The search button makes the left column one button longer: the vehicle card starts below it, one --edge-gap
    clear, and in a short window is cut to what is left above the status strip. */
 .vehicle-card {
