@@ -64,7 +64,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
       const drawn = await page.evaluate(() => {
         const t = window.__tuner, box = t.map.getContainer().getBoundingClientRect();
         const inside = (x, y) => x >= 0 && y >= 0 && x <= box.width && y <= box.height;
-        const expected = t.vehicles.filter((v) => Number.isFinite(v.lat) && Number.isFinite(v.lng)).filter((v) => { const at = t.map.project([v.lng, v.lat]); return inside(at.x, at.y); }).length;
+        const expected = t.vehicles.filter((v) => Number.isFinite(v.lat) && Number.isFinite(v.lng)).filter((v) => { const at = t.map.project([v.lng, v.lat]); return inside(Math.round(at.x), Math.round(at.y)); }).length; // a marker sits on a whole pixel (MapLibre rounds it at moveend), so a vehicle within half a pixel of the edge is on screen exactly when its rounded place is
         const shown = [...document.querySelectorAll(".maplibregl-marker")].filter((el) => { const r = el.getBoundingClientRect(); return inside(r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top); }).length;
         return { zoom: t.leafletZoom(), expected, shown, worstOffset: Math.round(t.worstMarkerOffset * 10) / 10 };
       });
