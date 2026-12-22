@@ -308,6 +308,22 @@ renderDebugStrip = () => {
 let debugFrame = 0;
 map.on("zoom", () => { if (!debugFrame) debugFrame = requestAnimationFrame(() => { debugFrame = 0; renderDebugStrip(); }); });
 window.addEventListener("resize", () => renderDebugStrip());
+
+// Bus and train icons grow when zoomed in close: --bus-scale on the map container is 1 up to zoom 16, 1.5 from zoom 18 and
+// in step with the zoom between (the sizes in app.css are calc() from it, so text stays a real size, not a scaled bitmap).
+// One property write per zoom change, not one per marker; it follows a pinch frame by frame, so nothing jumps when the fingers lift.
+const BUS_GROW_FROM_ZOOM = 16, BUS_GROW_TO_ZOOM = 18, BUS_MAX_SCALE = 1.5;
+let busScale = 1;
+function applyBusScale(zoom = map.getZoom()) {
+  const t = Math.min(1, Math.max(0, (zoom - BUS_GROW_FROM_ZOOM) / (BUS_GROW_TO_ZOOM - BUS_GROW_FROM_ZOOM)));
+  const next = Math.round((1 + (BUS_MAX_SCALE - 1) * t) * 1000) / 1000;
+  if (next === busScale && map.getContainer().style.getPropertyValue("--bus-scale")) return;
+  busScale = next;
+  map.getContainer().style.setProperty("--bus-scale", String(next));
+}
+map.on("zoom", () => applyBusScale());
+map.on("zoomanim", (event) => applyBusScale(event.zoom)); // a button or double tap: the target size at once, not a jump at the end
+applyBusScale();
 renderDebugStrip();
 
 // Keep the last location we know about so the locate control can return to
@@ -1607,10 +1623,10 @@ function badgeSize(label) {
 // translate(-50%, -50%) in map.css), so its box straddles that point.
 function badgeBox(point, label, direction = null) {
   const { w, h } = badgeSize(label);
-  let halfW = w / 2 + BADGE_GAP_PX;
-  let halfH = h / 2 + BADGE_GAP_PX;
-  if (direction === "east" || direction === "west") halfW += DIRECTION_BULGE_EXTENSION_PX;
-  if (direction === "north" || direction === "south") halfH += DIRECTION_BULGE_EXTENSION_PX;
+  let halfW = (w / 2) * busScale + BADGE_GAP_PX;
+  let halfH = (h / 2) * busScale + BADGE_GAP_PX;
+  if (direction === "east" || direction === "west") halfW += DIRECTION_BULGE_EXTENSION_PX * busScale;
+  if (direction === "north" || direction === "south") halfH += DIRECTION_BULGE_EXTENSION_PX * busScale;
   return { left: point.x - halfW, right: point.x + halfW, top: point.y - halfH, bottom: point.y + halfH };
 }
 
@@ -1621,7 +1637,7 @@ function vehicleMarkerBox(point, vehicle) {
   const { label, direction, freeRide } = vehicleIconStyle(vehicle);
   if (!freeRide) return badgeBox(point, label, direction);
 
-  const half = 10 + BADGE_GAP_PX;
+  const half = 10 * busScale + BADGE_GAP_PX;
   return { left: point.x - half, right: point.x + half, top: point.y - half, bottom: point.y + half };
 }
 
