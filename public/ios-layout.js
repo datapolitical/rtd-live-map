@@ -10,7 +10,13 @@
     if (navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches)) return;
     var root = document.documentElement;
     root.classList.add("ios-webkit");
-    var setHeight = function () { root.style.setProperty("--ios-screen-height", window.outerHeight + "px"); };
+    // outerHeight alone can come back no taller than the page (seen on a real phone), which leaves the band
+    // unpainted; the screen's own height (long side when upright) is the floor.
+    var screenHeight = function () {
+      var long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
+      return window.innerHeight >= window.innerWidth ? long : short;
+    };
+    var setHeight = function () { root.style.setProperty("--ios-screen-height", Math.max(window.outerHeight, screenHeight()) + "px"); };
     setHeight();
     window.addEventListener("resize", setHeight);
     // The document must never scroll (overflow:hidden does not stop every case); keep keyboard and zoom working.

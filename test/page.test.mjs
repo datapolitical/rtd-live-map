@@ -71,20 +71,22 @@ test("coveredBottomPx: the part of a screen-tall map hidden by the toolbar, neve
 test("ios-layout.js: only iOS browsers get the class and screen height; Home Screen mode and others keep the plain layout", async () => {
   const { default: vm } = await import("node:vm");
   const code = read("public/ios-layout.js");
-  const run = ({ touchCallout, standalone = false }) => {
+  const run = ({ touchCallout, standalone = false, outerHeight = 874 }) => {
     const classes = new Set(), props = {}, listeners = {};
     const window = {
-      CSS: { supports: (p) => touchCallout && p === "-webkit-touch-callout" }, outerHeight: 874,
+      CSS: { supports: (p) => touchCallout && p === "-webkit-touch-callout" }, outerHeight, innerWidth: 402, innerHeight: 654,
       addEventListener: (n, f) => { listeners[n] = f; }, scrollY: 0, scrollX: 0, scrollTo() {}, matchMedia: () => ({ matches: standalone })
     };
     const document = { documentElement: { classList: { add: (c) => classes.add(c) }, style: { setProperty: (k, v) => { props[k] = v; } } }, activeElement: null };
-    vm.runInNewContext(code, { window, document, CSS: window.CSS, navigator: { standalone }, matchMedia: window.matchMedia });
+    vm.runInNewContext(code, { window, document, CSS: window.CSS, navigator: { standalone }, matchMedia: window.matchMedia, screen: { width: 402, height: 874 } });
     return { classes, props, listeners };
   };
   const ios = run({ touchCallout: true });
   assert.ok(ios.classes.has("ios-webkit"));
   assert.equal(ios.props["--ios-screen-height"], "874px");
   assert.ok(ios.listeners.resize && ios.listeners.scroll);
+  // an outerHeight no taller than the page must not shrink the page below the screen
+  assert.equal(run({ touchCallout: true, outerHeight: 654 }).props["--ios-screen-height"], "874px");
   assert.equal(run({ touchCallout: false }).classes.size, 0);
   assert.equal(run({ touchCallout: true, standalone: true }).classes.size, 0);
 });
