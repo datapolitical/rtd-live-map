@@ -6,6 +6,11 @@
 // Kill switch: /sw-off existing on the site, or ?sw=off in the address (remembered; ?sw=on undoes it),
 // unregisters the helper and empties its caches.
 
+// Test addresses compare two ways of opening the page: "direct" (A: no service worker at all) and
+// "routes" (B: a service worker whose static routes answer the page and its files without starting it).
+export const OPEN_TEST = "direct";
+export const OPEN_LABEL = OPEN_TEST === "routes" ? "B" : "A";
+
 const STALE_MS = 24 * 3600 * 1000;
 const OFF_KEY = "rtd-sw-off";
 const RELOAD_KEY = "rtd-sw-reloaded-at";

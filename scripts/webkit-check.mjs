@@ -118,7 +118,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     const shown = await page.locator("#map-build").innerText();
     const barText = await page.locator("#map-status").innerText();
     extras.bar = barText;
-    if (!/^z\d+(\.\d)? · [0-9a-f]{7} · /.test(barText.replace(/\s+/g, " "))) extras.notes.push(`FAIL bottom bar reads "${barText}", not "z<zoom> · <hash> · ..."`);
+    if (!/^z\d+(\.\d)? [AB] · [0-9a-f]{7} · /.test(barText.replace(/\s+/g, " "))) extras.notes.push(`FAIL bottom bar reads "${barText}", not "z<zoom> <A|B> · <hash> · ..."`);
     await page.screenshot({ path: out("bottom-hash-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
     await page.locator("#map-build").tap();
     await page.waitForFunction(() => document.getElementById("map-build").dataset.copied === "yes", null, { timeout: 3000 });
@@ -200,6 +200,10 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
       await pg.waitForTimeout(1200);
     };
     await open("/");
+    // The open-test addresses (A: no worker, B: static routing) never tag responses, so this comparison does not apply;
+    // scripts/open-check.mjs measures them instead.
+    const openTest = await pg.evaluate(() => window.__openTest || null);
+    if (openTest) throw new Error(`skipped: this is open test "${openTest}"`);
     await pg.evaluate(() => (navigator.serviceWorker ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 15000))]) : null)).catch(() => {});
     await pg.waitForTimeout(1500);
     await open("/?perf=1");
@@ -218,7 +222,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     pg.removeAllListeners("response");
     await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);
   } catch (error) {
-    extras.notes.push(`FAIL cold check: ${error.message.split("\n")[0]}`);
+    extras.notes.push(`${/^skipped/.test(error.message) ? "cold check" : "FAIL cold check"}: ${error.message.split("\n")[0]}`);
   }
 
   try {

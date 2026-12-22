@@ -7,7 +7,7 @@ import { isAtFacility } from "/facility.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker } from "/freeride.mjs";
-import { startOffline, updateNow } from "/offline.mjs";
+import { startOffline, updateNow, OPEN_TEST, OPEN_LABEL } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
@@ -248,7 +248,9 @@ const zoomLabel = () => {
   const z = Math.round(map.getZoom() * 10) / 10;
   return `z${Number.isInteger(z) ? z : z.toFixed(1)}`;
 };
-const showZoom = () => { zoomEl.textContent = zoomLabel(); };
+// "A" or "B" after the zoom: which way this test address opens the page (see OPEN_TEST in offline.mjs).
+const showZoom = () => { zoomEl.textContent = `${zoomLabel()} ${OPEN_LABEL}`; };
+window.__openTest = OPEN_TEST;
 showZoom();
 map.on("zoomend", showZoom);
 
@@ -2138,9 +2140,10 @@ if (window.__early?.ws) {
 
 const SOCKET_STATES = ["connecting", "open", "closing", "closed"];
 // Tiles the offline helper answered from its cache and from the network (it counts since it last started).
+// Not under static routing (test B): the message would start the worker, and the tiles never reach it anyway.
 function helperStats() {
   const worker = navigator.serviceWorker?.controller;
-  if (!worker) return Promise.resolve(null);
+  if (!worker || OPEN_TEST === "routes") return Promise.resolve(null);
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     const timer = setTimeout(() => resolve(null), 400);
@@ -2151,8 +2154,10 @@ function helperStats() {
 
 // Kept fresh in the background so the copy (which must happen inside the tap) can use it at once.
 let helperSnapshot = null;
-setTimeout(() => helperStats().then((stats) => { helperSnapshot = stats; }), 4000);
-setInterval(() => helperStats().then((stats) => { helperSnapshot = stats; }), 15_000);
+if (OPEN_TEST !== "routes") {
+  setTimeout(() => helperStats().then((stats) => { helperSnapshot = stats; }), 4000);
+  setInterval(() => helperStats().then((stats) => { helperSnapshot = stats; }), 15_000);
+}
 
 function timingLines(helper) {
   const rounded = (value) => (Number.isFinite(value) && value >= 0 ? `${Math.round(value)} ms` : "n/a");
@@ -2163,6 +2168,10 @@ function timingLines(helper) {
       `page request: DNS ${rounded(nav.domainLookupEnd - nav.domainLookupStart)}, connect ${rounded(nav.connectEnd - nav.connectStart)}, TLS ${nav.secureConnectionStart ? rounded(nav.connectEnd - nav.secureConnectionStart) : "n/a"}, first byte ${rounded(nav.responseStart - nav.requestStart)} (at ${rounded(nav.responseStart)}), HTML done ${rounded(nav.responseEnd)}, protocol ${nav.nextHopProtocol || "n/a"}`
     );
   }
+  // How the page was opened (test address): which way, and what the navigation says about the worker's part.
+  lines.push(`open test: ${OPEN_TEST}`);
+  const text = (value) => (typeof value === "string" && value ? value : "n/a");
+  lines.push(`navigation worker: workerStart ${rounded(nav?.workerStart)}, workerRouterEvaluationStart ${rounded(nav?.workerRouterEvaluationStart)}, workerCacheLookupStart ${rounded(nav?.workerCacheLookupStart)}, workerMatchedRouterSource ${text(nav?.workerMatchedRouterSource)}, workerFinalRouterSource ${text(nav?.workerFinalRouterSource)}`);
   const mark = (name) => performance.getEntriesByName(name, "mark")[0]?.startTime;
   lines.push(`tiles: first ${rounded(mark("first-tile"))}, all visible ${rounded(mark("tiles-loaded"))} after navigation start`);
   const tiles = (performance.getEntriesByType?.("resource") || []).filter((r) => /\.tile\.openstreetmap\.org/.test(r.name));
@@ -2170,7 +2179,7 @@ function timingLines(helper) {
     const durations = tiles.map((r) => r.duration).sort((a, b) => a - b);
     lines.push(`tile requests: ${tiles.length}, median ${rounded(durations[Math.floor(durations.length / 2)])}, slowest ${rounded(durations[durations.length - 1])}`);
   }
-  lines.push(helper ? `tiles from the helper's cache: ${helper.tileFromCache}, from the network: ${helper.tileFromNetwork} (since it started ${new Date(helper.since).toISOString()})` : "tiles from the helper's cache: n/a (helper not running this page)");
+  lines.push(OPEN_TEST === "routes" ? "tiles from the helper's cache: n/a (tiles bypass the worker under static routing)" : helper ? `tiles from the helper's cache: ${helper.tileFromCache}, from the network: ${helper.tileFromNetwork} (since it started ${new Date(helper.since).toISOString()})` : "tiles from the helper's cache: n/a (helper not running this page)");
   const connection = navigator.connection;
   if (connection) lines.push(`connection: ${connection.effectiveType || "n/a"}, rtt ${connection.rtt ?? "n/a"} ms, downlink ${connection.downlink ?? "n/a"} Mb/s`);
   return lines;
