@@ -11,7 +11,7 @@ import { startOffline, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
-  cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, markerLook, statusPill,
+  cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, isUnrouted, markerLook, statusPill,
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
