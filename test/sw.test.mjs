@@ -297,7 +297,7 @@ test("cold=1 registers nothing and keeps the kill switch separate", () => {
   assert.match(readFileSync(path.join(root, "public/map.js"), "utf8"), /if \(COLD_LOAD\) return null/);
 });
 
-test("the gear menu's switch turns the helper off (unregistered, caches emptied, remembered) and on again", async () => {
+test("the gear menu's switch: off by default, on registers and is remembered, off unregisters and empties the caches", async () => {
   const saved = { localStorage: globalThis.localStorage, caches: globalThis.caches, fetch: globalThis.fetch };
   const navigatorBefore = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const store = new Map();
@@ -311,9 +311,11 @@ test("the gear menu's switch turns the helper off (unregistered, caches emptied,
     define("navigator", { serviceWorker: { getRegistrations: async () => (registered ? [{ unregister: async () => { registered = 0; } }] : []), register: async () => { registered = 1; } } });
     const { offlineOn, setOffline } = await import("../public/offline.mjs");
     await cacheStorage.open("assets");
-    assert.equal(offlineOn(), true);
+    assert.equal(offlineOn(), false, "off until the person turns it on");
+    await setOffline(true);
+    assert.deepEqual([offlineOn(), registered, store.get("rtd-sw-on")], [true, 1, "1"]);
     await setOffline(false);
-    assert.deepEqual([offlineOn(), registered, await cacheStorage.keys()], [false, 0, []]);
+    assert.deepEqual([offlineOn(), registered, await cacheStorage.keys(), store.has("rtd-sw-on")], [false, 0, [], false]);
     await setOffline(true);
     assert.deepEqual([offlineOn(), registered], [true, 1]);
   } finally {

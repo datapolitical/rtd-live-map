@@ -120,9 +120,9 @@ for (const prof of PROFILES) {
     try {
       cold.push(await load(page));
       if (i === 0) await page.screenshot({ path: path.join(outDir, `${prof.id}-cold.png`) });
-      // The offline helper installs after the first tiles land; wait for it, as a returning rider's phone would have.
-      await page.evaluate(() => (navigator.serviceWorker ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 15000))]) : null)).catch(() => {});
-      warm.push(await load(page)); // same context: HTTP cache and the offline helper are in place
+      // The saved copy is off by default, so a return visit relies on the browser's own cache; if a helper was turned on, wait for it.
+      await page.evaluate(async () => { if (navigator.serviceWorker && await navigator.serviceWorker.getRegistration()) await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 15000))]); }).catch(() => {});
+      warm.push(await load(page)); // same context: the browser's HTTP cache is in place
     } catch (e) { errors.push(`run ${i}: ${e.message.split("\n")[0]}`); await page.screenshot({ path: path.join(outDir, `${prof.id}-fail-${i}.png`) }).catch(() => {}); }
     await context.close();
   }

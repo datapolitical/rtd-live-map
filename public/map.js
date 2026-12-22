@@ -2272,8 +2272,8 @@ window.addEventListener("online", () => {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && snapshotAt === null) saveSnapshot(relay.state); });
 window.addEventListener("pagehide", () => { if (snapshotAt === null) saveSnapshot(relay.state); });
 
-// The offline helper (sw.js): opens the newest page from the server every time, its files from the phone's
-// cache, and the saved page only when the server cannot be reached.
+// The offline helper (sw.js), only when the person turned it on: opens the newest page from the server every time,
+// its files from the phone's cache, and the saved page only when the server cannot be reached. Off by default.
 startOffline({ builtAt: Date.parse(BUILD_TIME), commit: BUILD_COMMIT });
 
 // The gear menu's switch for it (after startOffline, which reads ?sw=off and ?sw=on from the address).

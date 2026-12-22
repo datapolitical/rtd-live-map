@@ -1,13 +1,18 @@
-// The page's side of the offline helper (sw.js). The helper opens the page from the server every time and
-// falls back to the phone's saved copy without a connection. Here: a page whose build is over 24 hours old, or
+// The page's side of the offline helper (sw.js). The helper is OFF unless the person turned it on (the gear
+// menu's "Keep a copy on this device", or ?sw=on). Switched on, it opens the page from the server every time and
+// falls back to the phone's saved copy without a connection. Switched off (the default), the page removes any
+// helper an earlier visit left, with its caches, and registers nothing. Here: a page whose build is over 24 hours old, or
 // one that can no longer read the relay (updateNow), asks the server whether there is another build and
 // reloads onto it, at most once a minute.
 //
-// Kill switch: /sw-off existing on the site, or ?sw=off in the address (remembered; ?sw=on undoes it),
+// Kill switch: /sw-off existing on the site, or ?sw=off in the address (?sw=on turns it on and remembers that),
 // unregisters the helper and empties its caches.
 
 const STALE_MS = 24 * 3600 * 1000;
-const OFF_KEY = "rtd-sw-off";
+// Set only when the person turns the saved copy on. The old setting (rtd-sw-off) was only ever written for "off", so
+// "never chose" and "chose on" looked the same; it is not read any more.
+const ON_KEY = "rtd-sw-on";
+const HELPER_CACHE = /^(assets|tiles|pages-)/;
 const RELOAD_KEY = "rtd-sw-reloaded-at";
 
 export async function stopOffline() {
@@ -15,6 +20,16 @@ export async function stopOffline() {
     for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
     for (const name of await caches.keys()) await caches.delete(name);
   } catch { /* nothing to remove */ }
+}
+
+// An earlier visit may have left the helper (it used to be on for everybody): remove it, only if there is one.
+async function removeLeftovers() {
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    const names = await caches.keys();
+    if (!registrations.length && !names.some((n) => HELPER_CACHE.test(n))) return;
+  } catch { return; }
+  await stopOffline();
 }
 
 // A real /sw-off file is not an HTML page (a host that answers every unknown path with the page does not count).
@@ -53,10 +68,10 @@ export function startOffline({ builtAt, commit: build } = {}) {
   if (location.protocol !== "https:" && location.hostname !== "localhost") return;
   const flag = new URLSearchParams(location.search).get("sw");
   try {
-    if (flag === "off") localStorage.setItem(OFF_KEY, "1");
-    if (flag === "on") localStorage.removeItem(OFF_KEY);
-    if (localStorage.getItem(OFF_KEY)) { stopOffline(); return; }
-  } catch { /* storage unavailable: carry on */ }
+    if (flag === "off") { localStorage.removeItem(ON_KEY); stopOffline(); return; }
+    if (flag === "on") localStorage.setItem(ON_KEY, "1");
+  } catch { /* storage unavailable: the helper stays off */ }
+  if (!offlineOn()) { whenIdle(() => removeLeftovers()); return; } // not chosen: no helper, and none left from before
 
   // ?cold=1: a measurement load. Register nothing; an installed helper passes this load straight to the network (sw.js).
   if (new URLSearchParams(location.search).has("cold")) return;
@@ -75,16 +90,16 @@ export function startOffline({ builtAt, commit: build } = {}) {
   else whenIdle(() => start().catch(() => {}));
 }
 
-/** Whether this browser can run the helper, and whether the rider has left it on (the checkbox in the gear menu). */
+/** Whether this browser can run the helper, and whether the rider has turned it on (the checkbox in the gear menu). */
 export const offlineSupported = () => "serviceWorker" in navigator;
 export function offlineOn() {
-  try { return !localStorage.getItem(OFF_KEY); } catch { return true; }
+  try { return localStorage.getItem(ON_KEY) === "1"; } catch { return false; }
 }
 
 /** The gear menu's switch: remembered on this phone, the same setting as ?sw=off and ?sw=on. */
 export async function setOffline(on) {
   try {
-    if (on) localStorage.removeItem(OFF_KEY); else localStorage.setItem(OFF_KEY, "1");
+    if (on) localStorage.setItem(ON_KEY, "1"); else localStorage.removeItem(ON_KEY);
   } catch { /* storage unavailable: applies to this visit only */ }
   if (!on) { await stopOffline(); return; }
   if (await killFileExists()) return;
