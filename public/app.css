@@ -481,20 +481,64 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   font-size: 12px;
 }
 
-/* The short commit; tapping it copies the debug text (see copyDebugInfo in map.js). */
+/* Copies the debug text (see copyDebugInfo in map.js) and shows the version. */
 .map-build {
-  display: inline;
-  margin: -8px;
-  padding: 8px;
-  border: 0;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  margin: 8px 0 0;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
   background: none;
-  color: inherit;
+  color: var(--text-bright);
   font: inherit;
-  line-height: inherit;
+  font-size: 13px;
   cursor: pointer;
-  pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* The debug strip: one slim line at the bottom left on the credit's line, as wide as its text. A tap anywhere on it copies the
+   debug text; the box reaches 7px above the line (the bar sits 8px higher) so it is easier to hit. */
+.map-debug {
+  position: absolute;
+  left: var(--edge-gap);
+  bottom: env(safe-area-inset-bottom);
+  z-index: 1000;
+  display: block;
+  box-sizing: border-box;
+  height: var(--credit-height);
+  min-width: 44px;
+  max-width: calc(100% - 2 * var(--edge-gap) - 8px - 190px);
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(11, 10, 9, 0.75);
+  color: var(--muted);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-size: 11px;
+  line-height: var(--credit-height);
+  text-align: left;
+  white-space: nowrap;
+  overflow: visible;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.map-debug::before {
+  content: "";
+  position: absolute;
+  inset: -7px 0 0 0;
+}
+.map-debug > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-debug[data-copied="yes"] { color: var(--text-bright); }
+.map-debug[data-copied="no"] { color: var(--urgent); }
+.map-debug-off .map-debug { display: none; }
 
 .map-status[data-state="error"] {
   color: var(--urgent);

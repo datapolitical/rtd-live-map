@@ -255,10 +255,10 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     await ready();
     await page.locator("#map-options-toggle").tap();
     await page.waitForSelector("#map-options-panel:not([hidden])", { timeout: 5000 });
-    const shown = await page.locator("#map-build").innerText();
+    const shown = (await page.locator("#map-build").innerText()).replace(/^Copy debug info · /, "");
     const versionText = (await page.locator(".map-options-version").innerText()).replace(/\s+/g, " ").trim();
     extras.version = versionText;
-    if (!/^z\d+(\.\d)? · version [0-9a-f]{7}$/.test(versionText)) extras.notes.push(`FAIL the settings panel's last line reads "${versionText}", not "z<zoom> · version <hash>"`);
+    if (!/^z\d+(\.\d)? Copy debug info · [0-9a-f]{7}$/.test(versionText)) extras.notes.push(`FAIL the settings panel's last line reads "${versionText}", not "z<zoom>" and a "Copy debug info · <hash>" button`);
     await page.screenshot({ path: out("gear-402.png") });
     // The zoom buttons: off on a phone until the switch is on, then on top of the column.
     await page.locator("#opt-zoom-buttons").tap();

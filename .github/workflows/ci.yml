@@ -246,6 +246,10 @@ jobs:
         run: node scripts/pinch-check.mjs pinch-results
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - name: Debug strip along the bottom
+        run: node scripts/debug-strip-check.mjs debug-strip-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -253,6 +257,7 @@ jobs:
           path: |
             pinch-results/
             pinch-baseline/
+            debug-strip-results/
 
   # A saved page naming an old tile set (what a returning phone holds after a tile rebuild) must still draw tiles.
   stale-tiles:

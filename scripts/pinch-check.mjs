@@ -114,7 +114,7 @@ async function shots() {
   const browser = await webkit.launch();
   for (const scheme of ["light", "dark"]) {
     const { context, page } = await openMap(browser, { scheme, dpr: 3 });
-    await page.addStyleTag({ content: ".leaflet-marker-pane,.leaflet-shadow-pane,.leaflet-overlay-pane,.leaflet-control-container,.vehicle-card,.map-hub-strip,.map-find-chip,.map-find-button,.map-status,.map-options,header{visibility:hidden !important}" }).catch(() => {});
+    await page.addStyleTag({ content: ".leaflet-marker-pane,.leaflet-shadow-pane,.leaflet-overlay-pane,.leaflet-control-container,.vehicle-card,.map-hub-strip,.map-find-chip,.map-find-button,.map-status,.map-debug,.map-options,header{visibility:hidden !important}" }).catch(() => {});
     for (const z of [12.49, 13.51, 14.5]) {
       await page.evaluate(([c, zz]) => window.__leafletMap.setView(c, zz, { animate: false }), [CENTER, z]);
       await page.waitForFunction(() => { const t = [...document.querySelectorAll("#map .leaflet-tile")]; return t.length > 4 && t.every((i) => i.classList.contains("leaflet-tile-loaded")); }, null, { timeout: 25_000 }).catch(() => note(`z${z} ${scheme}: tiles not all loaded`));
