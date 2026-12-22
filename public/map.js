@@ -878,9 +878,9 @@ function keepSelectedInView() {
 
   // On screen but behind the card is the same as not on screen. The card
   // sits at the top, so this pushes the vehicle down clear of it rather than
-  // sideways.
+  // sideways. Less than the clearance below the card still hides part of the badge.
   const card = cardRect();
-  if (card && x > card.left && x < card.right && y > card.top && y < card.bottom) {
+  if (card && x > card.left && x < card.right && y > card.top && y < card.bottom + FOLLOW_CLEARANCE_PX - 1) {
     const below = card.bottom + FOLLOW_CLEARANCE_PX;
     y = below <= size.y - FOLLOW_MARGIN_PX ? below : card.top - FOLLOW_CLEARANCE_PX;
   }

@@ -317,7 +317,9 @@ for (const mode of ["light", "dark"]) {
       const under = await page.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); const b = document.getElementById("vehicle-card").getBoundingClientRect(); return `${e?.closest("[id]")?.id || ""} ${e?.className} at ${Math.round(x)},${Math.round(y)}, card ${Math.round(b.top)}-${Math.round(b.bottom)}`; }, again);
       await page.screenshot({ path: c.out(`step-${id}`) });
       await page.mouse.click(again.x, again.y);
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(900); // the stops arrive and the map finishes moving
+      const clear = await page.evaluate((want) => { let top = null; window.__leafletMap.eachLayer((l) => { if (l._vehicle?.id === want) top = l.getElement().querySelector(".vehicle-badge").getBoundingClientRect().top; }); return Math.round(top - document.getElementById("vehicle-card").getBoundingClientRect().bottom); }, id);
+      c.check(clear >= 0, `the card covers ${-clear} px of the selected vehicle ${id}`);
       const card = await page.locator("#vehicle-card").innerText();
       c.check(card.includes(id), `tapping where they overlap did not step to vehicle ${id}: tapped ${under}; the card reads ${card.replace(/\s+/g, " ").slice(0, 80)}`);
     }
