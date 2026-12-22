@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeStyle } from "../tiles/style.mjs";
+import { PALETTES, makeStyle } from "../tiles/style.mjs";
 import { variantPalette, VARIANTS } from "../tiles/variants.mjs";
 
 const opts = { tilesUrl: "x/{z}/{x}/{y}", glyphsUrl: "x/{fontstack}/{range}", stopsUrl: "x/stops.json" };
