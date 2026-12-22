@@ -756,8 +756,9 @@ async function findCheck(width) {
       // its visual viewport shrinks the same way. A real phone's keyboard was not tried.
       // A card is open beneath the panel on purpose: the results must stay above it.
       if (await page.evaluate(() => document.getElementById("vehicle-card").hidden)) await tapUntilCard(await openVehicleTargets());
-      if (await page.evaluate(() => !document.getElementById("vehicle-card").hidden)) await page.click("#vehicle-card-bar");
       await openSearchAndType("1");
+      // Opened from the page, not by a tap (a tap outside the panel closes it): the tallest card there can be under it.
+      await page.evaluate(() => { if (!document.getElementById("vehicle-card").hidden) document.getElementById("vehicle-card-bar").click(); });
       for (const height of [420, 300]) {
         await page.setViewportSize({ width, height });
         await page.waitForTimeout(600);
