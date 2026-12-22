@@ -17,7 +17,7 @@ the page works without it and has a TODO at the spot).
 | FreeRide shown as endpoint-coded dots (white for Union Station, black for Civic Center), offset to the side of the street | kept (which end comes from the headsign or the last few positions; waiting on relay for the relay's own FreeRide end) |
 | Vehicles with no route drawn as small dim dots | kept |
 | Position-age-unknown vehicles marked and worded plainly | kept |
-| Buses RTD gives no trip, with a guessed route: "15?" badge, dashed outline, same badge in station listings | kept (the guess comes from the relay) |
+| Buses RTD gives no route, with a guessed route: the normal badge with an orange ring, same in station listings; a guessed FreeRide is the FreeRide circle (or the plain unassigned marker until the relay names its end), ringed | kept (the guess and the end come from the relay) |
 | Tap a route badge in a station box (Union Station, Civic Center, Decatur): opens the same vehicle card as tapping the vehicle on the map, without folding or opening the box | new |
 | Settings gear in the left column under the locate button, same size and style | moved (was top right) |
 | Station boxes (Union Station, Civic Center): compact rounded boxes flush with the top edge (under the iPhone safe area), side by side to the right of the left control column | moved (was 52px down, with map showing above them) |
