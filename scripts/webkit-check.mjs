@@ -418,21 +418,36 @@ async function findCheck(width) {
     gearExpanded: document.getElementById("map-options-toggle").getAttribute("aria-expanded"),
     focused: document.activeElement?.id || ""
   }));
-  // A vehicle in the open part of the map (clear of the left column, the station boxes, the card and the status strip).
-  const openVehicleTarget = (ids) => page.evaluate((idList) => {
+  // Vehicles in the open part of the map (clear of the left column, the station boxes, the card and the status
+  // strip), each with nothing else drawn on top of it at its centre; a few, in case a tap lands on a count marker.
+  const openVehicleTargets = (ids) => page.evaluate((idList) => {
+    const out = [];
     for (const el of document.querySelectorAll(".vehicle-marker-wrap:not(.vehicle-unassigned):not(.vehicle-inferred) .vehicle-badge")) {
       const r = el.getBoundingClientRect();
-      if ((!idList || idList.includes(el.textContent.trim())) && r.width && r.left > 60 && r.right < innerWidth - 24 && r.top > Math.min(230, innerHeight / 2.2) && r.bottom < innerHeight - 70) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      if (idList && !idList.includes(el.textContent.trim())) continue;
+      if (!(r.width && r.left > 60 && r.right < innerWidth - 24 && r.top > Math.min(230, innerHeight / 2.2) && r.bottom < innerHeight - 70)) continue;
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      const top = document.elementFromPoint(x, y);
+      if (!top || !el.closest(".vehicle-marker-wrap")?.contains(top)) continue;
+      out.push({ x, y });
     }
-    return null;
+    return out.slice(0, 5);
   }, ids ?? null);
+  const tapUntilCard = async (targets) => {
+    for (const target of targets) {
+      await page.mouse.click(target.x, target.y);
+      try {
+        await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 2500 });
+        return true;
+      } catch { /* that tap opened nothing: try the next vehicle */ }
+    }
+    return false;
+  };
   // A card opened by a tap: clear of the search button by the edge gap, inside the window, above the status strip,
   // and (when the stops have loaded) a stop list that still has room to show some stops.
   const cardClearOfButton = async (label) => {
-    const target = await openVehicleTarget();
-    if (!target) { notes.push(`find at ${width}px: no vehicle in the open part of the map to tap for the card check (${label})`); return false; }
-    await page.mouse.click(target.x, target.y);
-    await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 5000 });
+    if (!(await tapUntilCard(await openVehicleTargets()))) { notes.push(`find at ${width}px: no tap on a vehicle in the open part of the map opened a card, so the card check did not run (${label})`); return false; }
     await page.waitForFunction(() => document.querySelector(".vehicle-card-stops-list") != null, null, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(500);
     const m = await page.evaluate(() => {
@@ -594,18 +609,11 @@ async function findCheck(width) {
 
     if (width === 402) {
       // With the filter on, a tap opens a card as usual; closing it keeps the filter and the line.
-      const target = await page.evaluate((idList) => {
-        for (const el of document.querySelectorAll(".vehicle-marker-wrap:not(.vehicle-unassigned):not(.vehicle-inferred) .vehicle-badge")) {
-          const r = el.getBoundingClientRect();
-          if (idList.includes(el.textContent.trim()) && r.width && r.left > 60 && r.right < innerWidth - 24 && r.top > 140 && r.bottom < innerHeight - 110) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        }
-        return null;
-      }, ids);
+      const targets = await openVehicleTargets(ids);
       let fleet = "";
-      if (!target) notes.push("find at 402px: no vehicle of the route in the open part of the map to tap");
+      if (!targets.length) notes.push("find at 402px: no vehicle of the route in the open part of the map to tap");
       else {
-        await page.mouse.click(target.x, target.y);
-        await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 5000 });
+        if (!(await tapUntilCard(targets))) throw new Error("a tap on a vehicle of the route, with the filter on, opened no card");
         fleet = (await page.locator(".vehicle-card-number").innerText()).replace(/\D+/g, " ").trim().split(" ")[0] || "";
         await page.waitForFunction(() => document.querySelector(".trip-route-line:not(.find-route-line)") != null, null, { timeout: 8000 }).catch(() => {});
         await page.waitForTimeout(300);
