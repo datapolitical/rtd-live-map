@@ -17,11 +17,12 @@ const list = JSON.parse(fs.readFileSync(listFile, "utf8"));
 const have = new Set(list.map((t) => t.x * 131072 + t.y));
 const lat = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
 const lon = (x, z) => (x / 2 ** z) * 360 - 180;
+// (an even x keeps the missing neighbour inside the same zoom 16 tile, so the stretched tile it shows through exists)
 // centre of coverage: a tile near Union Station; edge: the boundary between a covered tile and the missing one to its east
 const tx = (lo) => ((lo + 180) / 360) * 2 ** 17, ty = (la) => ((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * 2 ** 17;
 const ux = tx(-105.0), uy = ty(39.7527); // Union Station
 const mid = list.reduce((b, t) => (Math.hypot(t.x - ux, t.y - uy) < Math.hypot(b.x - ux, b.y - uy) ? t : b), list[0]);
-const edge = list.find((t) => !have.has((t.x + 1) * 131072 + t.y) && have.has((t.x - 1) * 131072 + t.y) && have.has(t.x * 131072 + t.y + 1) && have.has(t.x * 131072 + t.y - 1)) || list[0];
+const edge = list.find((t) => t.x % 2 === 0 && !have.has((t.x + 1) * 131072 + t.y) && have.has((t.x - 1) * 131072 + t.y) && have.has(t.x * 131072 + t.y + 1) && have.has(t.x * 131072 + t.y - 1)) || list[0];
 const MID = [lat(mid.y + 0.5, 17), lon(mid.x + 0.5, 17)];
 const EDGE = [lat(edge.y + 0.5, 17), lon(edge.x + 1, 17)]; // the line between the last covered tile and the missing one
 console.log("mid", MID, "edge", EDGE);
