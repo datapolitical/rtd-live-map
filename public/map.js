@@ -1184,7 +1184,8 @@ cardCloseEl.addEventListener("click", closeCard);
 // Tapping the map dismisses the card, the same gesture Leaflet's own
 // closePopupOnClick used to provide. Marker clicks don't reach here —
 // Leaflet stops propagation on them — so this can't fight the open.
-map.on("click", closeCard);
+let ignoreMapClicksUntil = 0; // set when a pick in the gear panel closes it (see findHost.closePanel)
+map.on("click", () => { if (performance.now() >= ignoreMapClicksUntil) closeCard(); });
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeCard();
@@ -2188,6 +2189,9 @@ const findHost = {
   closePanel: () => {
     optionsPanel.hidden = true;
     optionsToggle.setAttribute("aria-expanded", "false");
+    // The tap that picked a result lands where the panel was; on some touch stacks a trailing click then reaches
+    // the map and would close the card the pick just opened.
+    ignoreMapClicksUntil = performance.now() + 600;
   }
 };
 

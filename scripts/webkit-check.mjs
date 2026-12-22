@@ -551,7 +551,10 @@ async function findCheck(width) {
         if (busRows.some((r) => r.h < 43.5)) fail("a bus row is under 44px tall");
         await shot("results-bus");
         await page.locator("#map-find-results .map-find-bus").first().tap();
-        await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 8000 });
+        await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 8000 }).catch(async (error) => {
+          const state = await page.evaluate(() => ({ zoom: window.__leafletMap.getZoom(), selected: document.querySelectorAll(".vehicle-selected").length, cardHidden: document.getElementById("vehicle-card").hidden, panelHidden: document.getElementById("map-options-panel").hidden }));
+          throw new Error(`picking the bus did not open its card (${JSON.stringify(state)})`);
+        });
         await page.waitForTimeout(800);
         const opened = await page.evaluate(() => ({ card: document.querySelector(".vehicle-card-number")?.textContent || "", zoom: window.__leafletMap.getZoom(), selected: document.querySelectorAll(".vehicle-selected").length, panelHidden: document.getElementById("map-options-panel").hidden, focused: document.activeElement?.id || "" }));
         if (!opened.card.includes(fleet)) fail(`the card is for "${opened.card}", not ${fleet}`);
