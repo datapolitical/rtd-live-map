@@ -6,6 +6,9 @@ import { createFreeRideTracker, targetFromHeadsign } from "../public/freeride.mj
 
 const row = (id, extra = {}) => [id, extra.route ?? "15", extra.trip ?? `trip-${id}`, null, extra.lon ?? -104.99, extra.lat ?? 39.74, 90, 1000, ("occ" in extra ? extra.occ : 1), "stop-1", null, 4, extra.headsign ?? "Union Station"];
 const snapshot = (seq, list, extra = {}) => ({ v: 2, kind: "snapshot", seq, at: 5000, vehicles: { at: 1000, list, ...extra } });
+const NOW = () => 1_030_000; // 30 s after the vehicle time (1000 s) the snapshots above carry
+const tick = (seq) => ({ v: 2, kind: "tick", seq, at: 6000 });
+async function quiet(promise) { const original = console.error; console.error = () => {}; try { return await promise; } finally { console.error = original; } }
 // A delta row as the relay encodes it: position as micro-degree offsets from the last row, time as an offset from the feed time.
 const deltaRow = (old, next) => [next[0], next[1] === old[1] ? null : next[1], next[2] === old[2] ? null : next[2], next[3],
   Math.round((next[4] - old[4]) * 1e5), Math.round((next[5] - old[5]) * 1e5), next[6], next[7] - 1010, next[8], next[9] === old[9] ? null : next[9], next[10], next[11]];
@@ -128,6 +131,101 @@ test("relay: frames that arrived before the module loaded are applied in order, 
   early.sink(JSON.stringify({ v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1000, changed: [], seen: [] }));
   await settle();
   assert.deepEqual(states, [1, 2]);
+});
+
+test("relay: the HTTP snapshot fills an empty state and the socket's own snapshot then replaces it", async () => {
+  FakeSocket.all = [];
+  const early = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: null, snapSink: null };
+  const states = [];
+  let http = 0;
+  createRelay({ now: NOW, url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, onState: (s) => states.push([s.seq, s.vehicles.list.length]), onTrip() {}, onHttpSnapshot: () => http++ });
+  early.snapSink(JSON.stringify(snapshot(5, [row("a")])));
+  await settle();
+  assert.deepEqual(states, [[5, 1]]);
+  assert.equal(http, 1);
+  early.ws.open();
+  early.sink(JSON.stringify(snapshot(6, [row("a"), row("b")])));
+  await settle();
+  assert.deepEqual(states, [[5, 1], [6, 2]]);
+});
+
+test("relay: an HTTP snapshot that arrives after the socket's first message is dropped, and one that arrived before the module loaded is used", async () => {
+  FakeSocket.all = [];
+  const early = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: null, snapSink: null };
+  const states = [];
+  createRelay({ now: NOW, url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, onState: (s) => states.push(s.seq), onTrip() {} });
+  early.sink(JSON.stringify(snapshot(9, [row("a")])));
+  early.snapSink(JSON.stringify(snapshot(8, [row("a")])));
+  await settle();
+  assert.deepEqual(states, [9]);
+
+  const early2 = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: JSON.stringify(snapshot(3, [row("z")])), snapSink: null };
+  const states2 = [];
+  createRelay({ now: NOW, url: "wss://x/live/stream", early: early2, WebSocketImpl: FakeSocket, onState: (s) => states2.push(s.seq), onTrip() {} });
+  await settle();
+  assert.deepEqual(states2, [3]);
+  // Garbage or a non-snapshot over HTTP changes nothing.
+  const early3 = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: "not json", snapSink: null };
+  const states3 = [];
+  createRelay({ now: NOW, url: "wss://x/live/stream", early: early3, WebSocketImpl: FakeSocket, onState: (s) => states3.push(s.seq), onTrip() {} });
+  await settle();
+  assert.deepEqual(states3, []);
+});
+
+test("relay: an HTTP snapshot goes through the same guards: old, unreadable, other schema and late ones are never drawn", async () => {
+  const run = async (snap, { socketFirst = false, onState = () => {} } = {}) => {
+    FakeSocket.all = [];
+    const early = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: null, snapSink: null };
+    const seen = { states: [], http: 0, faults: 0, incompatible: 0, closed: false, alive: 0 };
+    const relay = createRelay({ now: NOW, url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, setTimer() {}, onState: (s) => { seen.states.push(s.seq); onState(s); }, onTrip() {}, onHttpSnapshot: () => seen.http++, onFault: () => seen.faults++, onIncompatible: () => seen.incompatible++, onAlive: () => seen.alive++ });
+    if (socketFirst) { early.ws.open(); early.sink(JSON.stringify(snapshot(9, [row("s")]))); await settle(); }
+    early.snapSink(typeof snap === "string" ? snap : JSON.stringify(snap));
+    await settle();
+    seen.closed = early.ws.readyState === 3;
+    return { seen, relay };
+  };
+  const fresh = (age) => ({ ...snapshot(5), vehicles: { at: NOW() / 1000 - age, list: [row("a")] } });
+  assert.deepEqual((await run(fresh(60))).seen.states, [5], "a snapshot 60 s old is drawn");
+  assert.equal((await run(fresh(60))).seen.alive, 0, "and is not the socket being alive");
+  assert.deepEqual((await run(fresh(181))).seen.states, [], "one older than the page's old-data limit is not drawn");
+  assert.deepEqual((await run(fresh(-30))).seen.states, [5], "a time in the future counts as now, not as old");
+  assert.deepEqual((await run({ ...snapshot(5), vehicles: { list: [row("a")] } })).seen.states, [], "no vehicle time: not known to be fresh, not drawn");
+  assert.deepEqual((await run({ ...snapshot(5), vehicles: { at: NOW() / 1000, list: [] } })).seen.states, [], "an empty list is not drawn");
+  for (const bad of ["not json", { ...snapshot(5), v: 3 }, { ...snapshot(5), vehicles: { at: NOW() / 1000, list: "x" } }, { ...snapshot(5), at: "x" }, tick(5)]) {
+    const { seen } = await run(bad);
+    assert.deepEqual([seen.states, seen.faults, seen.incompatible, seen.closed], [[], 0, 0, false], `unusable over HTTP: ignored without touching the socket (${JSON.stringify(bad).slice(0, 40)})`);
+  }
+  // after the socket's state, a late snapshot is never drawn, even a newer-looking one
+  const late = await run(fresh(1), { socketFirst: true });
+  assert.deepEqual(late.seen.states, [9]);
+  assert.equal(late.seen.http, 0);
+  // not even after that socket state was dropped (a fault): the HTTP answer is older than what was shown
+  FakeSocket.all = [];
+  const early = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: null, snapSink: null };
+  const states = [];
+  createRelay({ now: NOW, url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, setTimer() {}, onState: (s) => states.push(s.seq), onTrip() {} });
+  early.ws.open();
+  early.sink(JSON.stringify(snapshot(9, [row("s")])));
+  early.sink(JSON.stringify({ v: 2, kind: "update", seq: 12, at: 6000, vehiclesAt: 1001, changed: [], seen: [] })); // a gap: state dropped
+  await settle();
+  early.snapSink(JSON.stringify(fresh(1)));
+  await settle();
+  assert.deepEqual(states, [9]);
+  // a draw that throws is dropped without closing the socket, and the socket's snapshot is then drawn
+  const thrown = [];
+  const t = await quiet((async () => {
+    FakeSocket.all = [];
+    const e = { ws: new FakeSocket("wss://x/live/stream"), buf: [], sink: null, snap: null, snapSink: null };
+    const seq = [];
+    createRelay({ now: NOW, url: "wss://x/live/stream", early: e, WebSocketImpl: FakeSocket, setTimer() {}, onState: (s) => { seq.push(s.seq); if (s.seq === 5) throw new Error("boom"); }, onFault: () => thrown.push("fault"), onTrip() {} });
+    e.snapSink(JSON.stringify(fresh(1))); await settle();
+    const closedAfterHttp = e.ws.readyState === 3;
+    e.ws.open(); e.sink(JSON.stringify(snapshot(6, [row("a")]))); await settle();
+    return { seq, closedAfterHttp };
+  })());
+  assert.deepEqual(t.seq, [5, 6]);
+  assert.equal(t.closedAfterHttp, false);
+  assert.deepEqual(thrown, []);
 });
 
 test("relay: a trip request goes out on the open socket and its answer reaches onTrip; tripped replies and errors both arrive", async () => {

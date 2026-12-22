@@ -1,0 +1,121 @@
+name: tile-variants
+
+# Draws the dark map in a handful of brightness and saturation variants (tiles/variants.mjs), for the test page
+# /dark-options only: about 90 tiles per variant around two spots, zoom 14-16. The result is the asset variants.tar of the
+# release "tiles"; scripts/fetch-tiles.sh adds it to the deploy under /tiles/variants/<id>/<z>/<x>/<y>.webp. The main tile
+# set (tiles.tar) is not touched. Manual only.
+
+on:
+  workflow_dispatch:
+  # only so GitHub knows the workflow before it reaches the default branch; the jobs below run on a manual start
+  pull_request:
+    paths: [".github/workflows/tile-variants.yml"]
+
+permissions:
+  contents: read
+
+env:
+  EXTRACT_BBOX: "-105.36,39.44,-104.54,40.16"
+
+jobs:
+  extract:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      date: ${{ steps.date.outputs.date }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: date
+        run: echo "date=$(cat tiles/DATA_DATE)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ steps.date.outputs.date }}-district-z15
+      - name: Cut the district from the Protomaps daily build
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bin
+          gh release download v1.31.2 --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir bin
+          tar -xzf bin/*.tar.gz -C bin pmtiles
+          ./bin/pmtiles extract "https://build.protomaps.com/${{ steps.date.outputs.date }}.pmtiles" extract.pmtiles --bbox="$EXTRACT_BBOX" --maxzoom=15
+          ls -l extract.pmtiles
+
+  noop:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "nothing to draw on a pull request; start this workflow by hand"
+
+  render:
+    needs: extract
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ["var-a,var-b,var-c,var-d", "var-e,var-f,var-g,var-h", "var-i,var-j,var-k", "var-l,var-m,var-n"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ needs.extract.outputs.date }}-district-z15
+          fail-on-cache-miss: true
+      - name: Install renderer
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Bus stops from RTD's GTFS feed
+        run: |
+          mkdir -p gtfs
+          curl -fsSL --retry 3 -o gtfs.zip https://www.rtd-denver.com/files/gtfs/google_transit.zip
+          unzip -o -q gtfs.zip stops.txt routes.txt trips.txt stop_times.txt -d gtfs
+          python3 tiles/make-stops.py gtfs stops.json
+      - name: Draw this group
+        working-directory: tiles
+        env:
+          STYLES: ${{ matrix.group }}
+        run: |
+          node variants.mjs list ../variants-list.json
+          TILE_LIST=../variants-list.json node render.mjs ../extract.pmtiles ../fonts-src/fonts ../rendered ../stops.json
+      - run: tar -cf group.tar -C rendered $(cd rendered && ls -d var-*)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: group-${{ strategy.job-index }}
+          path: group.tar
+          compression-level: 0
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: render
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: group-*
+          path: groups
+      - name: Merge and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir merged
+          for f in groups/*/group.tar; do tar -xf "$f" -C merged; done
+          mkdir -p out
+          for d in merged/var-*; do mv "$d" "out/${d##*/var-}"; done
+          ls out
+          echo "files: $(find out -type f | wc -l)"; du -sh out
+          tar -cf variants.tar -C out .
+          ls -l variants.tar
+          gh release view tiles >/dev/null 2>&1 || { echo "release tiles does not exist"; exit 1; }
+          gh release upload tiles variants.tar --clobber

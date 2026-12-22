@@ -37,7 +37,7 @@ function makeSite(deploy) {
     const url = new URL(request.url);
     site.requests.push(url.origin === ORIGIN ? url.pathname : url.href);
     site.caches.push([url.pathname, init?.cache ?? request.cache]);
-    if (url.hostname.endsWith("tile.openstreetmap.org")) return new Response("tile:" + url.pathname, { status: 200, headers: { "content-type": "image/png" } });
+    if (url.pathname.startsWith("/tiles/img/")) return new Response("tile:" + url.pathname, { status: 200, headers: { "content-type": "image/png" } });
     const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
     try { return new Response(readFileSync(path.join(site.deploy.dist, rel)), { status: 200 }); } catch { return new Response("nope", { status: 404 }); }
   } };
@@ -192,17 +192,34 @@ test("map tiles: served stale while revalidating, only the last 300 kept", async
   const cacheStorage = makeCaches();
   const sw = startWorker(site, cacheStorage);
   await sw.install();
-  const tileUrl = (n) => `https://a.tile.openstreetmap.org/14/${n}/1.png`;
+  const tileUrl = (n) => `${ORIGIN}/tiles/img/light/14/${n}/1.webp`;
   const first = await sw.fetchEvent(tileUrl(0));
-  assert.ok(first.intercepted && first.text === "tile:/14/0/1.png");
+  assert.ok(first.intercepted && first.text === "tile:/tiles/img/light/14/0/1.webp");
   site.requests.length = 0;
   const again = await sw.fetchEvent(tileUrl(0)); // from the cache, refreshed behind it
-  assert.equal(again.text, "tile:/14/0/1.png");
+  assert.equal(again.text, "tile:/tiles/img/light/14/0/1.webp");
   assert.equal(site.requests.length, 1, "revalidated once in the background");
   for (let n = 1; n < 320; n++) await sw.fetchEvent(tileUrl(n));
   const kept = await (await cacheStorage.open("tiles")).keys();
   assert.equal(kept.length, 300);
   assert.ok(kept.some((r) => r.url === tileUrl(319)) && !kept.some((r) => r.url === tileUrl(1)), "the oldest tiles go first");
+});
+
+test("a tile request answered with an HTML page is never kept and comes back as a 404", async () => {
+  const site = makeSite(buildDeploy(A));
+  const cacheStorage = makeCaches();
+  const realFetch = site.fetch;
+  site.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(new URL(input, ORIGIN), init);
+    if (new URL(request.url).pathname.startsWith("/tiles/img/old/")) return new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } });
+    return realFetch(input, init);
+  };
+  const sw = startWorker(site, cacheStorage);
+  await sw.install();
+  const res = await sw.fetchEvent(`${ORIGIN}/tiles/img/old/dark/15/1/1.webp`);
+  assert.ok(res.intercepted);
+  assert.notEqual(res.text, "<html></html>");
+  assert.equal((await (await cacheStorage.open("tiles")).keys()).length, 0, "nothing kept");
 });
 
 test("a half-finished deploy (page from another build) is refused, so the old version keeps running", async () => {
@@ -253,9 +270,9 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   assert.ok(asset.intercepted);
   assert.equal(asset.source, "network");
   sw.sandbox.clientUrl = `${ORIGIN}/?cold=1`;
-  const tile = await sw.fetchEvent("https://a.tile.openstreetmap.org/14/1/1.png", { clientUrl: true });
+  const tile = await sw.fetchEvent(`${ORIGIN}/tiles/img/light/14/1/1.webp`, { clientUrl: true });
   assert.ok(tile.intercepted);
-  assert.deepEqual(site.requests, ["/", `/${mapJs}`, "https://a.tile.openstreetmap.org/14/1/1.png"], "every cold request went to the network");
+  assert.deepEqual(site.requests, ["/", `/${mapJs}`, "/tiles/img/light/14/1/1.webp"], "every cold request went to the network");
   assert.ok(site.caches.every(([, mode]) => mode === "no-store"), JSON.stringify(site.caches));
   // A module script's referrer can read "about:client" inside the worker: the page is found by its client id.
   const viaClient = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true });

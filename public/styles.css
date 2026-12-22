@@ -1,0 +1,50 @@
+/* Base map options page (/styles.html) only. */
+.styles-demo .styles-bar {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 8px;
+  right: 8px;
+  z-index: 1000;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(11, 10, 9, 0.92);
+  color: #e8e1d6;
+  font: 600 13px/1.2 "Noto Sans", system-ui, sans-serif;
+}
+.styles-demo .styles-bar select,
+.styles-demo .styles-bar button {
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid #4a443d;
+  background: #1a1815;
+  color: #e8e1d6;
+  font: 600 14px/1 "Noto Sans", system-ui, sans-serif;
+  padding: 0 10px;
+}
+.styles-demo .styles-bar select { flex: 1 1 auto; min-width: 0; }
+.styles-demo .leaflet-top.leaflet-left { top: 60px; }
+.styles-demo .styles-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  max-height: 42vh;
+  padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  background: rgba(11, 10, 9, 0.94);
+  color: #e8e1d6;
+  font: 12px/1.35 "Noto Sans", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+.styles-demo .styles-hint { margin: 0 0 6px; color: #b9b0a2; }
+.styles-demo .styles-scroll { overflow: auto; -webkit-overflow-scrolling: touch; }
+.styles-demo table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.styles-demo th, .styles-demo td { padding: 4px 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid #2c2822; }
+.styles-demo th:first-child, .styles-demo td:first-child { text-align: left; }
+.styles-demo th { font-weight: 600; color: #b9b0a2; }
+.styles-demo tr.current td:first-child { color: #e1bc86; font-weight: 700; }
+.styles-demo .leaflet-bottom { bottom: 42vh; }

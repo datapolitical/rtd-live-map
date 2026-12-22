@@ -1,0 +1,41 @@
+/* Dark map tuner page (/dark-tuner) only. The map fills the screen; the controls sit in a bottom panel of at most 40% of the height. */
+body.dark-tuner { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; margin: 0; overflow: hidden; background: #000; color: #e8e1d6; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.dark-tuner #map { position: absolute; inset: 0; background: #000; touch-action: none; }
+.dark-tuner .maplibregl-canvas { outline: none; }
+.dark-tuner.clean .dt-top, .dark-tuner.clean .dt-panel, .dark-tuner.clean .dt-status, .dark-tuner.clean .dt-flag { display: none; }
+.dark-tuner button { font: 600 14px/1 "Noto Sans", system-ui, sans-serif; color: #e8e1d6; background: #1a1815; border: 1px solid #4a443d; border-radius: 10px; min-height: 44px; min-width: 44px; padding: 0 12px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.dark-tuner button[aria-pressed="true"] { background: #e1bc86; color: #0b0a09; border-color: #e1bc86; }
+.dt-top { position: absolute; z-index: 20; top: 0; left: 0; right: 0; display: flex; gap: 6px; align-items: center; padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px 0; pointer-events: none; }
+.dt-top > * { pointer-events: auto; }
+.dt-zoom { display: flex; gap: 4px; }
+.dt-zoom button { min-width: 48px; background: rgba(14, 12, 10, 0.88); }
+.dt-zoom button[aria-pressed="true"] { background: #e1bc86; }
+.dt-compare { flex: 1 1 auto; background: rgba(14, 12, 10, 0.88); border-color: #e1bc86; color: #e1bc86; touch-action: none; }
+.dt-compare.held { background: #e1bc86; color: #0b0a09; }
+.dt-toggle { background: rgba(14, 12, 10, 0.88); }
+.dt-flag { position: absolute; z-index: 20; top: calc(env(safe-area-inset-top, 0px) + 58px); left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 999px; background: #e1bc86; color: #0b0a09; font: 700 13px/1 "Noto Sans", system-ui, sans-serif; pointer-events: none; }
+.dt-status { position: absolute; z-index: 15; left: 8px; right: 8px; top: calc(env(safe-area-inset-top, 0px) + 56px); margin: 0; font: 12px/1.3 "Noto Sans", system-ui, sans-serif; color: #8a7a64; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.dt-status:empty { display: none; }
+.dt-panel { position: absolute; z-index: 30; left: 0; right: 0; bottom: 0; max-height: 40vh; max-height: 40dvh; display: flex; flex-direction: column; background: #0b0a09; border-top: 1px solid #2a2622; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.dt-panel[hidden], .dt-panel.collapsed { display: none; }
+.dt-scroll { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px 10px 10px; touch-action: pan-y; }
+.dt-scroll h2 { margin: 10px 0 6px; font: 700 12px/1.2 "Noto Sans", system-ui, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: #b99a73; }
+.dt-sub { font-weight: 400; text-transform: none; letter-spacing: 0; color: #8a7a64; }
+.dt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dt-chips button { flex: 0 0 auto; }
+.dt-chips .dt-ver { display: inline-flex; }
+.dt-chips .dt-ver .dt-apply { border-radius: 10px 0 0 10px; }
+.dt-chips .dt-ver .dt-del { border-radius: 0 10px 10px 0; border-left: 0; min-width: 44px; padding: 0; }
+.dt-note { margin: 6px 0 0; font: 12px/1.35 "Noto Sans", system-ui, sans-serif; color: #b9ad9b; }
+.dt-sliders { display: flex; flex-direction: column; }
+.dt-row { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.dt-row label { flex: 0 0 108px; font: 600 13px/1.15 "Noto Sans", system-ui, sans-serif; color: #e8e1d6; }
+.dt-row input[type="range"] { flex: 1 1 auto; min-width: 0; height: 44px; margin: 0; touch-action: pan-y; accent-color: #e1bc86; }
+.dt-row output { flex: 0 0 42px; text-align: right; font: 700 13px/1 "Noto Sans", system-ui, sans-serif; color: #e1bc86; }
+.dt-row .dt-reset { flex: 0 0 44px; padding: 0; font-size: 18px; }
+.dt-row .dt-reset[disabled] { opacity: 0.35; }
+.dt-text { margin: 8px 0 0; padding: 8px; white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; color: #cfc4b3; background: #14120f; border: 1px solid #2a2622; border-radius: 8px; -webkit-user-select: text; user-select: text; }
+.dt-credit { margin: 8px 0 0; font: 11px/1.3 "Noto Sans", system-ui, sans-serif; color: #7c705f; }
+.dt-toast { position: fixed; z-index: 100; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); transform: translateX(-50%); max-width: calc(100vw - 24px); padding: 10px 16px; border-radius: 10px; background: #e1bc86; color: #0b0a09; font: 700 14px/1.2 "Noto Sans", system-ui, sans-serif; text-align: center; }
+.dt-toast[hidden] { display: none; }
+.maplibregl-marker { pointer-events: none; }

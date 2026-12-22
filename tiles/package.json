@@ -1,0 +1,11 @@
+{
+  "name": "own-tiles",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "maplibre-gl": "4.7.1",
+    "pmtiles": "4",
+    "playwright": "1",
+    "sharp": "0.33"
+  }
+}

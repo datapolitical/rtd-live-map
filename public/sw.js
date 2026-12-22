@@ -7,9 +7,9 @@
 //    reloads a page. The old build's files stay until the next open, for a page that is still loading them.
 //  - Opening the page asks the server first. The saved copy answers when there is no connection, on a server
 //    error, or after PAGE_WAIT_MS without an answer.
-//  - Fingerprinted files come from the cache (their names change with their content). Map tiles are cached too:
-//    stale while revalidate, the last 300 only, through the browser's normal HTTP cache so OSM's cache headers
-//    are honoured.
+//  - Fingerprinted files come from the cache (their names change with their content). Map tiles (/tiles/img/) are
+//    cached too: stale while revalidate, the last 300 only, through the browser's normal HTTP cache so the tiles'
+//    cache headers are honoured.
 //  - ?cold=1 in the address: that page and everything it requests bypass this helper's caches (see goStraight).
 //  - It never touches /live/ (the relay: WebSocket and everything else), its own files, or any other request.
 //
@@ -23,7 +23,7 @@ const PAGE_WAIT_MS = 4000;
 const FINGERPRINTED = new Set(BUILD.files);
 const HASHED = /\.[0-9a-f]{8}\.(?:m?js|css)$/; // a fingerprinted name of any build
 const stats = { tileFromCache: 0, tileFromNetwork: 0, since: Date.now() }; // for the page's debug copy
-const TILE_HOST = /^[abc]\.tile\.openstreetmap\.org$/;
+const TILE_PATH = "/tiles/img/"; // our own loose tiles (the zoom 16 archives are range requests: not ours)
 
 self.addEventListener("install", (event) => {
   event.waitUntil(prepare().then(() => self.skipWaiting()));
@@ -121,11 +121,11 @@ self.addEventListener("fetch", (event) => {
       return;
     }
     if (request.mode === "navigate" && url.pathname === "/") { event.respondWith(page(request)); event.waitUntil(prune()); }
+    else if (url.pathname.startsWith(TILE_PATH)) event.respondWith(tile(event, request));
     else if (FINGERPRINTED.has(url.pathname) || HASHED.test(url.pathname)) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : asset(request, url))));
     else if (coldSeen) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : fetch(request))));
     return;
   }
-  if (url.protocol === "https:" && TILE_HOST.test(url.hostname)) event.respondWith(tile(event, request));
 });
 
 async function page(request) {
@@ -149,13 +149,18 @@ async function asset(request, url) {
 function keepable(res) {
   return !!res && res.status === 200 && !res.redirected && ["basic", "cors", "default"].includes(res.type);
 }
+// A tile request must come back as an image: a host's fallback page (text/html) is not a tile, is never kept,
+// and is answered as the 404 it is so the page can see the tile is missing.
+const isImage = (res) => /^image\//i.test(res.headers.get("content-type") || "");
 
 async function tile(event, request) {
   if (await fromColdPage(event)) return fetch(request, { cache: "no-store" });
   const cache = await caches.open(TILES);
-  const hit = await cache.match(request.url);
+  let hit = await cache.match(request.url);
+  if (hit && !isImage(hit)) { await cache.delete(request.url); hit = undefined; }
   const refresh = fetch(request).then(async (res) => {
-    if (keepable(res)) {
+    if (res.ok && !isImage(res)) return new Response(null, { status: 404 });
+    if (keepable(res) && isImage(res)) {
       await cache.delete(request.url); // re-adding moves it to the end, so the oldest are dropped first
       await cache.put(request.url, res.clone());
       const keys = await cache.keys();

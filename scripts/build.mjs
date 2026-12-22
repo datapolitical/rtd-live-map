@@ -40,6 +40,13 @@ const STATIC_IMPORT = /(?:\bimport|\bexport)\s*(?:[^"'`;()]*?\sfrom\s*)?(["'])([
 export function build({ src, dist, commit, builtAt }) {
   rmSync(dist, { recursive: true, force: true });
   cpSync(src, dist, { recursive: true });
+  // The dark map tuner page draws the map in the browser with the very code that draws the tiles: those modules (and no
+  // copy of them) are put under /tile-style/ before the files are named, so they are fingerprinted like the rest.
+  const tilesSrc = path.resolve(src, "..", "tiles");
+  if (existsSync(path.join(src, "dark-tuner.js")) && existsSync(path.join(tilesSrc, "style.mjs"))) {
+    mkdirSync(path.join(dist, "tile-style"), { recursive: true });
+    for (const name of ["style.mjs", "color.mjs", "tuner.mjs"]) cpSync(path.join(tilesSrc, name), path.join(dist, "tile-style", name));
+  }
   const posix = (file) => path.relative(dist, file).split(path.sep).join("/");
   const files = walk(dist);
   const hashable = new Set(files.filter((f) => HASHED.test(f)).map(posix).filter((rel) => !UNHASHED.has(rel)));
@@ -102,6 +109,17 @@ export function build({ src, dist, commit, builtAt }) {
   const preload = moduleGraph(src, "map.js", resolveRef).map((rel) => `<link rel="modulepreload" href="/${finalName.get(rel)}" />`);
   html = html.replace("<!--modulepreload-->", preload.join("\n    "));
   writeFileSync(indexPath, html);
+  // The base map options page (/styles.html) names its scripts and stylesheets the same way.
+  const stylesPath = path.join(dist, "styles.html");
+  if (existsSync(stylesPath)) writeFileSync(stylesPath, rewrite("styles.html", readFileSync(stylesPath, "utf8")));
+
+  // The dark map options page (/dark-options.html) likewise.
+  const darkOptionsPath = path.join(dist, "dark-options.html");
+  if (existsSync(darkOptionsPath)) writeFileSync(darkOptionsPath, rewrite("dark-options.html", readFileSync(darkOptionsPath, "utf8")));
+
+  // The dark map tuner page (/dark-tuner.html) likewise.
+  const darkTunerPath = path.join(dist, "dark-tuner.html");
+  if (existsSync(darkTunerPath)) writeFileSync(darkTunerPath, rewrite("dark-tuner.html", readFileSync(darkTunerPath, "utf8")));
 
   // The offline helper: this deploy's commit and every fingerprinted file it should keep.
   const swPath = path.join(dist, "sw.js");
@@ -114,9 +132,17 @@ export function build({ src, dist, commit, builtAt }) {
   // Headers: security headers everywhere; Cache-Control per file, never stacked from two rules.
   const base = readFileSync(path.join(src, "_headers"), "utf8");
   const common = base.split(/\n\s*\n/)[0].split("\n").filter((line) => !/^\s*Cache-Control:/i.test(line)).join("\n");
-  const revalidate = ["/", "/index.html", "/sw.js", "/sw-off", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
+  const revalidate = ["/", "/index.html", "/styles.html", "/dark-options.html", "/dark-tuner.html", "/404.html", "/tile-version.txt", "/sw.js", "/sw-off", "/manifest.json", "/icons/*", "/vendor/leaflet/images/*"];
   const rules = [common];
   for (const p of revalidate) rules.push(`${p}\n  Cache-Control: no-cache`);
+  // The map tiles (fetched into dist/tiles after this build, see tiles/ and ci.yml): the loose images for a week,
+  // the zoom 16 archives (their names carry a hash of their contents) for good, the list that names them not at all.
+  rules.push("/tiles/img/*\n  Cache-Control: public, max-age=31536000, immutable");
+  rules.push("/tiles/pm/*\n  Cache-Control: public, max-age=31536000, immutable");
+  rules.push("/tiles/manifest/*\n  Cache-Control: no-cache");
+  rules.push("/tiles/variants/*\n  Cache-Control: no-cache");
+  // The tuner page's map library, vector data and fonts (fetched into dist/tuner-data after this build): revalidated, never fingerprinted.
+  rules.push("/tuner-data/*\n  Cache-Control: no-cache");
   for (const hashed of [...finalName.values()].sort()) rules.push(`/${hashed}\n  Cache-Control: public, max-age=31536000, immutable`);
   writeFileSync(path.join(dist, "_headers"), rules.join("\n\n") + "\n");
   return { files: Object.fromEntries(finalName), commit, builtAt };

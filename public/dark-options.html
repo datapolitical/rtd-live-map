@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#030303" />
+    <meta name="robots" content="noindex" />
+    <title>RTD Live Map: dark map options</title>
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/dark-options.css" />
+    <script defer src="/vendor/leaflet/leaflet.js"></script>
+    <script type="module" src="/dark-options.js"></script>
+  </head>
+  <body class="dark-options">
+    <header class="do-bar">
+      <div class="do-row" role="group" aria-label="Zoom">
+        <span class="do-label">Zoom</span>
+        <button type="button" data-zoom="14">14</button>
+        <button type="button" data-zoom="15">15</button>
+        <button type="button" data-zoom="16">16</button>
+      </div>
+      <div class="do-row" role="group" aria-label="Place">
+        <span class="do-label">Place</span>
+        <button type="button" data-spot="downtown">16th &amp; California</button>
+        <button type="button" data-spot="colfax">Colfax &amp; Broadway</button>
+      </div>
+      <div class="do-row do-statusrow">
+        <p class="do-status" id="do-status">Connecting to live vehicles...</p>
+        <button type="button" id="do-results-btn" class="do-jump">Results <span id="do-results-count">0 of 14</span></button>
+      </div>
+    </header>
+    <main id="do-panels"></main>
+    <section class="do-results" id="results" aria-labelledby="results-title">
+      <h2 id="results-title">Results</h2>
+      <p class="do-summary" id="do-summary">0 of 14 rated</p>
+      <ol class="do-ranking" id="do-ranking"></ol>
+      <p class="do-unrated" id="do-unrated"></p>
+      <button type="button" id="do-copy" class="do-copy">Copy my ratings</button>
+      <pre class="do-copytext" id="do-copytext" tabindex="0" aria-label="Your ratings as text, to select and copy"></pre>
+    </section>
+    <p class="do-credit">Map data from OpenStreetMap contributors via Protomaps. Vehicles are live.</p>
+    <div class="do-toast" id="do-toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

@@ -35,6 +35,7 @@ test("every local reference in dist exists and none names an unhashed script or 
     const rel = path.relative(dist, file);
     for (const ref of refs(readFileSync(file, "utf8"))) {
       if (!/^(\/(?!\/)|\.\.?\/)/.test(ref)) continue;
+      if (ref.startsWith("/tuner-data/")) { assert.equal(rel, "dark-tuner.html", `${rel} may not use /tuner-data/ (only the tuner page loads the map library)`); continue; } // fetched into dist after the build, on the tuner page only
       const target = ref.startsWith("/") ? path.join(dist, ref) : path.join(path.dirname(file), ref);
       assert.ok(existsSync(target), `${rel} references ${ref}, which is not in dist`);
       checked++;
@@ -114,5 +115,27 @@ test("sw.js is not fingerprinted, is revalidated, and lists this deploy's files 
   assert.deepEqual(build.files, Object.values(result.files).map((f) => "/" + f).sort());
   const text = readFileSync(path.join(dist, "_headers"), "utf8");
   assert.match(text, /\/sw\.js\n\s+Cache-Control: no-cache/);
-  assert.match(text, /connect-src[^;]*https:\/\/\*\.tile\.openstreetmap\.org/);
+  // Our own tiles are same-origin. The one outside host is OSM's, for the /styles page to measure it beside ours (fetch only: no img-src).
+  assert.doesNotMatch(text, /img-src[^;]*openstreetmap/);
+  assert.match(text, /connect-src[^;]*https:\/\/tile\.openstreetmap\.org/);
+  assert.match(text, /img-src[^;]*blob:/);
+  assert.match(text, /\/tiles\/img\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/);
+  assert.match(text, /\/tiles\/pm\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/);
+  assert.match(text, /\/tiles\/manifest\/\*\n\s+Cache-Control: no-cache/);
+});
+
+test("the search loads after the first vehicles: map.js reaches it by its fingerprinted name, the head does not preload it, and the offline file list has it", () => {
+  const { dist, result } = buildOnce();
+  const html = readFileSync(path.join(dist, "index.html"), "utf8");
+  const ui = result.files["find-ui.mjs"];
+  const find = result.files["find.mjs"];
+  assert.match(ui, /^find-ui\.[0-9a-f]{8}\.mjs$/);
+  const map = readFileSync(path.join(dist, result.files["map.js"]), "utf8");
+  assert.ok(map.includes(`import("/${ui}")`), "map.js should import the built search file by its fingerprinted name");
+  assert.ok(!/^\s*import\b[^;]*find-ui/m.test(map), "map.js must not import the search statically");
+  assert.ok(!html.includes(ui) && !html.includes(find), "the head must not preload the search");
+  assert.ok(readFileSync(path.join(dist, ui), "utf8").includes(`"./${find}"`), "find-ui.mjs should import find.mjs by its fingerprinted name");
+  const sw = readFileSync(path.join(dist, "sw.js"), "utf8");
+  const files = JSON.parse(/^const BUILD = (.*); \/\/ @build$/m.exec(sw)[1]).files;
+  assert.ok(files.includes(`/${ui}`) && files.includes(`/${find}`), "the offline helper should cache the search files");
 });

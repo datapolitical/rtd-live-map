@@ -25,6 +25,14 @@ default colour and still shows the relay's name for it.
 Tapping a bus sends its trip id over the same socket and the relay answers with the
 stops, from a 15-second shared cache or one call to RTD.
 
+A magnifying-glass button in the lower right opens a search box. Type a route (`15`, `bond`, `colfax`) to show only that
+route: the map fits to its buses, its line is drawn in both directions, and the bar
+along the bottom says how many are out and clears the filter. Type a fleet number
+(`6142`, two digits or more) to jump to that bus, wherever it is, and open its card. The
+search works on what the page already has, makes no request of its own, and is never
+remembered: a fresh open always shows everything. It is loaded after the first vehicles
+are drawn (or when the search button is first tapped), so it never delays them.
+
 It is built to be quick. The map draws at once at the last place you looked, or
 downtown. A tiny script in the page head opens the socket before anything else
 loads, and the first frame from the relay draws the vehicles. Nothing waits on your
@@ -41,6 +49,8 @@ page's WebSocket to the relay, and the Leaflet map library and the font are in
 - `public/relay.mjs` decodes the relay's messages (the only place that knows the wire format)
 - `public/display.mjs` is what the page says about a vehicle: badge, card text, delay bands, route lighting
 - `public/map.js` is the map itself
+- `public/find.mjs` is the search: which routes and buses a typed word matches, in what order, and which trips to ask for to draw a route's line (pure functions)
+- `public/find-ui.mjs` is the search box's glue: the results list, the chip, the route's line and the view to return to
 - `docs/parity.md` lists every feature of the older private map and where it stands here
 
 ## The relay contract
@@ -56,7 +66,7 @@ carries a `TODO(relay PR #1031)` comment and `docs/parity.md` lists it.
     node --test
 
 They cover the relay's messages, the card text, inferred buses, delay colours, route
-lighting, the Cloudflare function, and a check that nothing private has crept into
+lighting, the search, the Cloudflare function, and a check that nothing private has crept into
 the tree. No dependencies, no browser.
 
 `scripts/webkit-check.mjs` is the speed check. It needs Playwright and a deployed
@@ -75,7 +85,7 @@ the WebKit checks run against it (numbers and screenshots are uploaded as an art
 A push to `main` does not reach production until the real page has passed its checks:
 
 1. `test`: unit tests.
-2. `build`: `dist/` is built once and uploaded.
+2. `build`: `dist/` is built once, with the map tiles, and uploaded.
 3. `stage`: that `dist/` goes to a Pages preview deployment (branch `gate-main`), not production.
 4. `verify`: the WebKit checks (`scripts/webkit-check.mjs`, `scripts/stale-scenarios.mjs`, `scripts/guess-looks.mjs`) run against it.
 5. `production`: `scripts/deploy-gate.mjs` decides. Only if tests, build, staging and checks all
@@ -96,6 +106,31 @@ Emergency path: Actions, ci, Run workflow, branch `main`, tick `skip_checks`. Th
 the build still run; staging and the browser checks are skipped. Leave it unticked otherwise.
 
 To deploy by hand: `npm run build && npx wrangler pages deploy dist --project-name rtd-live-map`.
+(that serves the page without map tiles; the CI deploy adds them).
+
+## Map tiles
+
+The map draws its own tiles, in a light and a dark style that follow the phone's setting
+(`public/early-map.js`). They are made from OpenStreetMap data (the Protomaps daily build)
+by MapLibre GL in headless Chromium, cut into 512 px WebP files, for the part of the
+district within 1 km of RTD service (`public/tile-coverage.js`, made by
+`tiles/make-coverage.py` from RTD's GTFS and the district boundary). Outside that the map
+shows its plain background.
+
+- Zoom 10-15 are loose files under `/tiles/img/<style>/<z>/<x>/<y>.webp`.
+- Zoom 16 is packed into a few PMTiles archives under 25 MiB each (Cloudflare Pages' file
+  limit) at `/tiles/pm/<style>/`, named in `/tiles/manifest/<style>.json`. That file names one
+  small hashed index (`index-<hash>.json`, every tile's archive, byte offset and length)
+  that the page fetches when idle after its first paint, for the style in use; a zoom 16
+  tile is then one range request into its archive. Range requests work on the custom domains but not on
+  `*.pages.dev` (there the map stops at zoom 15).
+- Nothing is committed. The `tiles` workflow (Actions, Run workflow; also the first of each
+  month) draws everything and publishes it as the asset `tiles.tar` of the release `tiles`;
+  `scripts/fetch-tiles.sh` puts it into `dist/tiles` in every deploy. Normal pushes never
+  render tiles. On pull requests that touch `tiles/`, the workflow only draws a few dozen
+  tiles beside OpenStreetMap's for a look at the style (artifact `compare`).
+- `/styles.html` lets you pick a base map (OSM, ours light, ours dark) and times its first
+  screen on the device, cold and warm.
 
 The custom domain (live.chrisfnicholson.com) is added in the Cloudflare dashboard.
 
@@ -103,3 +138,18 @@ The custom domain (live.chrisfnicholson.com) is added in the Cloudflare dashboar
 
 Vehicle and stop data are RTD's. Map tiles and the yard outlines are
 OpenStreetMap contributors'. Route colours are from RTD's published GTFS.
+
+## Dark map tuner
+
+`/dark-tuner` (a test page, not linked from the map) draws the dark map live in the browser with MapLibre, from a small
+extract of central Denver, using the very style code that draws the tiles (`tiles/style.mjs`; the build copies it, with
+`tiles/tuner.mjs`, to `/tile-style/`). Sliders and presets change the palette at once; the live vehicles sit on top. The
+extract, MapLibre's CSP build and the fonts' glyph files are made by the `tuner-data` workflow into the release asset
+`tuner-data.tar`, which `scripts/fetch-tiles.sh` puts under `/tuner-data/` in the deploy; only this page loads them.
+
+The dark map that is drawn (`PALETTES.dark`) is the settings chosen on this page, the preset **Chosen** (`CHOSEN` in
+`tiles/tuner.mjs`). The 100% of every slider, and of every option on `/dark-options`, is the dark map as it was drawn before
+those settings were chosen, kept as `PALETTES.darkBaseline`; the preset **Before** is every slider at 100%, and the Compare
+button shows it while held. So a link such as `#m=44&s=76&h=50&c=48&p=120&r=75&b=100&n=83&z=87&l=95` still draws the same map,
+and the chosen settings are never applied twice. `test/tuner.test.mjs` checks that `PALETTES.dark` equals what the tuner makes
+of `CHOSEN`, layer by layer. After a change to the dark palette, run the `tiles` workflow to redraw the tiles.
