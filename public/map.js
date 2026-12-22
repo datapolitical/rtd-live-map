@@ -7,7 +7,7 @@ import { isAtFacility } from "/facility.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker, targetFromDirectionName } from "/freeride.mjs";
-import { startOffline, updateNow } from "/offline.mjs";
+import { offlineOn, offlineSupported, setOffline, startOffline, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
@@ -2145,9 +2145,15 @@ window.addEventListener("online", () => {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && snapshotAt === null) saveSnapshot(relay.state); });
 window.addEventListener("pagehide", () => { if (snapshotAt === null) saveSnapshot(relay.state); });
 
-// The offline helper (sw.js): opens the page from the phone's cache, fetches the next version in the
-// background and switches to it on the next open (at once if this build is over 24 hours old).
+// The offline helper (sw.js): opens the newest page from the server every time, its files from the phone's
+// cache, and the saved page only when the server cannot be reached.
 startOffline({ builtAt: Date.parse(BUILD_TIME), commit: BUILD_COMMIT });
+
+// The gear menu's switch for it (after startOffline, which reads ?sw=off and ?sw=on from the address).
+const saveMapInput = document.getElementById("opt-save-map");
+for (const id of ["opt-save-map-row", "opt-save-map-note"]) document.getElementById(id).hidden = !offlineSupported();
+saveMapInput.checked = offlineOn();
+saveMapInput.addEventListener("change", () => setOffline(saveMapInput.checked));
 
 // ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
 if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");

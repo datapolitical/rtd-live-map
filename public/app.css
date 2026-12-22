@@ -551,6 +551,10 @@ body.map-page {
   cursor: pointer;
 }
 
+.map-options-row[hidden] {
+  display: none;
+}
+
 .map-options-row input {
   width: 16px;
   height: 16px;
