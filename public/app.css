@@ -14,6 +14,8 @@
   /* The one gap between every map overlay and the screen edge or its neighbour. */
   --edge-gap: 8px;
   --control-size: 34px;
+  /* What shows where a map tile has not arrived yet (zooming out, fast pans): OpenStreetMap's land beige. */
+  --map-ground: #f2efe9;
 }
 
 /* Self-hosted so the map renders the same everywhere and needs no font host.
@@ -66,7 +68,7 @@ body.map-page {
 #map {
   position: absolute;
   inset: 0;
-  background: #0b0a09;
+  background: var(--map-ground);
 }
 
 /* Station vehicles collapse into compact screen-edge summaries while their
@@ -565,7 +567,7 @@ body.map-page {
 
 /* Dark-theme overrides for Leaflet's default (light) chrome. */
 .leaflet-container {
-  background: #0b0a09;
+  background: var(--map-ground);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
 }
 
