@@ -1195,9 +1195,9 @@ body.map-page {
   opacity: 0.65;
 }
 
-/* Tapping a bus lights up its route: every other route's vehicles fade. */
+/* Tapping a bus lights up its route: every other route's vehicles dim a little, still easy to read. */
 .vehicle-marker-wrap.vehicle-faded {
-  opacity: 0.22;
+  opacity: 0.9;
   transition: opacity 0.2s ease;
 }
 
