@@ -82,9 +82,11 @@ A push to `main` does not reach production until the real page has passed its ch
 
 A failed, skipped or cancelled step blocks production, and the run is red. Assertions and the
 stale-data scenarios block. A slow first-vehicle or tap-to-stops time is a warning unless it is
-far past its target (10 s and 4 s). If the live feed draws no vehicle at all (overnight, or the
-relay is down) and the page has no errors, that is a warning too, so a fix can still ship during
-an outage; the scripted stale-data scenarios still prove the page draws vehicles. A failed check
+far past its target (10 s and 4 s). If no vehicle is drawn and the page has no errors, `scripts/live-control.mjs` reads the live
+feed from Node and counts vehicles in the opening view: 3 or more fails the check (the feed has
+vehicles and this build did not draw them); fewer, or a feed that cannot be reached (overnight,
+relay down), is a warning, so a fix can still ship during an outage. Before any browser check, a
+plain GET of `/live/stream` on the staged deployment must return 426; anything else fails. A failed check
 is retried once, and the log and run summary say so. Runs on `main` queue rather than cancel,
 and a run whose commit is no longer the head of `main` does not deploy.
 

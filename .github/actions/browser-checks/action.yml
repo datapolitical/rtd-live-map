@@ -17,6 +17,21 @@ runs:
       shell: bash
     - run: npx playwright install --with-deps webkit
       shell: bash
+    # The staged or preview deployment must carry the live-stream function: a plain GET answers 426
+    # (WebSocket upgrade required). Anything else means the page has no live connection. No warning path.
+    - shell: bash
+      env:
+        CHECK_URL: ${{ inputs.url }}
+      run: |
+        code=000
+        for attempt in 1 2 3 4 5 6; do
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "${CHECK_URL%/}/live/stream" || true)
+          echo "attempt $attempt: GET /live/stream -> $code"
+          [ "$code" = "426" ] && exit 0
+          sleep 10
+        done
+        echo "::error::GET /live/stream returned $code, expected 426: the deployment has no live-stream function"
+        exit 1
     # Exit codes of webkit-check.mjs: 0 pass, 1 fail, 3 no live data drawn (a warning, not a block).
     # A failure is retried once, and the retry is announced in the log and the run summary.
     - id: run
