@@ -621,7 +621,7 @@ async function findCheck(width) {
     if (!gear.searchHidden || gear.searchExpanded !== "false") fail(`the search panel stayed open when the gear opened ${JSON.stringify(gear)}`);
     if (gear.focused === "map-find-input") fail("the box kept the cursor when the gear opened");
     if (gear.holdsSearch) fail("the gear panel still holds the search box");
-    if (gear.box.left < 8 || gear.box.top < 8 || gear.box.bottom > gear.innerHeight || gear.cut || gear.rows !== 5) fail(`the gear panel does not fit the screen or lost a row: ${JSON.stringify(gear)}`);
+    if (gear.box.left < 8 || gear.box.top < 8 || gear.box.bottom > gear.innerHeight || gear.cut || gear.rows !== 6) fail(`the gear panel does not fit the screen or lost a row: ${JSON.stringify(gear)}`);
     await openSearch();
     const both = await panelState();
     if (!both.gearHidden || both.gearExpanded !== "false" || both.focused !== "map-find-input") fail(`the gear panel stayed open when the search reopened ${JSON.stringify(both)}`);
