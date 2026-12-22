@@ -107,12 +107,11 @@ test("the head order: relay socket first, above every stylesheet; Leaflet and th
   assert.ok(at('rel="modulepreload"') < at('rel="stylesheet"'));
 });
 
-test("sw.js is not fingerprinted, is revalidated, and lists this deploy's files and commit", () => {
+test("sw.js is not fingerprinted and is revalidated: phones that hold the old helper recheck it", () => {
   const { dist, result } = buildOnce();
   const sw = readFileSync(path.join(dist, "sw.js"), "utf8");
-  const build = JSON.parse(/^const BUILD = (.*); \/\/ @build$/m.exec(sw)[1]);
-  assert.equal(build.commit, COMMIT);
-  assert.deepEqual(build.files, Object.values(result.files).map((f) => "/" + f).sort());
+  assert.equal(sw, readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), "the build leaves sw.js as it is");
+  assert.ok(!Object.values(result.files).includes("sw.js") && !Object.keys(result.files).includes("sw.js"));
   const text = readFileSync(path.join(dist, "_headers"), "utf8");
   assert.match(text, /\/sw\.js\n\s+Cache-Control: no-cache/);
   // Our own tiles are same-origin. The one outside host is OSM's, for the /styles page to measure it beside ours (fetch only: no img-src).
@@ -124,7 +123,7 @@ test("sw.js is not fingerprinted, is revalidated, and lists this deploy's files 
   assert.match(text, /\/tiles\/manifest\/\*\n\s+Cache-Control: no-cache/);
 });
 
-test("the search loads after the first vehicles: map.js reaches it by its fingerprinted name, the head does not preload it, and the offline file list has it", () => {
+test("the search loads after the first vehicles: map.js reaches it by its fingerprinted name, and the head does not preload it", () => {
   const { dist, result } = buildOnce();
   const html = readFileSync(path.join(dist, "index.html"), "utf8");
   const ui = result.files["find-ui.mjs"];
@@ -135,7 +134,4 @@ test("the search loads after the first vehicles: map.js reaches it by its finger
   assert.ok(!/^\s*import\b[^;]*find-ui/m.test(map), "map.js must not import the search statically");
   assert.ok(!html.includes(ui) && !html.includes(find), "the head must not preload the search");
   assert.ok(readFileSync(path.join(dist, ui), "utf8").includes(`"./${find}"`), "find-ui.mjs should import find.mjs by its fingerprinted name");
-  const sw = readFileSync(path.join(dist, "sw.js"), "utf8");
-  const files = JSON.parse(/^const BUILD = (.*); \/\/ @build$/m.exec(sw)[1]).files;
-  assert.ok(files.includes(`/${ui}`) && files.includes(`/${find}`), "the offline helper should cache the search files");
 });

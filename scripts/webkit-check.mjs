@@ -329,46 +329,42 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   }
 
   try {
-    // ?cold=1 against a normal repeat load: the cold load must fetch its assets from the network; the repeat
-    // must fetch only the page itself (always the newest from the server) and take its assets from the cache.
+    // The site has no offline helper. A new visitor gets no worker and no caches; a return visit takes the fingerprinted
+    // files (and tiles) from the browser's own cache, so only the small page and live data are fetched.
     const ctx = await browser.newContext({ viewport: { width: 402, height: 800 }, hasTouch: true, isMobile: true });
     const pg = await ctx.newPage();
-    // The offline helper tags what it answers (x-rtd-source: cache or network), so this reads where the page's own files came from.
-    const seen = [];
-    pg.on("response", (r) => {
-      const u = new URL(r.url());
-      if (u.origin !== new URL(url).origin) return;
-      if (!(r.request().isNavigationRequest() || /\.[0-9a-f]{8}\.(m?js|css)$/.test(u.pathname))) return;
-      seen.push({ page: r.request().isNavigationRequest(), n: u.pathname, source: (r.headers()["x-rtd-source"]) || "none" });
-    });
-    const sources = () => { const by = {}; for (const x of seen) { const k = x.page ? `page-${x.source}` : x.source; by[k] = (by[k] || 0) + 1; } seen.length = 0; return by; };
     const open = async (query) => {
-      seen.length = 0;
       await pg.goto(new URL(query, url).href, { waitUntil: "commit" });
       await pg.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null, null, { timeout: 20_000 });
       await pg.waitForTimeout(1200);
     };
-    await open("/");
-    await pg.evaluate(() => (navigator.serviceWorker ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 15000))]) : null)).catch(() => {});
-    await pg.waitForTimeout(1500);
+    const fetched = () => pg.evaluate(() => {
+      const rows = performance.getEntriesByType("resource").map((r) => ({ n: new URL(r.name).pathname, bytes: r.transferSize, body: r.decodedBodySize }));
+      const files = rows.filter((r) => /\.[0-9a-f]{8}\.(m?js|css)$/.test(r.n));
+      const tiles = rows.filter((r) => /^\/tiles\/img\//.test(r.n));
+      return { files: files.length, filesFetched: files.filter((r) => r.bytes > 0).map((r) => r.n), tiles: tiles.length, tilesFetched: tiles.filter((r) => r.bytes > 0).length };
+    });
+    const state = () => pg.evaluate(async () => ({ regs: (await navigator.serviceWorker.getRegistrations()).length, caches: (await caches.keys()).length, controlled: !!navigator.serviceWorker.controller }));
+    await open("/?perf=1"); // the same address twice, so the optional overlay file is not counted as new
+    await pg.waitForTimeout(12_000); // the old helper registered after the first tiles or 10 s
+    const fresh = await state();
     await open("/?perf=1");
-    const repeat = sources();
-    const repeatControlled = await pg.evaluate(() => !!navigator.serviceWorker?.controller);
+    const repeat = await fetched();
+    const repeatState = await state();
     await pg.screenshot({ path: out("overlay-warm-402.png") });
     await open("/?perf=1&cold=1");
-    const cold = sources();
     const coldLabel = (await pg.locator("#perf-overlay").innerText()).split("\n")[0];
     await pg.screenshot({ path: out("overlay-cold-402.png") });
-    extras.coldCheck = { repeatControlled, repeat, cold, coldLabel };
-    if (!repeatControlled) extras.notes.push("FAIL the offline helper did not control the repeat load");
-    if (!cold.network || cold.cache) extras.notes.push(`?cold=1 files by source (expected all network; not confirmed in WebKit, the worker logic is unit tested): ${JSON.stringify(cold)}`);
-    if (!repeat["page-network"] || !repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
+    extras.coldCheck = { fresh, repeat, repeatState, coldLabel };
+    if (fresh.regs || fresh.caches || fresh.controlled) extras.notes.push(`FAIL a new visitor has a worker or caches: ${JSON.stringify(fresh)}`);
+    if (repeat.filesFetched.length || !repeat.files) extras.notes.push(`FAIL a return visit fetched fingerprinted files again: ${JSON.stringify(repeat)}`);
+    if (repeatState.regs || repeatState.controlled) extras.notes.push(`FAIL a return visit has a worker: ${JSON.stringify(repeatState)}`);
+    if (repeat.tiles && repeat.tilesFetched) extras.notes.push(`return visit tiles fetched again: ${repeat.tilesFetched} of ${repeat.tiles}`);
     if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
-    pg.removeAllListeners("response");
     await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);
   } catch (error) {
-    if (error.noFirstVehicle && noData) extras.notes.push(`NO DATA: cold check needs a vehicle (${error.message.split("\n")[0]})`);
-    else extras.notes.push(`FAIL cold check: ${error.message.split("\n")[0]}`);
+    if (error.noFirstVehicle && noData) extras.notes.push(`NO DATA: return-visit check needs a vehicle (${error.message.split("\n")[0]})`);
+    else extras.notes.push(`FAIL return-visit check: ${error.message.split("\n")[0]}`);
   }
 
   try {
@@ -622,7 +618,7 @@ async function findCheck(width) {
     if (!gear.searchHidden || gear.searchExpanded !== "false") fail(`the search panel stayed open when the gear opened ${JSON.stringify(gear)}`);
     if (gear.focused === "map-find-input") fail("the box kept the cursor when the gear opened");
     if (gear.holdsSearch) fail("the gear panel still holds the search box");
-    if (gear.box.left < 8 || gear.box.top < 8 || gear.box.bottom > gear.innerHeight || gear.cut || gear.rows !== 6) fail(`the gear panel does not fit the screen or lost a row: ${JSON.stringify(gear)}`);
+    if (gear.box.left < 8 || gear.box.top < 8 || gear.box.bottom > gear.innerHeight || gear.cut || gear.rows !== 5) fail(`the gear panel does not fit the screen or lost a row: ${JSON.stringify(gear)}`);
     await openSearch();
     const both = await panelState();
     if (!both.gearHidden || both.gearExpanded !== "false" || both.focused !== "map-find-input") fail(`the gear panel stayed open when the search reopened ${JSON.stringify(both)}`);

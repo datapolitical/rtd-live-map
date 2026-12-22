@@ -7,7 +7,7 @@ import { isAtFacility } from "/facility.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker, targetFromDirectionName } from "/freeride.mjs";
-import { offlineOn, offlineSupported, setOffline, startOffline, updateNow } from "/offline.mjs";
+import { offlineHelperState, retireOldWorkerWhenIdle, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
@@ -2213,7 +2213,7 @@ const relay = createRelay({
   onFault: () => { lastUpdateAt = null; renderStatus(); }, // until a state is drawn again the bar must not say "now"
   onIncompatible: () => {
     // Another schema version: the page cannot read the relay. Say so, stop pretending to be live, and take the
-    // offline helper's update path (it fetches the new page and reloads onto it, at most once a minute).
+    // update path (it fetches the new page and reloads onto it, at most once a minute).
     needsReload = true;
     document.body.classList.add("showing-snapshot");
     renderStatus();
@@ -2272,15 +2272,8 @@ window.addEventListener("online", () => {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && snapshotAt === null) saveSnapshot(relay.state); });
 window.addEventListener("pagehide", () => { if (snapshotAt === null) saveSnapshot(relay.state); });
 
-// The offline helper (sw.js): opens the newest page from the server every time, its files from the phone's
-// cache, and the saved page only when the server cannot be reached.
-startOffline({ builtAt: Date.parse(BUILD_TIME), commit: BUILD_COMMIT });
-
-// The gear menu's switch for it (after startOffline, which reads ?sw=off and ?sw=on from the address).
-const saveMapInput = document.getElementById("opt-save-map");
-for (const id of ["opt-save-map-row", "opt-save-map-note"]) document.getElementById(id).hidden = !offlineSupported();
-saveMapInput.checked = offlineOn();
-saveMapInput.addEventListener("change", () => setOffline(saveMapInput.checked));
+// There is no offline helper any more. A phone that still has the old one gets it removed, quietly, after the first vehicles are drawn.
+retireOldWorkerWhenIdle();
 
 // ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
 if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");
@@ -2431,24 +2424,7 @@ if (window.__early?.ws) {
 }
 
 const SOCKET_STATES = ["connecting", "open", "closing", "closed"];
-// Tiles the offline helper answered from its cache and from the network (it counts since it last started).
-function helperStats() {
-  const worker = navigator.serviceWorker?.controller;
-  if (!worker) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    const timer = setTimeout(() => resolve(null), 400);
-    channel.port1.onmessage = (event) => { clearTimeout(timer); resolve(event.data); };
-    worker.postMessage({ type: "stats" }, [channel.port2]);
-  });
-}
-
-// Kept fresh in the background so the copy (which must happen inside the tap) can use it at once.
-let helperSnapshot = null;
-setTimeout(() => helperStats().then((stats) => { helperSnapshot = stats; }), 4000);
-setInterval(() => helperStats().then((stats) => { helperSnapshot = stats; }), 15_000);
-
-function timingLines(helper) {
+function timingLines() {
   const rounded = (value) => (Number.isFinite(value) && value >= 0 ? `${Math.round(value)} ms` : "n/a");
   const lines = [];
   const nav = performance.getEntriesByType?.("navigation")?.[0];
@@ -2464,13 +2440,12 @@ function timingLines(helper) {
     const durations = tiles.map((r) => r.duration).sort((a, b) => a - b);
     lines.push(`tile requests: ${tiles.length}, median ${rounded(durations[Math.floor(durations.length / 2)])}, slowest ${rounded(durations[durations.length - 1])}`);
   }
-  lines.push(helper ? `tiles from the helper's cache: ${helper.tileFromCache}, from the network: ${helper.tileFromNetwork} (since it started ${new Date(helper.since).toISOString()})` : "tiles from the helper's cache: n/a (helper not running this page)");
   const connection = navigator.connection;
   if (connection) lines.push(`connection: ${connection.effectiveType || "n/a"}, rtt ${connection.rtt ?? "n/a"} ms, downlink ${connection.downlink ?? "n/a"} Mb/s`);
   return lines;
 }
 
-function debugInfo(helper = null) {
+function debugInfo() {
   const ms = (value) => (value == null ? "n/a" : `${Math.round(value)} ms`);
   const marks = performance.getEntriesByType?.("mark") || [];
   const early = window.__early;
@@ -2484,9 +2459,9 @@ function debugInfo(helper = null) {
     `first message: ${ms(firstMessageAt)} after navigation start`,
     `http snapshot: ${httpSnapshotAt === null ? (early?.snap != null ? "arrived but the socket was first (dropped)" : "none (not arrived, or the relay has no endpoint yet)") : `drawn at ${ms(httpSnapshotAt)}`}, fetch ${ms(performance.getEntriesByName("snapshot-http-start", "mark")[0]?.startTime)} to ${ms(performance.getEntriesByName("snapshot-http-done", "mark")[0]?.startTime)}`,
     `first vehicles drawn: ${ms(perf.firstVehicle)} after navigation start`,
-    `load: ${COLD_LOAD ? "COLD (no helper, no snapshot)" : "normal"}`,
+    `load: ${COLD_LOAD ? "COLD (no snapshot)" : "normal"}`,
     `snapshot on screen: ${snapshotAt === null ? "no" : `yes, saved ${new Date(snapshotAt).toISOString()}`}`,
-    `offline helper: ${navigator.serviceWorker?.controller ? "running this page" : "not running this page"}`,
+    `offline helper: ${offlineHelperState()}`,
     `early socket started: ${ms(early?.t0)} after navigation start`
   ];
   if (marks.length) lines.push(`performance marks: ${marks.map((mark) => `${mark.name}=${Math.round(mark.startTime)}`).join(", ")}`);
@@ -2496,7 +2471,7 @@ function debugInfo(helper = null) {
     `last relay update: ${lastUpdateAt === null ? "none yet" : `${new Date(lastUpdateAt).toISOString()} (${Math.round((Date.now() - lastUpdateAt) / 1000)} s ago)`}`,
     `vehicles: ${lastDrawnCount} drawn, ${lastHiddenCount} hidden, ${(lastVehicleCount ?? 0) + lastHiddenCount} total`,
     `expanded hubs: ${expandedHubs.size ? [...expandedHubs].join(", ") : "none"}`,
-    ...timingLines(helper),
+    ...timingLines(),
     `viewport: ${innerWidth}x${innerHeight} @${window.devicePixelRatio}x`,
     `user agent: ${navigator.userAgent}`,
     `standalone: ${navigator.standalone === true || matchMedia("(display-mode: standalone)").matches ? "yes (home screen)" : "no"}`
@@ -2523,8 +2498,7 @@ async function copyText(text) {
 
 let copiedTimer = null;
 async function copyDebugAndSay() {
-  const ok = await copyText(debugInfo(helperSnapshot)); // sync: Safari wants the copy inside the tap
-  helperStats().then((stats) => { helperSnapshot = stats; });
+  const ok = await copyText(debugInfo()); // sync: Safari wants the copy inside the tap
   const word = ok ? "Copied" : "Copy failed";
   for (const el of [buildEl, debugEl]) el.dataset.copied = ok ? "yes" : "no";
   buildEl.textContent = word;
