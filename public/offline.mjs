@@ -86,3 +86,8 @@ export function startOffline({ builtAt } = {}) {
   if (stale && !recentlyReloaded) start().catch(() => {}); // old build: do not wait for the tiles
   else whenIdle(() => start().catch(() => {}));
 }
+
+/** Fetch the newest page now and switch to it (the same path an over-24-hour-old build takes at start). */
+export function updateNow() {
+  startOffline({ builtAt: 0 });
+}

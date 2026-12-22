@@ -168,6 +168,6 @@ test("status bar words: age always, reconnecting when the socket is down, never 
   assert.match(old.title, /269 of 355 vehicles/);
   assert.doesNotMatch(old.text, /\d+ ?(of|\/) ?\d+|vehicles/);
   const down = statusPill({ ageSeconds: 2, socketDown: true, shown: 5, total: 5 });
-  assert.equal(down.text, "Reconnecting…");
+  assert.equal(down.text, "Retrying…");
   assert.equal(down.state, "error");
 });
