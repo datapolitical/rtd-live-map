@@ -104,6 +104,37 @@ body:has(.vehicle-card:not([hidden])) .map-find-chip {
   display: none;
 }
 
+/* What was just picked: the bar wears the same bright ring as the picked vehicle on the map, and glows once when it
+   opens or changes, so it is clear that the tap did something. No size or position changes. */
+.vehicle-card,
+.map-find-chip {
+  border-color: var(--text-bright);
+  box-shadow: 0 0 0 1px var(--text-bright), 0 2px 12px rgba(0, 0, 0, 0.45);
+  animation: bar-picked 900ms ease-out;
+}
+
+@keyframes bar-picked {
+  from {
+    box-shadow: 0 0 0 3px var(--text-bright), 0 0 26px 6px rgba(245, 214, 160, 0.75);
+  }
+}
+
+/* The stations' line lights up once as it folds, so the eye can follow where the boxes went. */
+@keyframes hub-folded {
+  from {
+    border-color: var(--text-bright);
+    background: rgba(74, 60, 40, 0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vehicle-card,
+  .map-find-chip,
+  .map-hub-strip-folded {
+    animation: none !important;
+  }
+}
+
 /* Along the top. At rest: the stations in view side by side, each its name, how many are there, and every
    badge, wrapped onto as many rows as it takes. A tap on one opens its whole list. */
 .map-hub-strip {
@@ -207,6 +238,7 @@ body:has(.vehicle-card:not([hidden])) .map-find-chip {
 /* All folded: one slim line. */
 .map-hub-strip-folded {
   min-height: 0;
+  animation: hub-folded 900ms ease-out;
 }
 
 /* One station picked: its whole list, badges large enough to tap; the others folded under it. */

@@ -1022,8 +1022,10 @@ function openCard(key, marker) {
   selectedRoute = displayRouteId(vehicle);
   followSelected = true;
   startCardTrip(vehicle);
+  const wasOpen = !cardEl.hidden;
   cardEl.hidden = false;
   cardEl.scrollTop = 0;
+  if (wasOpen) for (const glow of cardEl.getAnimations?.() ?? []) glow.cancel(), glow.play(); // another vehicle: glow again
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
