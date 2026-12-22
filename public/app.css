@@ -1265,11 +1265,11 @@ body.map-page {
   left: calc(100% + var(--edge-gap));
   width: min(300px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - var(--control-size) - 3 * var(--edge-gap)));
   max-height: calc(100dvh - 190px);
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   padding: 10px 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: rgba(11, 10, 9, 0.94);
@@ -1284,6 +1284,7 @@ body.map-page {
 /* 16px or more, so iOS does not zoom the page when the field is focused. */
 .map-find-input {
   display: block;
+  flex: none;
   width: 100%;
   height: 44px;
   margin: 0;
@@ -1305,6 +1306,15 @@ body.map-page {
 .map-find-input:focus {
   border-color: var(--text-bright);
   outline: none;
+}
+
+/* The box stays put; only the results scroll, above the keyboard. */
+.map-find-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .map-find-results:not(:empty) {

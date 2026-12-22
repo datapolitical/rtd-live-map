@@ -713,17 +713,20 @@ async function findCheck(width) {
       await page.waitForTimeout(600);
       const short = await page.evaluate(() => {
         const panel = document.getElementById("map-find-panel");
+        const results = document.getElementById("map-find-results");
         const rows = [...panel.querySelectorAll(".map-find-row")];
-        panel.scrollTop = panel.scrollHeight;
+        results.scrollTop = results.scrollHeight;
         const vv = window.visualViewport;
         const bottom = vv ? vv.offsetTop + vv.height : innerHeight;
         const box = panel.getBoundingClientRect();
         const last = rows.at(-1)?.getBoundingClientRect();
-        return { panelBottom: box.bottom, panelTop: box.top, bottom, innerHeight, scrolls: panel.scrollHeight > panel.clientHeight + 1, lastBottom: last ? last.bottom : null, rows: rows.length, input: document.getElementById("map-find-input").getBoundingClientRect().bottom, focused: document.activeElement?.id || "" };
+        const input = document.getElementById("map-find-input").getBoundingClientRect();
+        return { panelBottom: box.bottom, panelTop: box.top, bottom, innerHeight, scrolls: results.scrollHeight > results.clientHeight + 1, lastBottom: last ? last.bottom : null, rows: rows.length, inputTop: input.top, inputBottom: input.bottom, focused: document.activeElement?.id || "" };
       });
       if (short.panelBottom > short.bottom + 0.5) fail(`the panel runs below the visual viewport: ${JSON.stringify(short)}`);
       if (short.rows >= 5 && !short.scrolls) fail(`the results do not scroll in a short window: ${JSON.stringify(short)}`);
       if (short.lastBottom != null && short.lastBottom > short.bottom + 0.5) fail(`the last result cannot be scrolled above the bottom edge: ${JSON.stringify(short)}`);
+      if (short.inputTop < short.panelTop - 0.5 || short.inputBottom > short.panelBottom) fail(`the box scrolled out of the panel with the results: ${JSON.stringify(short)}`);
       if (short.focused !== "map-find-input") fail("the box lost the cursor when the window shrank");
       await shot("short");
       await page.setViewportSize({ width, height: 800 });
