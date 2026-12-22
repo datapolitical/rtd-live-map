@@ -1,0 +1,50 @@
+name: z17-ci
+# Temporary, branch-only (zoom-17): draws zoom 17 (tiles-17.yml), builds the site with it, serves it with range requests and runs the
+# zoom 17 checks and pictures. Publishes nothing.
+on:
+  push:
+    branches: [zoom-17]
+permissions:
+  contents: read
+jobs:
+  tiles17:
+    uses: ./.github/workflows/tiles-17.yml
+  pics:
+    needs: tiles17
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: tiles-17
+          path: art17
+      - uses: actions/download-artifact@v4
+        with:
+          name: list17
+          path: art-list
+      - name: Build the site with the current tiles (read only) and zoom 17
+        run: |
+          ls -l art17
+          COMMIT_SHA=z17 node scripts/build.mjs
+          TILES17_TAR=art17/tiles-17.tar scripts/fetch-tiles.sh dist
+          node scripts/inject-tile-index.mjs dist
+          { echo "z17 files: $(find dist/tiles/pm -name 'z17-*' | wc -l)"; echo "deploy files: $(find dist -type f | wc -l)"; du -sh dist/tiles/pm/*; ls -l dist/tiles/pm/*/z17-* | awk '{print $5, $9}'; cat art17/pack-report-17.json; } | tee counts17.txt
+      - name: Checks and pictures
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1 sharp@0.33
+          npx playwright install --with-deps chromium webkit
+          node scripts/z17-check.mjs dist art-list/list17.json pics17 | tee check17.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: z17-pics
+          path: |
+            pics17/
+            counts17.txt
+            check17.log

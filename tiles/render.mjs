@@ -138,7 +138,7 @@ async function renderCombo(styleName, dpr = DPR) {
   await page.goto(origin + "/");
   // "var-<id>" is a dark-map variant (tiles/variants.mjs): the dark style with a changed palette.
   const variant = styleName.startsWith("var-") ? variantPalette(styleName.slice(4)) : styleName === "dark" ? wideDark : null;
-  const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json`, smoothLabels: SMOOTH_PX > 0 });
+  const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json`, smoothLabels: SMOOTH_PX > 0, forZoom17: process.env.Z17 === "1" });
   await page.evaluate(([s, n]) => window.setup(s, n), [style, size]);
   let done = 0;
   for (const meta of metas.values()) {

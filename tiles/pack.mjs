@@ -12,7 +12,11 @@ import { buildPMTiles, zxyToTileId } from "./pmtiles-writer.mjs";
 const [renderedDir, outDir] = process.argv.slice(2).map((p) => path.resolve(p));
 const SPLIT_BYTES = 20 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 22 * 1024 * 1024;
-const PACK_FROM = 16;
+// PACK_ZOOM=17: pack only the zoom 17 tiles (tiles-17.tar): <out>/pm/<style>/z17-*.pmtiles, index17-<hash>.json, manifest/<style>-17.json,
+// pack-report-17.json. Without it: zoom 16 and up packed, below loose, as always.
+const PACK_ONLY = process.env.PACK_ZOOM ? +process.env.PACK_ZOOM : null;
+const SFX = PACK_ONLY ? `-${PACK_ONLY}` : "";
+const PACK_FROM = PACK_ONLY ?? 16;
 const WEBP = 4;
 
 const projectCoord = (coord, z, refZoom) => {
@@ -123,6 +127,7 @@ for (const style of fs.readdirSync(renderedDir)) {
   let loose = 0, looseBytes = 0;
   for (const z of fs.readdirSync(sdir)) for (const x of fs.readdirSync(path.join(sdir, z))) for (const f of fs.readdirSync(path.join(sdir, z, x))) {
     const from = path.join(sdir, z, x, f);
+    if (PACK_ONLY && +z !== PACK_ONLY) continue;
     if (+z >= PACK_FROM) { packed.push({ z: +z, x: +x, y: +f.split(".")[0], data: fs.readFileSync(from) }); continue; }
     const to = path.join(outDir, "img", style, z, x, f);
     fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -155,15 +160,15 @@ for (const style of fs.readdirSync(renderedDir)) {
   }
   // One small hashed file holds every archive's tile positions, so the page reads a tile with one range request.
   const indexJson = JSON.stringify({ version: 1, archives: indexArchives });
-  const indexFile = `index-${createHash("sha256").update(indexJson).digest("hex").slice(0, 12)}.json`;
+  const indexFile = `index${PACK_ONLY ?? ""}-${createHash("sha256").update(indexJson).digest("hex").slice(0, 12)}.json`;
   fs.writeFileSync(path.join(dest, indexFile), indexJson);
   fs.mkdirSync(path.join(outDir, "manifest"), { recursive: true });
-  fs.writeFileSync(path.join(outDir, "manifest", `${style}.json`), JSON.stringify({ version: 2, ext: "webp", index: indexFile, archives: archives.map(({ _bytes, ...a }) => a) }) + "\n");
+  fs.writeFileSync(path.join(outDir, "manifest", `${style}${SFX}.json`), JSON.stringify({ version: 2, ext: "webp", index: indexFile, archives: archives.map(({ _bytes, ...a }) => a) }) + "\n");
   report[style] = {
     looseFiles: loose, looseMB: +(looseBytes / 1048576).toFixed(1), packedTiles: packed.length,
     indexKB: +(Buffer.byteLength(indexJson) / 1024).toFixed(1), indexGzipKB: +(zlib.gzipSync(indexJson).length / 1024).toFixed(1), indexBrotliKB: +(zlib.brotliCompressSync(indexJson).length / 1024).toFixed(1),
     archives: archives.length, archiveMB: archives.map((a) => +(a._bytes / 1048576).toFixed(1))
   };
 }
-fs.writeFileSync(path.join(outDir, "pack-report.json"), JSON.stringify(report, null, 2));
+fs.writeFileSync(path.join(outDir, `pack-report${SFX}.json`), JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 1));

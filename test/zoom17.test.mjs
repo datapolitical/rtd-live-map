@@ -1,0 +1,82 @@
+// Zoom 17 on the page (public/early-map.js in a stub browser): a second layer from zoom 16.5 that asks for nothing until a zoom 17
+// tile is wanted, leaves the stretched zoom 16 tile showing where a tile is missing, and is not there on *.pages.dev.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const root = new URL("..", import.meta.url).pathname;
+
+function page(hostname, fetchImpl) {
+  const layers = [], fetched = [];
+  const L = {
+    TileLayer: {
+      prototype: { createTile() { return { real: true }; } },
+      extend(proto) {
+        function Layer(url, options) { this.options = options; layers.push(this); }
+        Layer.prototype = { ...proto, on() { return this; }, addTo() { return this; }, redraw() {} };
+        return Layer;
+      }
+    }
+  };
+  const sandbox = {
+    RTD_TILE_COVERAGE: { zooms: {} },
+    document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({ setAttribute() {}, removeAttribute() {} }) },
+    location: { hostname, search: "", origin: "https://" + hostname }, performance: { mark() {} }, localStorage: { getItem: () => null },
+    setTimeout: () => 0, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    fetch: (u, o) => { fetched.push(String(u)); return (fetchImpl || (() => Promise.reject(new Error("offline"))))(u, o); }, Promise,
+    URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} }, Blob: function () {}
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, "public/early-map.js"), "utf8"), sandbox);
+  sandbox.__rtdTiles(L, {});
+  return { layers, fetched };
+}
+
+test("there is a zoom 17 layer above the main one, from zoom 17 (shown from 16.5 as Leaflet rounds), native zoom 17 only", () => {
+  const { layers } = page("live.example");
+  assert.equal(layers.length, 2);
+  assert.equal(layers[0].options.maxNativeZoom, 16);
+  assert.equal(layers[1].options.minZoom, 17);
+  assert.equal(layers[1].options.minNativeZoom, 17);
+  assert.equal(layers[1].options.maxNativeZoom, 17);
+});
+
+test("nothing about zoom 17 is fetched when the map opens, only when a zoom 17 tile is wanted", async () => {
+  const { layers, fetched } = page("live.example");
+  assert.deepEqual(fetched.filter((u) => /17/.test(u)), []);
+  const img = layers[1].createTile({ z: 17, x: 1, y: 2 }, () => {});
+  assert.ok(img, "the tile element comes back at once");
+  await new Promise((r) => setImmediate(r));
+  assert.ok(fetched.some((u) => /\/tiles\/manifest\/(light|dark)-17\.json/.test(u)), fetched.join(" "));
+});
+
+test("a zoom 17 tile that cannot be had finishes without error and without a picture, so the stretched zoom 16 tile shows", async () => {
+  const { layers } = page("live.example", () => Promise.resolve({ ok: true, headers: { get: () => "text/html" }, json: () => Promise.resolve({}) }));
+  const results = [];
+  const img = layers[1].createTile({ z: 17, x: 1, y: 2 }, (err, el) => results.push([err, el]));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(results.length, 1);
+  assert.equal(results[0][0], null);
+  assert.equal(results[0][1], img);
+  assert.equal(img.src, undefined, "no picture is set");
+});
+
+test("on *.pages.dev (no range requests) there is no zoom 17 layer", () => {
+  assert.equal(page("rtd-live-map.pages.dev").layers.length, 1);
+});
+
+import { makeStyle } from "../tiles/style.mjs";
+const urls = { tilesUrl: "x/{z}/{x}/{y}", glyphsUrl: "x/{fontstack}/{range}", stopsUrl: "x/stops.json" };
+test("the zoom 17 style differs from the ordinary one only where the zoom 16 look is held: bus stop size and the dark map's later paths", () => {
+  for (const name of ["dark", "light"]) {
+    const a = makeStyle(name, urls), b = makeStyle(name, { ...urls, forZoom17: true });
+    const diff = a.layers.filter((l, i) => JSON.stringify(l) !== JSON.stringify(b.layers[i])).map((l) => l.id);
+    assert.deepEqual(diff, name === "dark" ? ["paths", "bus-stops"] : ["bus-stops"]);
+    const stops = b.layers.find((l) => l.id === "bus-stops").paint["circle-radius"];
+    const pairs = stops.slice(3); // zoom, radius, zoom, radius ... in MapLibre zooms (Leaflet zoom - 1)
+    assert.equal(pairs[pairs.length - 1], pairs[3], "the radius at the last stop equals the radius at zoom 16");
+  }
+});
