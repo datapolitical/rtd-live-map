@@ -7,6 +7,19 @@
 // Zoom 10-15 are plain image files (and zoom 9 when the wide set is deployed, see below), zoom 16 comes out of PMTiles archives by range request; the index that says where
 // each tile sits arrives with the page (a preload link) and is read when the page is idle after its first paint. Outside the tiles that exist (public/tile-coverage.js)
 // nothing is requested and the map shows its plain background.
+// Zoom that stays where the fingers leave it. Leaflet rounds a pinch to a whole zoom when the fingers lift and
+// animates there (the "bounce"). While the rider's last input was touch the map keeps any zoom (zoomSnap 0, and
+// no spring back at the limits); while it was a mouse wheel or a trackpad it snaps to whole zooms as before,
+// because fractional zoom from a wheel notch lands on blurry tiles. Mode follows the input, so a phone with a
+// trackpad works either way. map.js calls this too in case it had to build the map itself.
+window.__rtdZoomFeel = function (map) {
+  if (!map || map.__zoomFeel) return;
+  map.__zoomFeel = true;
+  var el = map.getContainer();
+  el.addEventListener("touchstart", function () { map.options.zoomSnap = 0; }, { passive: true, capture: true });
+  el.addEventListener("wheel", function () { map.options.zoomSnap = 1; }, { passive: true, capture: true });
+};
+
 window.__rtdTiles = function (L, map) {
   var coverage = (window.RTD_TILE_COVERAGE || { zooms: {} }).zooms;
   var rows = {};
@@ -224,7 +237,8 @@ window.__rtdTiles = function (L, map) {
       var place = JSON.parse(localStorage.getItem("rtd-map-last-place") || "null");
       if (Array.isArray(place) && place.length === 2 && isFinite(place[0]) && isFinite(place[1])) center = place;
     } catch (_) { /* private mode or a corrupt value: start downtown */ }
-    var map = L.map("map", { minZoom: 9 }).setView(center, 14);
+    var map = L.map("map", { minZoom: 9, bounceAtZoomLimits: false }).setView(center, 14);
+    window.__rtdZoomFeel(map);
     performance.mark("map-created");
     window.__rtdTiles(L, map)
       .once("tileload", function () { performance.mark("first-tile"); })

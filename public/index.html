@@ -41,6 +41,9 @@
     <!-- Shown only while something is wrong or still loading (app.css); the version and zoom are in the gear's panel. -->
     <div class="map-status" id="map-status" data-state="loading"><span id="map-status-text">Loading vehicles…</span></div>
 
+    <!-- Debug strip: zoom, short commit, data age or connection state, at the bottom left beside the map credit. A tap copies the debug text (copyDebugInfo in map.js); the gear's "Debug info" switch hides it. -->
+    <button type="button" class="map-debug" id="map-debug" aria-label="Copy debug info"><span id="map-debug-text">dev</span></button>
+
     <div class="map-find-chip" id="map-find-chip" role="group" hidden>
       <span class="map-find-badge" id="map-find-chip-badge"></span>
       <span class="vehicle-card-bar-text">
@@ -86,7 +89,12 @@
           <input type="checkbox" id="opt-zoom-buttons" />
           <span>Zoom buttons</span>
         </label>
-        <p class="map-options-version"><span id="map-zoom"></span> &middot; version <button type="button" id="map-build" class="map-build" aria-label="Copy debug info">dev</button></p>
+        <label class="map-options-row">
+          <input type="checkbox" id="opt-debug-info" />
+          <span>Debug info</span>
+        </label>
+        <p class="map-options-note">Zoom, version and data age along the bottom of the map.</p>
+        <div class="map-options-version"><span id="map-zoom"></span><button type="button" id="map-build" class="map-build" aria-label="Copy debug info">Copy debug info</button></div>
       </div>
     </div>
 

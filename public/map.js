@@ -35,7 +35,13 @@ const zoomEl = document.getElementById("map-zoom");
 // The deploy this page came from: index.html carries "<full commit>;<ISO build time>" (scripts/build.mjs
 // fills it in; "dev;" when served straight from public/).
 const [BUILD_COMMIT, BUILD_TIME] = (document.querySelector('meta[name="build-info"]')?.content || "dev;").split(";");
-buildEl.textContent = BUILD_COMMIT.slice(0, 7) || "dev";
+const SHORT_COMMIT = BUILD_COMMIT.slice(0, 7) || "dev";
+const BUILD_LABEL = `Copy debug info · ${SHORT_COMMIT}`;
+buildEl.textContent = BUILD_LABEL;
+const debugEl = document.getElementById("map-debug");
+const debugTextEl = document.getElementById("map-debug-text");
+let renderDebugStrip = null; // set once the map exists
+let copyFlash = null; // "Copied" for a moment after a tap
 
 function setStatus(text, state, accessibleText = text) {
   statusTextEl.textContent = text;
@@ -44,6 +50,7 @@ function setStatus(text, state, accessibleText = text) {
   statusEl.setAttribute("aria-label", accessibleText);
   if (state) statusEl.dataset.state = state;
   else delete statusEl.dataset.state;
+  renderDebugStrip?.();
 }
 
 // Ticks independently of whether updates are arriving, so a stale page shows its age
@@ -136,7 +143,7 @@ const OPTIONS_STORAGE_KEY = "rtd-map-options";
 // Crowded and complete beats tidy and missing, so the default shows everything
 // and this switch turns the folding back on.
 // showZoomButtons: off on phones and tablets, where people pinch; on with a mouse.
-const options = { showGarageVehicles: false, combineBadges: false, colourByDelay: false, showZoomButtons: !(innerWidth <= 520 || matchMedia("(pointer: coarse)").matches) };
+const options = { showGarageVehicles: false, combineBadges: false, colourByDelay: false, showDebugInfo: true, showZoomButtons: !(innerWidth <= 520 || matchMedia("(pointer: coarse)").matches) };
 try {
   const stored = JSON.parse(localStorage.getItem(OPTIONS_STORAGE_KEY) || "{}");
   // Only known keys, so a setting renamed in a later version doesn't linger
@@ -191,6 +198,15 @@ const zoomInput = document.getElementById("opt-zoom-buttons");
 zoomInput.checked = options.showZoomButtons;
 const showZoomButtons = () => document.body.classList.toggle("map-zoom-off", !options.showZoomButtons);
 showZoomButtons();
+const debugInput = document.getElementById("opt-debug-info");
+debugInput.checked = options.showDebugInfo;
+const showDebugInfo = () => document.body.classList.toggle("map-debug-off", !options.showDebugInfo);
+showDebugInfo();
+debugInput.addEventListener("change", () => {
+  options.showDebugInfo = debugInput.checked;
+  persistOptions();
+  showDebugInfo();
+});
 zoomInput.addEventListener("change", () => {
   options.showZoomButtons = zoomInput.checked;
   persistOptions();
@@ -260,8 +276,12 @@ function locationReading(position) {
 // only if that script did not run.
 const map = window.__earlyMap || L.map("map", {
   // Zooming out further would draw the whole network at once.
-  minZoom: 9
+  minZoom: 9,
+  // A pinch past the limits stops there instead of springing back.
+  bounceAtZoomLimits: false
 }).setView(initialCenter, initialZoom);
+// Pinch zoom stays where the fingers leave it (see early-map.js).
+window.__rtdZoomFeel?.(map);
 if (!window.__earlyMap) performance.mark("map-created");
 // The "Leaflet |" prefix is optional; the credit is only OpenStreetMap's.
 map.attributionControl.setPrefix(false);
@@ -274,6 +294,21 @@ const zoomLabel = () => {
 const showZoom = () => { zoomEl.textContent = zoomLabel(); };
 showZoom();
 map.on("zoomend", showZoom);
+
+// The strip along the bottom: zoom (one decimal, it can be fractional), short commit, and what the top message would
+// say (data age or connection state). Repaints in place: text is only written when it changes, zoom at most once a frame.
+renderDebugStrip = () => {
+  const status = statusTextEl.textContent.replace(/ · connecting….*$/, "");
+  const text = copyFlash ?? `${map.getZoom().toFixed(1)} · ${SHORT_COMMIT} · ${status}`;
+  if (debugTextEl.textContent !== text) debugTextEl.textContent = text;
+  // Never reach the credit: leave its width and an 8px gap.
+  const credit = document.querySelector(".leaflet-control-attribution");
+  if (credit) debugEl.style.maxWidth = `${Math.max(44, innerWidth - credit.offsetWidth - 3 * 8)}px`;
+};
+let debugFrame = 0;
+map.on("zoom", () => { if (!debugFrame) debugFrame = requestAnimationFrame(() => { debugFrame = 0; renderDebugStrip(); }); });
+window.addEventListener("resize", () => renderDebugStrip());
+renderDebugStrip();
 
 // Keep the last location we know about so the locate control can return to
 // the same place. A click may refresh this with a newer browser fix.
@@ -2452,12 +2487,21 @@ async function copyText(text) {
 }
 
 let copiedTimer = null;
-buildEl.addEventListener("click", async () => {
+async function copyDebugAndSay() {
   const ok = await copyText(debugInfo(helperSnapshot)); // sync: Safari wants the copy inside the tap
   helperStats().then((stats) => { helperSnapshot = stats; });
-  const short = BUILD_COMMIT.slice(0, 7) || "dev";
-  buildEl.textContent = ok ? "Copied" : "Copy failed";
-  buildEl.dataset.copied = ok ? "yes" : "no";
+  const word = ok ? "Copied" : "Copy failed";
+  for (const el of [buildEl, debugEl]) el.dataset.copied = ok ? "yes" : "no";
+  buildEl.textContent = word;
+  copyFlash = word;
+  renderDebugStrip();
   clearTimeout(copiedTimer);
-  copiedTimer = setTimeout(() => { buildEl.textContent = short; delete buildEl.dataset.copied; }, 1500);
-});
+  copiedTimer = setTimeout(() => {
+    buildEl.textContent = BUILD_LABEL;
+    for (const el of [buildEl, debugEl]) delete el.dataset.copied;
+    copyFlash = null;
+    renderDebugStrip();
+  }, 1500);
+}
+buildEl.addEventListener("click", copyDebugAndSay);
+debugEl.addEventListener("click", copyDebugAndSay);
