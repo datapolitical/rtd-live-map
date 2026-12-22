@@ -1171,6 +1171,11 @@ body.map-page {
   transition: opacity 0.2s ease;
 }
 
+/* The selected vehicle the relay no longer lists: its last place, dimmed, while its card stays open. */
+.vehicle-marker-wrap.vehicle-gone {
+  opacity: 0.4;
+}
+
 .vehicle-marker-wrap {
   transition: opacity 0.2s ease;
 }

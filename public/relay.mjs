@@ -68,6 +68,31 @@ export function applyMessage(current, m) {
   return { seq: m.seq, at: m.at, routes: current.routes ?? null, vehicles: { at: m.vehiclesAt, list: [...byId.values()], uncertain: current.vehicles.uncertain } };
 }
 
+/** A relay row the page can draw: an array with a finite longitude and latitude. One bad row must not blank the rest. */
+export function hasPosition(row) {
+  return Array.isArray(row) && Number.isFinite(row[COL.lat]) && Number.isFinite(row[COL.lon]);
+}
+
+const rowsOk = (xs) => Array.isArray(xs) && xs.every(Array.isArray);
+
+/**
+ * What a parsed message is, for the connection: "trip" (an answer to a trip request), "state"
+ * (snapshot or update), "tick", "incompatible" (another schema version, or a shape this page cannot read:
+ * the page needs a reload) or "ignore" (not a message, or a kind this page does not know). Only
+ * "trip", "state" and "tick" count as the relay being alive.
+ */
+export function classifyMessage(m) {
+  if (!m || typeof m !== "object") return "ignore";
+  if (m.type === "trip") return "trip";
+  if (m.v === undefined) return "ignore";
+  if (m.v !== SCHEMA) return "incompatible";
+  if (!Number.isFinite(m.at)) return "incompatible";
+  if (m.kind === "tick") return "tick";
+  if (m.kind === "snapshot") return m.vehicles != null && (typeof m.vehicles !== "object" || !rowsOk(m.vehicles.list ?? [])) ? "incompatible" : "state";
+  if (m.kind === "update") return !rowsOk(m.changed ?? []) || !rowsOk(m.seen ?? []) || (m.gone != null && !Array.isArray(m.gone)) ? "incompatible" : "state";
+  return "ignore";
+}
+
 /** A frame (text, or gzipped bytes) as a parsed message; null when it is not one. */
 export async function parseFrame(data, { Decompress = globalThis.DecompressionStream } = {}) {
   try {
@@ -92,8 +117,8 @@ const ms = (value) => {
  * null); stops with no sequence are dropped because the card keys on it.
  */
 export function tripStopsFrom(message) {
-  return (message?.stops ?? [])
-    .filter((s) => Number.isFinite(s.stopSequence))
+  return (Array.isArray(message?.stops) ? message.stops : [])
+    .filter((s) => s && Number.isFinite(s.stopSequence))
     .map((s) => ({
       stopId: s.stopId == null ? "" : String(s.stopId),
       stopName: s.stopName ?? "",
@@ -171,9 +196,12 @@ const RECONNECT_MAX_MS = 30_000;
  *   onState(state)           each new state (vehicles list)
  *   onTrip(tripId, result)   result: { stops, at } or { error }
  *   onConnection(up)         true on open, false on close
- *   onAlive()                any state message arrived (a tick counts: the relay is alive)
+ *   onAlive()                a valid message this page understands arrived (a tick counts: the relay is alive);
+ *                            not called for junk, unknown kinds or another schema version
+ *   onIncompatible()         the relay speaks a schema this page cannot read: the socket is closed and
+ *                            stays closed (reconnecting would only get the same answer); the page needs a reload
  */
-export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, setTimer = setTimeout, parse = parseFrame }) {
+export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, onIncompatible = () => {}, setTimer = setTimeout, parse = parseFrame }) {
   let socket = null;
   let state = null;
   let closedByPage = false;
@@ -181,13 +209,32 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   let retryTimer = null;
   let chain = Promise.resolve(); // frames are decoded asynchronously (gunzip); keep them in order
   let generation = 0;
+  let incompatible = false;
+  let startedAt = Date.now(); // when the current socket was started
   const wantedTrips = new Set();
 
+  // Queue work behind the frames already queued. A failure costs only that task: it is reported and
+  // the chain carries on (one rejected promise must not skip every later frame).
+  function enqueue(task) {
+    chain = chain.then(task).catch((error) => { console.error("relay: a frame was skipped", error); });
+  }
+
   function handleFrame(data, mine) {
-    chain = chain.then(async () => {
+    enqueue(async () => {
       const message = await parse(data);
       if (mine !== generation || !message) return;
-      if (message.type === "trip") {
+      const kind = classifyMessage(message);
+      if (kind === "incompatible") {
+        incompatible = true;
+        closedByPage = true;
+        state = null;
+        clearTimeout(retryTimer);
+        try { socket?.close(); } catch { /* already closed */ }
+        onIncompatible();
+        return;
+      }
+      if (kind === "ignore") return;
+      if (kind === "trip") {
         onTrip(message.tripId, message.error ? { error: message.error } : { stops: tripStopsFrom(message), at: message.at ?? Date.now() });
         return;
       }
@@ -211,7 +258,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
       onConnection(false);
       if (!closedByPage) { retryTimer = setTimer(connect, retryMs); retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS); }
     });
-    ws.addEventListener("open", () => { retryMs = RECONNECT_MIN_MS; onConnection(true); for (const id of wantedTrips) send(id); });
+    ws.addEventListener("open", () => { if (mine !== generation) return; retryMs = RECONNECT_MIN_MS; onConnection(true); for (const id of wantedTrips) send(id); });
     return mine;
   }
 
@@ -219,6 +266,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     clearTimeout(retryTimer);
     state = null;
     closedByPage = false;
+    startedAt = Date.now();
     const ws = new WebSocketImpl(url);
     const mine = attach(ws);
     ws.addEventListener("message", (event) => handleFrame(event.data, mine));
@@ -226,6 +274,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
 
   function adopt(e) {
     state = null;
+    startedAt = Date.now();
     const mine = attach(e.ws);
     const frames = e.buf.splice(0);
     e.sink = (data) => handleFrame(data, mine);
@@ -246,8 +295,22 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     forgetTrip(tripId) { wantedTrips.delete(tripId); },
     /** Close for good until reopen() (a hidden page costs the relay nothing). */
     close() { closedByPage = true; clearTimeout(retryTimer); try { socket?.close(); } catch { /* already closed */ } },
-    reopen() { if (closedByPage || !socket || socket.readyState > 1) connect(); },
+    /**
+     * Throw the socket away and open a new one now (a dead one, or one stuck connecting or closing). Late
+     * events from the old socket are ignored. The page is told the connection is down until the new one opens.
+     */
+    restart() {
+      if (incompatible) return;
+      clearTimeout(retryTimer);
+      const old = socket;
+      connect(); // a new generation: the old socket's events no longer count
+      try { old?.close(); } catch { /* already closed */ }
+      onConnection(false);
+    },
+    reopen() { if (incompatible) return; if (closedByPage || !socket || socket.readyState > 1) connect(); },
     get state() { return state; },
+    get startedAt() { return startedAt; },
+    get stopped() { return incompatible; },
     get open() { return socket?.readyState === 1; }
   };
 }

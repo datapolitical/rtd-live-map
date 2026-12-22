@@ -3,6 +3,7 @@
 // tests run them. Everything about the network (route names, trips, guesses, delay)
 // is read from the vehicle as the relay sent it; only colour is this page's choice.
 import { ROUTE_COLOURS } from "./routes.mjs";
+import { OLD_DATA_S } from "./live-status.mjs";
 
 export const DEFAULT_COLOUR = { color: "#e1bc86", textColor: "#0b0a09" };
 export const NO_ROUTE_COLOUR = { color: "#594631", textColor: "#b99a73" };
@@ -24,15 +25,29 @@ export function hubEscape(value) {
  * socket is down. The vehicle count is never drawn; `title` carries the full text, with the
  * count, for hover and screen readers.
  */
-export function statusPill({ ageSeconds, socketDown = false, shown = 0, total = 0 }) {
+export function statusPill({ ageSeconds, socketDown = false, shown = 0, total = 0, dataAge = NaN, needsReload = false }) {
   const known = Number.isFinite(ageSeconds);
   const sec = known ? Math.max(0, Math.round(ageSeconds)) : null;
   const age = !known ? "" : sec < 5 ? "updated just now" : `updated ${sec}s ago`;
   const short = !known ? "" : sec < 5 ? "now" : `${sec}s ago`; // short so the whole bar (zoom, commit, age) fits beside the attribution on a phone
-  const text = socketDown ? "Reconnecting…" : short || "Waiting for data…";
   const counts = total > shown ? `${shown} of ${total} vehicles` : `${shown} vehicles`;
-  const title = `${counts}${socketDown ? " · reconnecting" : ""}${age ? ` · ${age}` : ""}`;
-  return { text, title, state: socketDown ? "error" : "" };
+  if (needsReload) {
+    return { text: "Reload page", title: `${counts} · this page is out of date; reload it to see live vehicles`, state: "error" };
+  }
+  // Messages are arriving but the vehicles in them are old (RTD's data, not the connection): say how old.
+  const oldData = !socketDown && Number.isFinite(dataAge) && dataAge > OLD_DATA_S;
+  const old = oldData ? dataOldWords(dataAge) : "";
+  const text = socketDown ? "Reconnecting…" : old ? `Data ${old}` : short || "Waiting for data…";
+  const title = `${counts}${socketDown ? " · reconnecting" : ""}${old ? ` · vehicle data ${old}` : ""}${age ? ` · ${age}` : ""}`;
+  return { text, title, state: socketDown || old ? "error" : "" };
+}
+
+/** "5 min old", "2 hr old": how old the vehicle data is, in a few characters. */
+export function dataOldWords(seconds) {
+  const min = Math.floor(seconds / 60);
+  if (min < 60) return `${Math.max(1, min)} min old`;
+  const hr = Math.floor(min / 60);
+  return hr < 24 ? `${hr} hr old` : "over a day old";
 }
 
 // --- Hub expansion ------------------------------------------------------------
@@ -183,7 +198,7 @@ export function destinationLabel(vehicle) {
  * The card's header block as HTML. `longName` is the relay's name for the route;
  * `details` is what the trip's stops add once loaded ({ destination, near }).
  */
-export function cardHeadHtml(vehicle, { longName = "", details = {}, now = Date.now() } = {}) {
+export function cardHeadHtml(vehicle, { longName = "", details = {}, now = Date.now(), gone = null } = {}) {
   const inferredRoute = inferredRouteOf(vehicle);
   const destination = destinationLabel(vehicle) || details.destination || "";
   const routeName = inferredRoute
@@ -195,7 +210,8 @@ export function cardHeadHtml(vehicle, { longName = "", details = {}, now = Date.
         : longName
           ? `${hubEscape(vehicle.routeId)} — ${hubEscape(longName)}`
           : hubEscape(vehicle.routeId);
-  const freshness = vehicle.positionUncertain ? "position age unknown" : ageLabel(vehicle.timestamp, now);
+  // `gone`: { seenAt } when the relay has stopped listing this vehicle; its last known place stays on the map.
+  const freshness = gone ? `No longer reporting &middot; last seen ${ageLabel(gone.seenAt, now)}` : vehicle.positionUncertain ? "position age unknown" : ageLabel(vehicle.timestamp, now);
   const status = [details.near ? `near ${hubEscape(details.near)}` : "", delayText(vehicle.delayMin)].filter(Boolean).join(" &middot; ");
   return `
     <div class="vehicle-card-route">${routeName}</div>
