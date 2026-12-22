@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "../scripts/build.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -252,4 +252,20 @@ test("cold=1 registers nothing and keeps the kill switch separate", () => {
   const text = readFileSync(path.join(root, "public/offline.mjs"), "utf8");
   assert.ok(text.indexOf('flag === "off"') < text.indexOf('has("cold")'), "?sw=off still works with cold=1");
   assert.match(readFileSync(path.join(root, "public/map.js"), "utf8"), /if \(COLD_LOAD\) return null/);
+});
+
+test("open test A: the page never registers (or unregisters) a service worker", async () => {
+  const calls = [];
+  const serviceWorker = { register: async (...a) => { calls.push(["register", ...a]); }, getRegistrations: async () => { calls.push(["getRegistrations"]); return []; }, addEventListener() {} };
+  Object.defineProperty(globalThis, "navigator", { value: { serviceWorker }, configurable: true });
+  Object.defineProperty(globalThis, "location", { value: { protocol: "https:", hostname: "map.test", search: "" }, configurable: true });
+  const offline = await import(pathToFileURL(path.join(root, "public/offline.mjs")).href);
+  assert.equal(offline.OPEN_TEST, "direct");
+  assert.equal(offline.OPEN_LABEL, "A");
+  offline.startOffline({ builtAt: 0 });
+  offline.updateNow();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(calls, []);
+  delete globalThis.navigator;
+  delete globalThis.location;
 });

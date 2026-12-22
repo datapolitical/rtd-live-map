@@ -67,6 +67,9 @@ async function fetchNewVersionNow(registration) {
 }
 
 export function startOffline({ builtAt } = {}) {
+  // Test A: the page never registers a service worker. HTML comes from the network (Cloudflare), fingerprinted
+  // files from the browser's normal HTTP cache.
+  if (OPEN_TEST === "direct") return;
   if (!("serviceWorker" in navigator)) return;
   if (location.protocol !== "https:" && location.hostname !== "localhost") return;
   const flag = new URLSearchParams(location.search).get("sw");
