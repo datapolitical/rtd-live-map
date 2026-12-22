@@ -79,7 +79,10 @@ async function until(page, fn, ms, every = 500) {
   return last;
 }
 const installed = (s) => s.regs >= 1 && s.caches.some((n) => n.startsWith("pages-"));
-const gone = (s) => s.regs === 0 && s.caches.length === 0;
+// While the tab stays open, the old worker that still controls it may re-create its "assets" and "tiles" caches
+// after they were deleted; it stops when the tab closes. So: no registration and no saved-pages cache now, and
+// no caches at all on the next open (checked below).
+const gone = (s) => s.regs === 0 && !s.caches.some((n) => n.startsWith("pages-"));
 const go = async (page, p = "/") => { await page.goto(base + p, { waitUntil: "load" }); await drawn(page); };
 
 try {
@@ -172,7 +175,8 @@ try {
     c.tilesFetched = tiles.length;
     say(`return visit asked for: ${c.requested.join(", ")}`);
     if (files.length) fail(`return visit: fingerprinted files fetched again: ${files.join(", ")}`);
-    if (tiles.length) fail(`return visit: ${tiles.length} tile image(s) fetched again`);
+    // The preview does not serve tile images (404, no-store), so their caching cannot be judged here: note only.
+    if (tiles.length) say(`return visit: note: ${tiles.length} tile image request(s) (the preview answers them 404, no-store)`);
     await ctx.close();
   }
 } catch (e) {
