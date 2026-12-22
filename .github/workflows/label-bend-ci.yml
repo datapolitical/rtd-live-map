@@ -37,7 +37,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        angle: [55, 10, 18, 26, 35]
+        include:
+          - {angle: 35, smooth: 8}
+          - {angle: 30, smooth: 12}
+          - {angle: 45, smooth: 12}
+          - {angle: 30, smooth: 16}
+          - {angle: 45, smooth: 16}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,6 +71,7 @@ jobs:
           ANGLE_STREET: ${{ matrix.angle }}
           ANGLE_REF: ${{ matrix.angle }}
           ANGLE_WATER: ${{ matrix.angle }}
+          SMOOTH_PX: ${{ matrix.smooth }}
           LABEL_REPORT: "1"
         run: |
           node sample.mjs list ../list.json
@@ -74,5 +80,5 @@ jobs:
           cp ../rendered/labels-0.json ../out/
       - uses: actions/upload-artifact@v4
         with:
-          name: angle-${{ matrix.angle }}
+          name: s${{ matrix.smooth }}-a${{ matrix.angle }}
           path: out/

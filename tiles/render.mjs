@@ -13,6 +13,7 @@ import { chromium } from "playwright";
 import sharp from "sharp";
 import { PMTiles } from "pmtiles";
 import { makeStyle } from "./style.mjs";
+import { addLabelLayers } from "./smooth-labels.mjs";
 import { variantPalette } from "./variants.mjs";
 import { wideDarkPalette, WIDE_DARK_LAND as WIDE_VARIANTS } from "./make-wide.mjs";
 
@@ -22,6 +23,7 @@ const coverage = JSON.parse(coverageText.slice(coverageText.indexOf("{"), covera
 const [extractFile, fontsDir, outDir, stopsFile] = process.argv.slice(2).map((p) => path.resolve(p));
 const stops = JSON.parse(fs.readFileSync(stopsFile, "utf8"));
 const stopsGeoJson = JSON.stringify({ type: "FeatureCollection", features: stops.bus.map((c) => ({ type: "Feature", properties: { kind: "bus" }, geometry: { type: "Point", coordinates: c } })) });
+const SMOOTH_PX = +(process.env.SMOOTH_PX ?? 12); // 0: no smoothing (old style); a data tile unit is 1/8 CSS px
 const META = 4, PAD = 64, TILE = 256, DPR = 2;
 const STYLES = (process.env.STYLES || "dark,light").split(",");
 const [shardIndex, shardCount] = (process.env.SHARD || "0/1").split("/").map(Number);
@@ -111,6 +113,7 @@ const server = http.createServer(async (req, res) => {
       let body = r ? Buffer.from(r.data) : Buffer.alloc(0);
       if (body.length > 2 && body[0] === 0x1f && body[1] === 0x8b) body = zlib.gunzipSync(body);
       if (r) served++; else missing++;
+      if (body.length && SMOOTH_PX > 0) body = addLabelLayers(body, SMOOTH_PX * 8);
       res.writeHead(200, { "content-type": "application/x-protobuf", "access-control-allow-origin": "*" });
       return res.end(body);
     }
@@ -136,7 +139,7 @@ async function renderCombo(styleName, dpr = DPR) {
   await page.goto(origin + "/");
   // "var-<id>" is a dark-map variant (tiles/variants.mjs): the dark style with a changed palette.
   const variant = styleName.startsWith("var-") ? variantPalette(styleName.slice(4)) : styleName === "dark" ? wideDark : null;
-  const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json` });
+  const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json`, smoothLabels: SMOOTH_PX > 0 });
   await page.evaluate(([s, n]) => window.setup(s, n), [style, size]);
   let done = 0;
   for (const meta of metas.values()) {
