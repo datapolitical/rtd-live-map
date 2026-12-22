@@ -104,8 +104,8 @@ for (const width of [375, 402]) {
     expect(layout.minW >= 32 && layout.minH >= 44, `${label}: rating taps too small (${layout.minW} x ${layout.minH})`);
     expect(layout.right <= width, `${label}: rating row runs off the screen`);
     // rating never reloads a map: same Leaflet objects, same tile elements, no tile requests
-    await page.evaluate(() => { window.__maps = window.__darkOptions.panels.map((p) => p.map); window.__tile = document.querySelector("#panel-a img.leaflet-tile"); });
-    const requestsBefore = variantRequests.length;
+    await page.evaluate(() => { window.__mapA = window.__darkOptions.panels.find((p) => p.id === "a").map; window.__tile = document.querySelector("#panel-a img.leaflet-tile"); });
+    const requestsBefore = variantRequests.filter((u) => u.includes("/variants/a/")).length;
     expect(await summary(page) === "0 of 14 rated" && await scoreOf(page, "a") === null, `${label}: starts unrated`);
     await tap(page, "a", 7);
     expect(await scoreOf(page, "a") === 7, `${label}: a tap on 7 is not shown as 7`);
@@ -115,9 +115,12 @@ for (const width of [375, 402]) {
     expect(await scoreOf(page, "a") === 4, `${label}: changing 7 to 4 failed`);
     await tap(page, "a", 4);
     expect(await scoreOf(page, "a") === null && await summary(page) === "0 of 14 rated", `${label}: tapping the current score did not clear it`);
-    await tap(page, "a", 7); await tap(page, "c", 9); await tap(page, "n", 7);
-    const untouched = await page.evaluate(() => window.__darkOptions.panels.every((p, i) => p.map === window.__maps[i]) && document.contains(window.__tile));
-    expect(untouched && variantRequests.length === requestsBefore, `${label}: rating reloaded a map (${variantRequests.length - requestsBefore} tile requests)`);
+    await tap(page, "a", 7);
+    // panel A stayed on screen the whole time: its map is the same object, its tile pictures the same elements, no new tile requests
+    const untouched = await page.evaluate(() => window.__darkOptions.panels.find((p) => p.id === "a").map === window.__mapA && document.contains(window.__tile));
+    const requestsAfter = variantRequests.filter((u) => u.includes("/variants/a/")).length;
+    expect(untouched && requestsAfter === requestsBefore, `${label}: rating reloaded a map (${requestsAfter - requestsBefore} tile requests, same map: ${untouched})`);
+    await tap(page, "c", 9); await tap(page, "n", 7);
     // reload keeps the ratings
     await page.reload({ waitUntil: "load" });
     await page.waitForSelector("#do-ranking li");

@@ -170,7 +170,7 @@ const watcher = new IntersectionObserver((entries) => {
     if (!panel) continue;
     if (e.isIntersecting) build(panel); else drop(panel);
   }
-}, { rootMargin: "700px 0px" });
+}, { rootMargin: "450px 0px" });
 for (const p of panels) watcher.observe(p.mapEl);
 
 // ---- toggles ----
