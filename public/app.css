@@ -1209,27 +1209,76 @@ body.map-page {
 }
 
 /* --- Find a route or a bus ----------------------------------------------------
-   The search box at the top of the gear panel and the chip that says one route is shown (find-ui.mjs). */
+   The search button under the gear, its panel, and the chip that says one route is shown (find-ui.mjs). */
 
-/* The panel is wider while it holds results, never past the screen, and scrolls when the screen is short. */
-.map-options-panel {
+/* The search button: a Leaflet control in the left column under the gear (see map.js), the same 34px square
+   with the locate button's frame and line weight. Its panel opens to the right, like the gear's. */
+.map-find-control {
+  position: relative;
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+}
+
+.map-find-toggle {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 6px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface, #11100e);
+  color: var(--text-bright);
+  cursor: pointer;
+}
+
+.map-find-toggle:hover,
+.map-find-toggle:focus-visible {
+  background: #1a1815;
+}
+
+.map-find-toggle[aria-expanded="true"] {
+  background: var(--surface-raised, #11100e);
+  border-color: var(--text-bright, #f5efe6);
+}
+
+.map-find-toggle svg {
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+}
+
+.map-find-toggle circle,
+.map-find-toggle path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+/* Wide enough for results, never past the screen. map.js sets max-height from the visual viewport while it is
+   open, so the results scroll above the phone's keyboard; this is the fallback. */
+.map-find-panel {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--edge-gap));
   width: min(300px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - var(--control-size) - 3 * var(--edge-gap)));
-  max-height: calc(100dvh - 210px);
+  max-height: calc(100dvh - 190px);
+  box-sizing: border-box;
+  padding: 10px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(11, 10, 9, 0.94);
+  color: var(--text-bright);
+  backdrop-filter: blur(4px);
 }
 
-.map-find {
-  margin: 0 0 10px;
-  padding: 0 0 10px;
-  border-bottom: 1px solid var(--line);
-}
-
-.map-find-label {
-  display: block;
-  margin: 0 0 4px;
-  color: var(--text);
-  font-size: 12px;
+.map-find-panel[hidden] {
+  display: none;
 }
 
 /* 16px or more, so iOS does not zoom the page when the field is focused. */
@@ -1434,4 +1483,11 @@ body.map-page {
 /* Decatur's box sits at the bottom too: while the chip is up it rests above it. */
 body.map-filtered .map-hub-slot-decatur {
   bottom: calc(env(safe-area-inset-bottom) + 20px + 2 * var(--edge-gap) + 36px);
+}
+
+/* The search button makes the left column one button longer: the vehicle card starts below it, one --edge-gap
+   clear, and in a short window is cut to what is left above the status strip. */
+.vehicle-card {
+  top: calc(env(safe-area-inset-top) + 210px);
+  max-height: min(46vh, calc(100dvh - env(safe-area-inset-top) - 210px - env(safe-area-inset-bottom) - 20px - 2 * var(--edge-gap)));
 }

@@ -1,4 +1,4 @@
-// Find a route or a bus: what the search box in the gear panel does with what it is typed.
+// Find a route or a bus: what the search box behind the magnifying-glass button does with what it is typed.
 // Pure functions (no DOM, no Leaflet, no network) so Node's tests run them; find-ui.mjs is the glue.
 // Everything searched is already in the page: the vehicles the relay listed and the relay's route
 // table (display.mjs, routeNamesFrom). The page works nothing out about the network here: it only

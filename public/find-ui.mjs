@@ -1,4 +1,4 @@
-// The glue behind the gear panel's search box: reads what the box is typed, shows the results (find.mjs
+// The glue behind the search button's box: reads what the box is typed, shows the results (find.mjs
 // decides them), and runs what a pick does. Loaded by map.js after the first vehicles are drawn, or when
 // the panel is first opened, so it never delays them.
 //

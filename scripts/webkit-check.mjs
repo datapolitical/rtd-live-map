@@ -4,9 +4,11 @@
 // At 402 wide it also takes close-ups for a human to look at: vehicle markers (markers-*),
 // a hub expanded after tapping its map marker (dus-expanded) and the card opened from a
 // badge in a station box (station-badge-card).
-// Then, at every width, the search box behind the gear (find-*): type a route that is on the map, pick it,
-// check only that route is drawn, the chip, the route's line and the clear; at 402 also a bus card with the
-// filter on, a socket resync, a bus found by its number, and that nothing is remembered across a reload.
+// Then, at every width, the search button under the gear and its box (find-*): the button's place and size, one
+// tap opening the box with the cursor in it, one panel open at a time, a vehicle card clear of the button; type a
+// route that is on the map, pick it, check only that route is drawn, the chip, the route's line and the clear.
+// At 402 also a bus card with the filter on, a socket resync, a bus found by its number, that nothing is
+// remembered across a reload, and the panel's own ways of closing, its height in a short window and a landscape window.
 // Usage: PREVIEW_URL=https://... node scripts/webkit-check.mjs [outDir]
 // Writes results.json and screenshots per width to outDir (default webkit-results).
 // Exit codes: 0 pass; 1 fail; 3 the page loaded without errors but drew no vehicle (no live data: overnight,
@@ -383,7 +385,9 @@ async function findCheck(width) {
       credit: rect(document.querySelector(".leaflet-control-attribution")),
       hubs: [...document.querySelectorAll(".map-hub-section")].map(rect).filter(Boolean),
       card: rect(document.getElementById("vehicle-card")),
-      panelHidden: document.getElementById("map-options-panel").hidden,
+      panelHidden: document.getElementById("map-find-panel").hidden,
+      findButton: rect(document.getElementById("map-find-toggle")),
+      gearButton: rect(document.getElementById("map-options-toggle")),
       focused: document.activeElement?.id || "",
       zoom: window.__leafletMap.getZoom(),
       innerWidth, innerHeight
@@ -393,41 +397,145 @@ async function findCheck(width) {
     const r = b.getBoundingClientRect();
     return { h: r.height, l: r.left, r: r.right, text: b.innerText.replace(/\s+/g, " ").trim(), disabled: b.disabled, kind: b.dataset.find };
   }));
-  const openGearAndType = async (text) => {
-    await page.locator("#map-options-toggle").tap();
-    await page.waitForSelector("#map-options-panel:not([hidden])", { timeout: 5000 });
+  const overlap = (a, b) => a && b && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+  const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
+  // One tap on the button opens the box with the cursor in it: the typing below goes to the focused field and
+  // nowhere else, so a box that did not take focus in the tap never shows results.
+  const openSearch = async () => {
+    await page.locator("#map-find-toggle").tap();
+    await page.waitForSelector("#map-find-panel:not([hidden])", { timeout: 5000 });
+  };
+  const openSearchAndType = async (text) => {
+    await openSearch();
     await page.waitForFunction(() => window.__find !== undefined, null, { timeout: 15_000 }); // the search code has arrived
-    await page.locator("#map-find-input").tap();
-    await page.locator("#map-find-input").pressSequentially(text, { delay: 40 });
+    await page.keyboard.type(text, { delay: 40 });
     await page.waitForSelector("#map-find-results .map-find-row, #map-find-results .map-find-none", { timeout: 5000 });
+  };
+  const panelState = () => page.evaluate(() => ({
+    searchHidden: document.getElementById("map-find-panel").hidden,
+    searchExpanded: document.getElementById("map-find-toggle").getAttribute("aria-expanded"),
+    gearHidden: document.getElementById("map-options-panel").hidden,
+    gearExpanded: document.getElementById("map-options-toggle").getAttribute("aria-expanded"),
+    focused: document.activeElement?.id || ""
+  }));
+  // A vehicle in the open part of the map (clear of the left column, the station boxes, the card and the status strip).
+  const openVehicleTarget = (ids) => page.evaluate((idList) => {
+    for (const el of document.querySelectorAll(".vehicle-marker-wrap:not(.vehicle-unassigned):not(.vehicle-inferred) .vehicle-badge")) {
+      const r = el.getBoundingClientRect();
+      if ((!idList || idList.includes(el.textContent.trim())) && r.width && r.left > 60 && r.right < innerWidth - 24 && r.top > Math.min(230, innerHeight / 2.2) && r.bottom < innerHeight - 70) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+    return null;
+  }, ids ?? null);
+  // A card opened by a tap: clear of the search button by the edge gap, inside the window, above the status strip,
+  // and (when the stops have loaded) a stop list that still has room to show some stops.
+  const cardClearOfButton = async (label) => {
+    const target = await openVehicleTarget();
+    if (!target) { notes.push(`find at ${width}px: no vehicle in the open part of the map to tap for the card check (${label})`); return false; }
+    await page.mouse.click(target.x, target.y);
+    await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector(".vehicle-card-stops-list") != null, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const m = await page.evaluate(() => {
+      const rect = (el) => { if (!el || el.hidden) return null; const b = el.getBoundingClientRect(); return b.width && b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } : null; };
+      return { card: rect(document.getElementById("vehicle-card")), button: rect(document.getElementById("map-find-toggle")), status: rect(document.getElementById("map-status")), list: rect(document.querySelector(".vehicle-card-stops-list")), innerWidth, innerHeight };
+    });
+    if (!m.card || !m.button) { fail(`${label}: card or button missing ${JSON.stringify(m)}`); return true; }
+    if (m.card.t - m.button.b < 7.5) fail(`${label}: the card is ${Math.round(m.card.t - m.button.b)}px below the search button, under the 8px gap`);
+    if (overlap(m.card, m.button)) fail(`${label}: the card overlaps the search button`);
+    if (m.card.b > m.innerHeight || m.card.r > m.innerWidth + 0.5 || m.card.l < -0.5) fail(`${label}: the card runs off the window ${JSON.stringify(m.card)}`);
+    if (m.status && m.card.b > m.status.t + 0.5) fail(`${label}: the card reaches the status strip: card bottom ${m.card.b}, strip top ${m.status.t}`);
+    if (m.list && m.list.h < 60 && m.innerHeight >= 600) fail(`${label}: the stop list has only ${Math.round(m.list.h)}px`);
+    return true;
   };
   try {
     await page.goto(url, { waitUntil: "commit" });
     await firstVehicle(page);
     await page.waitForTimeout(800);
+
+    // At rest: the search button in the left column. A card opened by a tap clears it; then the start view is taken.
+    await shot("rest");
+    if (await cardClearOfButton("card at rest")) {
+      await shot("card");
+      await page.click("#vehicle-card-close");
+      await page.waitForTimeout(400);
+    }
     const sample = await pickable();
     if (sample.length < 2) { notes.push(`NO DATA: find check needs two routes on the map, found ${sample.length}`); throw Object.assign(new Error("skipped"), { skipped: true }); }
     const route = sample[0][0];
     const others = sample.slice(1).map(([label]) => label);
     const view0 = await view();
 
-    // The gear: the field is there, labelled, 16px or more, and the keyboard is not asked for.
-    await page.locator("#map-options-toggle").tap();
-    await page.waitForSelector("#map-options-panel:not([hidden])", { timeout: 5000 });
+    // The button: under the gear, the gear's size and left edge, one edge gap below it, named, with the locate icon's weight.
+    const geo = await page.evaluate(() => {
+      const rect = (el) => { if (!el || el.hidden) return null; const b = el.getBoundingClientRect(); return b.width && b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } : null; };
+      const button = document.getElementById("map-find-toggle");
+      const icon = button.querySelector("svg");
+      const stroke = (el) => parseFloat(getComputedStyle(el).strokeWidth);
+      const locate = document.querySelector(".map-location-button");
+      return {
+        find: rect(button), gear: rect(document.getElementById("map-options-toggle")), locate: rect(locate),
+        label: button.getAttribute("aria-label"), expanded: button.getAttribute("aria-expanded"), controls: button.getAttribute("aria-controls"),
+        panelExists: Boolean(document.getElementById(button.getAttribute("aria-controls"))),
+        iconSize: icon ? icon.getBoundingClientRect().width : null, iconStroke: icon ? stroke(icon.querySelector("circle")) : null,
+        locateIconSize: locate.querySelector("svg").getBoundingClientRect().width, locateStroke: stroke(locate.querySelector("circle")),
+        border: getComputedStyle(button).borderTopColor === getComputedStyle(document.getElementById("map-options-toggle")).borderTopColor,
+        radius: getComputedStyle(button).borderTopLeftRadius === getComputedStyle(document.getElementById("map-options-toggle")).borderTopLeftRadius,
+        background: getComputedStyle(button).backgroundColor === getComputedStyle(document.getElementById("map-options-toggle")).backgroundColor,
+        hubs: [...document.querySelectorAll(".map-hub-section")].map(rect).filter(Boolean),
+        innerHeight
+      };
+    });
+    if (!geo.find || !geo.gear) fail(`the search button or the gear is missing ${JSON.stringify(geo)}`);
+    else {
+      if (!near(geo.find.w, geo.gear.w, 0.5) || !near(geo.find.h, geo.gear.h, 0.5)) fail(`the search button is ${geo.find.w}x${geo.find.h}, the gear ${geo.gear.w}x${geo.gear.h}`);
+      if (!near(geo.find.l, geo.gear.l, 0.5)) fail(`the search button's left edge ${geo.find.l} is not the gear's ${geo.gear.l}`);
+      if (!near(geo.find.t - geo.gear.b, 8, 1)) fail(`the search button is ${geo.find.t - geo.gear.b}px below the gear, not the 8px gap`);
+      if (geo.find.b > geo.innerHeight) fail("the search button is off the bottom of the window");
+      for (const hub of geo.hubs) if (overlap(geo.find, hub)) fail(`a station box overlaps the search button: ${JSON.stringify({ button: geo.find, box: hub })}`);
+    }
+    if (geo.label !== "Find a route or bus" || geo.expanded !== "false" || geo.controls !== "map-find-panel" || !geo.panelExists) fail(`the search button's attributes ${JSON.stringify({ label: geo.label, expanded: geo.expanded, controls: geo.controls })}`);
+    if (!near(geo.iconSize, geo.locateIconSize, 0.5) || !near(geo.iconStroke, geo.locateStroke, 0.05)) fail(`the icon is ${geo.iconSize}px at stroke ${geo.iconStroke}, the locate icon ${geo.locateIconSize}px at ${geo.locateStroke}`);
+    if (!geo.border || !geo.radius || !geo.background) fail(`the search button's frame or colour differs from the gear's ${JSON.stringify({ border: geo.border, radius: geo.radius, background: geo.background })}`);
+
+    // One tap opens the box with the cursor in it (the keyboard comes up on that tap); the box is labelled and 16px or more.
+    await openSearch();
     const field = await page.evaluate(() => {
       const input = document.getElementById("map-find-input");
-      const label = document.querySelector('label[for="map-find-input"]');
-      return { focused: document.activeElement === input, font: parseFloat(getComputedStyle(input).fontSize), label: label?.textContent.trim(), autocorrect: input.getAttribute("autocorrect"), autocomplete: input.getAttribute("autocomplete"), hint: input.getAttribute("enterkeyhint"), panelRight: document.getElementById("map-options-panel").getBoundingClientRect().right };
+      const panel = document.getElementById("map-find-panel");
+      const button = document.getElementById("map-find-toggle").getBoundingClientRect();
+      const box = panel.getBoundingClientRect();
+      return { focused: document.activeElement === input, font: parseFloat(getComputedStyle(input).fontSize), label: input.getAttribute("aria-label"), visibleLabel: Boolean(document.querySelector('label[for="map-find-input"]')), placeholder: input.getAttribute("placeholder"), autocorrect: input.getAttribute("autocorrect"), autocomplete: input.getAttribute("autocomplete"), hint: input.getAttribute("enterkeyhint"), panelRight: box.right, panelLeft: box.left, panelTop: box.top, buttonRight: button.right, buttonTop: button.top, expanded: document.getElementById("map-find-toggle").getAttribute("aria-expanded"), gearHidden: document.getElementById("map-options-panel").hidden };
     });
-    if (field.focused) fail("the field took focus when the panel opened");
+    if (!field.focused) fail("the box did not take the cursor on the tap that opened it");
     if (!(field.font >= 16)) fail(`the field's font is ${field.font}px, under 16`);
-    if (field.label !== "Route or bus number") fail(`the label reads "${field.label}"`);
+    if (field.label !== "Route or bus number") fail(`the field's aria-label reads "${field.label}"`);
+    if (field.visibleLabel) fail("a visible label is still taking room above the results");
+    if (!/route/i.test(field.placeholder || "") || !/bus/i.test(field.placeholder || "") || !/name/i.test(field.placeholder || "")) fail(`the placeholder reads "${field.placeholder}"`);
     if (field.autocorrect !== "off" || field.autocomplete !== "off" || field.hint !== "search") fail(`field attributes ${JSON.stringify(field)}`);
     if (field.panelRight > width) fail(`the panel runs off the screen: right ${field.panelRight}`);
-    await page.locator("#map-options-toggle").tap(); // closed again; openGearAndType opens it
+    if (!near(field.panelLeft, field.buttonRight + 8, 1) || !near(field.panelTop, field.buttonTop, 1)) fail(`the panel is not beside its button: ${JSON.stringify(field)}`);
+    if (field.expanded !== "true") fail("aria-expanded did not become true");
+    if (!field.gearHidden) fail("the gear panel stayed open when the search opened");
+    // One panel at a time, both ways; the gear's own panel is what main has (no search box, no size override).
+    await page.locator("#map-options-toggle").tap();
+    await page.waitForSelector("#map-options-panel:not([hidden])", { timeout: 5000 });
+    const gear = await page.evaluate(() => {
+      const panel = document.getElementById("map-options-panel");
+      const style = getComputedStyle(panel);
+      return { searchHidden: document.getElementById("map-find-panel").hidden, searchExpanded: document.getElementById("map-find-toggle").getAttribute("aria-expanded"), focused: document.activeElement?.id || "", holdsSearch: Boolean(panel.querySelector("#map-find-input, #map-find-results")), maxHeight: style.maxHeight, overflowY: style.overflowY, width: style.width, rows: panel.querySelectorAll(".map-options-row").length };
+    });
+    if (!gear.searchHidden || gear.searchExpanded !== "false") fail(`the search panel stayed open when the gear opened ${JSON.stringify(gear)}`);
+    if (gear.focused === "map-find-input") fail("the box kept the cursor when the gear opened");
+    if (gear.holdsSearch) fail("the gear panel still holds the search box");
+    if (gear.maxHeight !== "none" || gear.overflowY !== "visible" || gear.width !== "210px" || gear.rows !== 3) fail(`the gear panel is not main's: ${JSON.stringify(gear)}`);
+    await openSearch();
+    const both = await panelState();
+    if (!both.gearHidden || both.gearExpanded !== "false" || both.focused !== "map-find-input") fail(`the gear panel stayed open when the search reopened ${JSON.stringify(both)}`);
 
     // Results as you type: no more than six rows, each a button of 44px or more, inside the screen.
-    await openGearAndType(route);
+    await page.waitForFunction(() => window.__find !== undefined, null, { timeout: 15_000 });
+    await page.keyboard.type(route, { delay: 40 });
+    await page.waitForSelector("#map-find-results .map-find-row, #map-find-results .map-find-none", { timeout: 5000 });
     const rows = await rowsNow();
     if (!rows.length || rows.length > 6) fail(`${rows.length} result rows for "${route}"`);
     if (rows.some((r) => r.h < 43.5)) fail(`a result row is under 44px tall: ${JSON.stringify(rows.map((r) => Math.round(r.h)))}`);
@@ -443,7 +551,7 @@ async function findCheck(width) {
     await page.waitForTimeout(1200);
     let d = await drawn();
     const ids = await page.evaluate(() => window.__find.ids);
-    if (!d.panelHidden) fail("the panel stayed open after the pick");
+    if (!d.panelHidden) fail("the search panel stayed open after the pick");
     if (d.focused === "map-find-input") fail("the field kept the keyboard after the pick");
     const all = [...d.badges, ...d.hubBadges];
     if (!all.length) fail("no vehicle is drawn for the picked route");
@@ -507,7 +615,7 @@ async function findCheck(width) {
         d = await drawn();
         if (d.chipHidden) fail("the chip went when a card opened");
         chipOk();
-        await shot("card");
+        await shot("card-filter");
         await page.click("#vehicle-card-close");
         await page.waitForTimeout(500);
         const closed = await page.evaluate(() => ({ ...window.__find, svg: document.querySelectorAll(".find-route-line").length }));
@@ -544,7 +652,7 @@ async function findCheck(width) {
       else {
         await page.evaluate(() => window.__leafletMap.setView([39.55, -104.7], 11, { animate: false }));
         await page.waitForTimeout(500);
-        await openGearAndType(fleet);
+        await openSearchAndType(fleet);
         const busRows = await rowsNow();
         const first = busRows.find((r) => r.kind === "bus");
         if (!first || !new RegExp(`^(Bus|Train|Vehicle) ${fleet}\\b`).test(first.text)) fail(`no "Bus ${fleet}" row: ${JSON.stringify(busRows.map((r) => r.text))}`);
@@ -552,11 +660,11 @@ async function findCheck(width) {
         await shot("results-bus");
         await page.locator("#map-find-results .map-find-bus").first().tap();
         await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 8000 }).catch(async (error) => {
-          const state = await page.evaluate(() => ({ zoom: window.__leafletMap.getZoom(), selected: document.querySelectorAll(".vehicle-selected").length, cardHidden: document.getElementById("vehicle-card").hidden, panelHidden: document.getElementById("map-options-panel").hidden }));
+          const state = await page.evaluate(() => ({ zoom: window.__leafletMap.getZoom(), selected: document.querySelectorAll(".vehicle-selected").length, cardHidden: document.getElementById("vehicle-card").hidden, panelHidden: document.getElementById("map-find-panel").hidden }));
           throw new Error(`picking the bus did not open its card (${JSON.stringify(state)})`);
         });
         await page.waitForTimeout(800);
-        const opened = await page.evaluate(() => ({ card: document.querySelector(".vehicle-card-number")?.textContent || "", zoom: window.__leafletMap.getZoom(), selected: document.querySelectorAll(".vehicle-selected").length, panelHidden: document.getElementById("map-options-panel").hidden, focused: document.activeElement?.id || "" }));
+        const opened = await page.evaluate(() => ({ card: document.querySelector(".vehicle-card-number")?.textContent || "", zoom: window.__leafletMap.getZoom(), selected: document.querySelectorAll(".vehicle-selected").length, panelHidden: document.getElementById("map-find-panel").hidden, focused: document.activeElement?.id || "" }));
         if (!opened.card.includes(fleet)) fail(`the card is for "${opened.card}", not ${fleet}`);
         if (opened.zoom < 15) fail(`the bus was found at zoom ${opened.zoom}, under 15`);
         if (!opened.selected) fail("the found bus is not marked on the map");
@@ -570,7 +678,7 @@ async function findCheck(width) {
       await page.waitForTimeout(800);
       const again = (await pickable())[0]?.[0];
       if (again) {
-        await openGearAndType(again);
+        await openSearchAndType(again);
         await page.keyboard.press("Enter");
         await page.waitForSelector("#map-find-chip:not([hidden])", { timeout: 5000 });
         await page.reload({ waitUntil: "commit" });
@@ -582,6 +690,54 @@ async function findCheck(width) {
         if (new Set([...d.badges, ...d.hubBadges]).size < 2) notes.push("find at 402px: fewer than two routes on the map after the reload; nothing to compare");
         if (/find|filter/i.test(stored)) fail(`something about the search was stored: ${stored.slice(0, 200)}`);
       }
+
+      // The panel's own ways of closing: a second tap on the button, Escape, a tap on the map. Each drops the cursor.
+      await page.waitForTimeout(500);
+      const closedBy = async (name, close) => {
+        await openSearch();
+        if ((await panelState()).focused !== "map-find-input") fail(`${name}: the box had no cursor after opening`);
+        await close();
+        await page.waitForTimeout(300);
+        const st = await panelState();
+        if (!st.searchHidden || st.searchExpanded !== "false" || st.focused === "map-find-input") fail(`${name} did not close the search and drop the cursor ${JSON.stringify(st)}`);
+      };
+      await closedBy("a second tap on the button", () => page.locator("#map-find-toggle").tap());
+      await closedBy("Escape", () => page.keyboard.press("Escape"));
+      await closedBy("a tap on the map", () => page.touchscreen.tap(width - 16, 520));
+
+      // The keyboard covers the lower part of the screen without changing the page's height; the page limits the
+      // panel to the visual viewport. A short window stands in for the keyboard here (WebKit on a computer has none):
+      // its visual viewport shrinks the same way. A real phone's keyboard was not tried.
+      await openSearchAndType("1");
+      await page.setViewportSize({ width, height: 420 });
+      await page.waitForTimeout(600);
+      const short = await page.evaluate(() => {
+        const panel = document.getElementById("map-find-panel");
+        const rows = [...panel.querySelectorAll(".map-find-row")];
+        panel.scrollTop = panel.scrollHeight;
+        const vv = window.visualViewport;
+        const bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+        const box = panel.getBoundingClientRect();
+        const last = rows.at(-1)?.getBoundingClientRect();
+        return { panelBottom: box.bottom, panelTop: box.top, bottom, innerHeight, scrolls: panel.scrollHeight > panel.clientHeight + 1, lastBottom: last ? last.bottom : null, rows: rows.length, input: document.getElementById("map-find-input").getBoundingClientRect().bottom, focused: document.activeElement?.id || "" };
+      });
+      if (short.panelBottom > short.bottom + 0.5) fail(`the panel runs below the visual viewport: ${JSON.stringify(short)}`);
+      if (short.rows >= 5 && !short.scrolls) fail(`the results do not scroll in a short window: ${JSON.stringify(short)}`);
+      if (short.lastBottom != null && short.lastBottom > short.bottom + 0.5) fail(`the last result cannot be scrolled above the bottom edge: ${JSON.stringify(short)}`);
+      if (short.focused !== "map-find-input") fail("the box lost the cursor when the window shrank");
+      await shot("short");
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(500);
+      await page.keyboard.press("Escape");
+
+      // A short landscape window: the button, the station boxes and a card must not collide.
+      await page.setViewportSize({ width: 740, height: 360 });
+      await page.waitForTimeout(900);
+      const land = await drawn();
+      if (!land.findButton || land.findButton.b > land.innerHeight) fail(`landscape: the search button is not in the window ${JSON.stringify(land.findButton)}`);
+      for (const hub of land.hubs) if (overlap(land.findButton, hub)) fail(`landscape: a station box overlaps the search button ${JSON.stringify({ button: land.findButton, box: hub })}`);
+      if (await cardClearOfButton("landscape card")) await shot("landscape");
+      await page.setViewportSize({ width, height: 800 });
     } else {
       await page.locator("#map-find-chip-clear").tap();
       await page.waitForTimeout(900);

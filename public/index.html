@@ -62,22 +62,6 @@
         &#9881;
       </button>
       <div class="map-options-panel" id="map-options-panel" hidden>
-        <div class="map-find" id="map-find">
-          <label class="map-find-label" for="map-find-input">Route or bus number</label>
-          <input
-            type="text"
-            id="map-find-input"
-            class="map-find-input"
-            placeholder="15, Colfax or 6142"
-            enterkeyhint="search"
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="none"
-            spellcheck="false"
-            aria-controls="map-find-results"
-          />
-          <div class="map-find-results" id="map-find-results" aria-live="polite"></div>
-        </div>
         <label class="map-options-row">
           <input type="checkbox" id="opt-colour-by-delay" />
           <span>Colour by delay</span>
@@ -93,6 +77,35 @@
           <span>Combine overlapping badges</span>
         </label>
         <p class="map-options-note">Off draws every vehicle separately, overlaps and all.</p>
+      </div>
+    </div>
+
+    <div class="map-find-control" id="map-find-control">
+      <button
+        type="button"
+        class="map-find-toggle"
+        id="map-find-toggle"
+        aria-expanded="false"
+        aria-controls="map-find-panel"
+        aria-label="Find a route or bus"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.25"></circle><path d="M15.2 15.2L21 21"></path></svg>
+      </button>
+      <div class="map-find-panel" id="map-find-panel" hidden>
+        <input
+          type="text"
+          id="map-find-input"
+          class="map-find-input"
+          aria-label="Route or bus number"
+          placeholder="Route, name or bus number"
+          enterkeyhint="search"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-controls="map-find-results"
+        />
+        <div class="map-find-results" id="map-find-results" aria-live="polite"></div>
       </div>
     </div>
 

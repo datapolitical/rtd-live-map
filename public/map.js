@@ -158,7 +158,7 @@ function persistOptions() {
 // What the options let through (Platte's yard is always a count marker; other garages by the checkbox).
 const shownByOptions = (v) => v.garageName !== "Platte" && (options.showGarageVehicles || !v.atGarage);
 
-// The route picked in the gear panel's search box (find-ui.mjs), while one route is shown on its own:
+// The route picked in the search panel (find-ui.mjs), while one route is shown on its own:
 // { ids, ... } where ids holds every id the route goes by. Held for this page session only, never saved.
 // This is the one place the page filters vehicles, so the station boxes, combined badges and counts all agree.
 let routeFilter = null;
@@ -1184,7 +1184,7 @@ cardCloseEl.addEventListener("click", closeCard);
 // Tapping the map dismisses the card, the same gesture Leaflet's own
 // closePopupOnClick used to provide. Marker clicks don't reach here —
 // Leaflet stops propagation on them — so this can't fight the open.
-let ignoreMapClicksUntil = 0; // set when a pick in the gear panel closes it (see findHost.closePanel)
+let ignoreMapClicksUntil = 0; // set when a pick in the search panel closes it (see findHost.closePanel)
 map.on("click", () => { if (performance.now() >= ignoreMapClicksUntil) closeCard(); });
 
 document.addEventListener("keydown", (e) => {
@@ -2133,8 +2133,8 @@ if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");
 
 // --- Find a route or a bus -----------------------------------------------------
 //
-// The search box at the top of the gear panel is in index.html; its code (find.mjs matches, find-ui.mjs
-// runs it) is fetched after the first vehicles are drawn, or when the gear is first tapped, whichever is
+// The search button under the gear and its panel are in index.html; its code (find.mjs matches, find-ui.mjs
+// runs it) is fetched after the first vehicles are drawn, or when the search button is first tapped, whichever is
 // first, so it never delays them. The filter and the vehicle card are this file's; find-ui asks for them here.
 
 // Picking a bus: the map goes to it, wherever it is, and its card opens and follows it, as for a tap. The
@@ -2185,10 +2185,9 @@ const findHost = {
   cachedStops: (tripId) => tripStopsCache.get(String(tripId))?.times ?? null,
   requestTrip: (tripId) => relay.requestTrip(String(tripId)),
   forgetTrip: (tripId) => relay.forgetTrip(String(tripId)),
-  panelOpen: () => !optionsPanel.hidden,
+  panelOpen: () => !findPanel.hidden,
   closePanel: () => {
-    optionsPanel.hidden = true;
-    optionsToggle.setAttribute("aria-expanded", "false");
+    setFindOpen(false);
     // The tap that picked a result lands where the panel was; on some touch stacks a trailing click then reaches
     // the map and would close the card the pick just opened.
     ignoreMapClicksUntil = performance.now() + 600;
@@ -2198,10 +2197,70 @@ const findHost = {
 function loadFind() {
   findLoading ||= import("/find-ui.mjs")
     .then((module) => (findUi = module.createFindUi(findHost)))
-    .catch(() => { findLoading = null; return null; }); // offline and never cached: the next tap on the gear tries again
+    .catch(() => { findLoading = null; return null; }); // offline and never cached: the next tap on the search button tries again
   return findLoading;
 }
-optionsToggle.addEventListener("click", loadFind);
+
+// --- The search button and its panel ---------------------------------------------
+//
+// A magnifying-glass button in the left column under the gear; it opens its own panel to the right with the box
+// and the results. The element stays the one in index.html; Leaflet only places it, after the gear.
+const findRoot = document.getElementById("map-find-control");
+const findToggle = document.getElementById("map-find-toggle");
+const findPanel = document.getElementById("map-find-panel");
+const findInput = document.getElementById("map-find-input");
+{
+  const findControl = L.control({ position: "topleft" });
+  findControl.onAdd = () => {
+    L.DomEvent.disableClickPropagation(findRoot);
+    L.DomEvent.disableScrollPropagation(findRoot);
+    return findRoot;
+  };
+  findControl.addTo(map);
+}
+
+// The phone's keyboard covers the lower part of the screen without changing the page's height. The panel is
+// held to what the visual viewport shows below its top edge, so the results scroll above the keyboard.
+const FIND_PANEL_MIN_PX = 96;
+function fitFindPanel() {
+  if (findPanel.hidden) return;
+  const viewport = window.visualViewport;
+  const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+  const room = bottom - findPanel.getBoundingClientRect().top - 8;
+  findPanel.style.maxHeight = `${Math.max(FIND_PANEL_MIN_PX, Math.floor(room))}px`;
+}
+window.visualViewport?.addEventListener("resize", fitFindPanel);
+window.visualViewport?.addEventListener("scroll", fitFindPanel);
+window.addEventListener("resize", fitFindPanel);
+
+// Only one panel is open at a time. Opening focuses the box inside the tap itself: iOS raises the keyboard only
+// for a focus() made in the handler of the gesture, never after the search code has loaded.
+function setFindOpen(open) {
+  if (open === !findPanel.hidden) return;
+  findPanel.hidden = !open;
+  findToggle.setAttribute("aria-expanded", String(open));
+  if (open) {
+    optionsPanel.hidden = true;
+    optionsToggle.setAttribute("aria-expanded", "false");
+    fitFindPanel();
+    findInput.focus({ preventScroll: true });
+    loadFind();
+  } else {
+    findInput.blur();
+  }
+}
+findToggle.addEventListener("click", () => setFindOpen(findPanel.hidden));
+optionsToggle.addEventListener("click", () => { if (!optionsPanel.hidden) setFindOpen(false); });
+// A tap anywhere else puts it away, like the gear's panel; Escape does too, and the card stays.
+document.addEventListener("pointerdown", (e) => {
+  if (!findPanel.hidden && !findRoot.contains(e.target)) setFindOpen(false);
+});
+findRoot.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || findPanel.hidden) return;
+  e.stopPropagation();
+  setFindOpen(false);
+  findToggle.focus({ preventScroll: true });
+});
 
 // --- Debug copy ---------------------------------------------------------------
 //
