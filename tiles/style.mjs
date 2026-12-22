@@ -59,7 +59,10 @@ PALETTES.dark = {
   labelRoad: "#d4d4d4", labelHighway: "#d4d4d4", labelScale: 0.87
 };
 
-export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette }) {
+export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette, smoothLabels }) {
+  // smoothLabels: the renderer adds the layers roads_labels and water_labels (tiles/smooth-labels.mjs), the same lines with
+  // small jogs ironed out, and the names are laid along those so no letter is twisted across a jog in the road.
+  const roadsLabelLayer = smoothLabels ? "roads_labels" : "roads", waterLabelLayer = smoothLabels ? "water_labels" : "water";
   const c = palette || PALETTES[name];
   const notTunnel = ["!", ["has", "is_tunnel"]];
   const minZoomOk = ["<=", ["get", "min_zoom"], ["+", ["zoom"], 0.5]];
@@ -126,12 +129,12 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette }) {
   const streetNames = ["local", "collector", "arterial"].map((tier) => {
     const t = NAMED[tier];
     return {
-      id: `street-names-${tier}`, type: "symbol", source: "pm", "source-layer": "roads", minzoom: z(t.min),
+      id: `street-names-${tier}`, type: "symbol", source: "pm", "source-layer": roadsLabelLayer, minzoom: z(t.min),
       filter: ["all", rd, notTunnel, notLink, hasName, t.filter],
       layout: {
         "symbol-placement": "line", "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"],
         "text-font": [tier === "local" && c.streetFontLocal ? c.streetFontLocal : t.font], "text-size": (t.size + (c.labelBoost || 0)) * (c.labelScale || 1), "text-letter-spacing": 0.01,
-        "text-padding": 1, "symbol-spacing": t.spacing, "text-max-angle": 55
+        "text-padding": 1, "symbol-spacing": t.spacing, "text-max-angle": 30
       },
       paint: { "text-color": tier === "arterial" ? ["case", ["==", ["get", "kind"], "highway"], c.labelHighway, c.labelRoad] : c.labelRoad, "text-halo-color": c.halo, "text-halo-width": c.haloW || 1.5, ...(c.haloBlur ? { "text-halo-blur": c.haloBlur } : {}) }
     };
@@ -226,15 +229,15 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette }) {
     },
     ...streetNames,
     {
-      id: "road-refs", type: "symbol", source: "pm", "source-layer": "roads", minzoom: z(11),
+      id: "road-refs", type: "symbol", source: "pm", "source-layer": roadsLabelLayer, minzoom: z(11),
       filter: ["all", ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]], notTunnel, notLink, ["has", "ref"], ["!", ["has", "name"]]],
       layout: { "symbol-placement": "line", "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "ref"], "text-font": ["Noto Sans Medium"], "text-size": 11.5, "text-padding": 4, "symbol-spacing": 300, "text-max-angle": 30 },
       paint: { "text-color": c.labelHighway, "text-halo-color": c.halo, "text-halo-width": 1.4 }
     },
     {
-      id: "water-names", type: "symbol", source: "pm", "source-layer": "water", minzoom: z(14),
+      id: "water-names", type: "symbol", source: "pm", "source-layer": waterLabelLayer, minzoom: z(14),
       filter: ["all", ["==", ["geometry-type"], "LineString"], hasName, ["in", ["get", "kind"], ["literal", ["river", "stream", "canal"]]]],
-      layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-letter-spacing": 0.05, "symbol-spacing": 300, "text-padding": 1, "text-max-angle": 45 },
+      layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-letter-spacing": 0.05, "symbol-spacing": 300, "text-padding": 1, "text-max-angle": 30 },
       paint: { "text-color": c.waterLabel, "text-halo-color": c.haloSoft, "text-halo-width": 1.3 }
     },
     // Stops: rail stations are squares (drawn by the renderer's styleimagemissing hook), no names. Placed last; the bus

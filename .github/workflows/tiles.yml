@@ -143,9 +143,17 @@ jobs:
           path: shard.tar
           compression-level: 0
 
+  # The wide tiles (zoom 9-11, tiles/make-wide.mjs) are redrawn with the ordinary ones when a release is going to be published
+  # (the monthly run, or a manual run with publish on), so they never go stale. Draws only; the publish job uploads the tar.
+  wide:
+    if: github.event_name == 'schedule' || github.event.inputs.publish == 'true'
+    uses: ./.github/workflows/tiles-wide.yml
+    with:
+      data_date: ${{ github.event.inputs.data_date }}
+
   publish:
-    if: github.event_name != 'pull_request'
-    needs: [extract, render]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.render.result == 'success' && (needs.wide.result == 'success' || needs.wide.result == 'skipped') }}
+    needs: [extract, render, wide]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -158,6 +166,12 @@ jobs:
         with:
           pattern: shard-*
           path: shards
+      - name: Fetch the wide tiles drawn by this run
+        if: needs.wide.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: tiles-wide
+          path: wide-artifact
       - name: Merge the shards and pack
         working-directory: tiles
         run: |
@@ -179,6 +193,8 @@ jobs:
         run: |
           gh release view tiles >/dev/null 2>&1 || gh release create tiles --title "Map tiles" --notes "Pre-rendered map tiles (light and dark, zoom 10-16) for the deploy. Built by the tiles workflow from OpenStreetMap data (Protomaps daily build); the deploy jobs fetch tiles.tar from here."
           gh release upload tiles tiles.tar pack-report.json --clobber
+          # the wide set from the same run, so zoom 9-11 never lag the rest
+          if [ -f wide-artifact/tiles-wide.tar ]; then gh release upload tiles wide-artifact/tiles-wide.tar --clobber; fi
       - uses: actions/upload-artifact@v4
         with:
           name: pack-report

@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@mapbox/vector-tile": "1",
+    "pbf": "3",
+    "vt-pbf": "3",
     "maplibre-gl": "4.7.1",
     "pmtiles": "4",
     "playwright": "1",
