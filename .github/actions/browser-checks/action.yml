@@ -15,8 +15,14 @@ runs:
   steps:
     - run: npm install --no-save playwright@1.66.1
       shell: bash
-    - run: npx playwright install --with-deps webkit
-      shell: bash
+    # The job runs in Playwright's image for this version, which already holds WebKit and its system packages.
+    # Nothing is installed here: if the browser or a tool the scripts use is missing, this step fails the job.
+    - shell: bash
+      run: |
+        for tool in node curl git; do command -v "$tool" >/dev/null || { echo "::error::$tool is missing from the job image"; exit 1; }; done
+        node -e 'const p=require("playwright").webkit.executablePath(); if(!require("fs").existsSync(p)){console.error("::error::WebKit for playwright@1.66.1 is not in the job image: "+p); process.exit(1)} console.log("WebKit:", p)'
+        echo "node $(node -v), git $(git --version), curl $(curl --version | head -n 1)"
+        fc-list | wc -l | xargs echo "fonts installed:"
     # The staged or preview deployment must carry the live-stream function: a plain GET answers 426
     # (WebSocket upgrade required). Anything else means the page has no live connection. No warning path.
     - shell: bash
