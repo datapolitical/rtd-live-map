@@ -155,6 +155,12 @@ async function scenario(name, mode, body) {
   await context.close();
 }
 
+// The bar says it is a guess in words, and its badge has the map's ring.
+async function likelyCard(c, route) {
+  const bar = await c.page.evaluate(() => { const b = document.querySelector("#vehicle-card-bar .vehicle-card-badge"); return { text: document.getElementById("vehicle-card-bar").textContent, badge: b?.textContent, ringed: b ? getComputedStyle(b).boxShadow.includes("rgb(255, 138, 31)") : false }; });
+  c.check(/Likely (to|Route)/.test(bar.text) && bar.badge === route && bar.ringed, `the bar does not mark a guessed ${route}: ${JSON.stringify(bar)}`);
+}
+
 // Four to a line in the map's view: the container points the cases are drawn at.
 const gridPoints = (count) => Array.from({ length: count }, (_, i) => ({ x: 52 + (i % 4) * 100, y: 210 + Math.floor(i / 4) * 100 }));
 
@@ -242,9 +248,9 @@ for (const mode of ["light", "dark"]) {
     c.check(/vehicle-selected/.test(selected.className) && selected.ringed && selected.ringTop === "-6px", `the selected guessed badge lost its ring: ${selected.className} ${selected.ringTop}`);
     c.check(markers.filter((m) => /vehicle-faded/.test(m.className)).length >= 5, "the other routes did not fade");
     c.check(markers.filter((m) => m.ringed).map((m) => m.id).sort().join() === guessedIds.sort().join(), "ringed markers are not the guessed vehicles (selected)");
-    c.check(/Likely Route 15/.test(await page.locator("#vehicle-card-body").innerText()), "the card lost its Likely Route words");
+    await likelyCard(c, "15");
     await c.label(names);
-    await page.screenshot({ path: c.out("selected-badge"), clip: { x: 0, y: 0, width: WIDTH, height: 520 } });
+    await page.screenshot({ path: c.out("selected-badge"), clip: { x: 0, y: 0, width: WIDTH, height: 800 } });
     // And a guessed FreeRide circle.
     await page.click("#vehicle-card-close");
     const circle = (await c.markers()).find((m) => m.id === "2105");
@@ -253,9 +259,9 @@ for (const mode of ["light", "dark"]) {
     await page.waitForTimeout(500);
     const picked = (await c.markers()).find((m) => m.id === "2105");
     c.check(/vehicle-selected/.test(picked.className) && picked.ringed, `the selected guessed FreeRide lost its ring: ${picked.className}`);
-    c.check(/Likely Route FREE/.test(await page.locator("#vehicle-card-body").innerText()), "the card for a guessed FreeRide lost its Likely Route words");
+    await likelyCard(c, "FREE");
     await c.label(names);
-    await page.screenshot({ path: c.out("selected-circle"), clip: { x: 0, y: 0, width: WIDTH, height: 520 } });
+    await page.screenshot({ path: c.out("selected-circle"), clip: { x: 0, y: 0, width: WIDTH, height: 800 } });
   });
 
   // Red pills (no route, none guessed) sit under every vehicle that has a route, wherever they overlap.
@@ -309,7 +315,7 @@ for (const mode of ["light", "dark"]) {
     await page.mouse.click(red.x, red.y);
     await c.until(() => !document.getElementById("vehicle-card").hidden);
     await page.waitForTimeout(400);
-    c.check(/3108/.test(await page.locator("#vehicle-card-body").innerText()) || /3108/.test(await page.locator("#vehicle-card").innerText()), "tapping the uncovered part of the red pill did not open its card");
+    c.check(/3108/.test(await page.locator("#vehicle-card").textContent()), "tapping the uncovered part of the red pill did not open its card");
     c.check((await topAt("3107", "3108")) === "3108", "the selected red pill did not come to the front");
     // Where the two overlap, another tap steps to the other vehicle, and once more back to the red one.
     for (const id of ["3107", "3108"]) {
@@ -318,9 +324,9 @@ for (const mode of ["light", "dark"]) {
       await page.screenshot({ path: c.out(`step-${id}`) });
       await page.mouse.click(again.x, again.y);
       await page.waitForTimeout(900); // the stops arrive and the map finishes moving
-      const clear = await page.evaluate((want) => { let top = null; window.__leafletMap.eachLayer((l) => { if (l._vehicle?.id === want) top = l.getElement().querySelector(".vehicle-badge").getBoundingClientRect().top; }); return Math.round(top - document.getElementById("vehicle-card").getBoundingClientRect().bottom); }, id);
+      const clear = await page.evaluate((want) => { let bottom = null; window.__leafletMap.eachLayer((l) => { if (l._vehicle?.id === want) bottom = l.getElement().querySelector(".vehicle-badge").getBoundingClientRect().bottom; }); return Math.round(document.getElementById("vehicle-card").getBoundingClientRect().top - bottom); }, id);
       c.check(clear >= 0, `the card covers ${-clear} px of the selected vehicle ${id}`);
-      const card = await page.locator("#vehicle-card").innerText();
+      const card = await page.locator("#vehicle-card").textContent(); // the number is in the folded part
       c.check(card.includes(id), `tapping where they overlap did not step to vehicle ${id}: tapped ${under}; the card reads ${card.replace(/\s+/g, " ").slice(0, 80)}`);
     }
     await page.click("#vehicle-card-close");

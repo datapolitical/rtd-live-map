@@ -21,7 +21,7 @@ export function hubEscape(value) {
 // --- Connection status --------------------------------------------------------
 
 /**
- * The bottom bar's words: how long ago the relay last updated, or "Retrying…" while the
+ * The status message's words: how long ago the relay last updated, or "Retrying…" while the
  * socket is down. The vehicle count is never drawn; `title` carries the full text, with the
  * count, for hover and screen readers.
  */
@@ -64,7 +64,7 @@ export function toggleHub(expanded, hubId) {
  * Which vehicles are drawn individually: every one not collapsed into a hub marker, plus the
  * ones whose hub is expanded. `assignments` maps vehicle key to { hub }; the hub marker's count
  * is unaffected (it always counts all assigned vehicles). `pinnedKey` is a vehicle whose card is
- * open (or being opened from a station box): it keeps its marker even inside a collapsed hub.
+ * open (or being opened from a station list): it keeps its marker even inside a collapsed hub.
  */
 export function drawnVehicles(vehicles, assignments, expanded, keyOf, pinnedKey = null) {
   return vehicles.filter((vehicle) => {
@@ -232,33 +232,47 @@ export function destinationLabel(vehicle) {
 }
 
 /**
- * The card's header block as HTML. `longName` is the relay's name for the route;
- * `details` is what the trip's stops add once loaded ({ destination, near }).
+ * The card's one-glance bar as HTML: route badge, where it is going, then how late it is and its next stop.
+ * `next` is { name, time } once the trip's stops are in; `loading` while they are on their way.
  */
-export function cardHeadHtml(vehicle, { longName = "", details = {}, now = Date.now(), gone = null } = {}) {
+export function cardBarHtml(vehicle, { longName = "", details = {}, next = null, loading = false, now = Date.now(), gone = null } = {}) {
   const inferredRoute = inferredRouteOf(vehicle);
   const destination = destinationLabel(vehicle) || details.destination || "";
-  const routeName = inferredRoute
-    ? `Likely Route ${hubEscape(inferredRoute)}${vehicle.inferredHeadsign ? ` to ${hubEscape(vehicle.inferredHeadsign)}` : ""}`
-    : !vehicle.routeId
-      ? "Unassigned vehicle"
-      : destination
-        ? `${hubEscape(vehicle.routeId)} — to ${hubEscape(destination)}`
-        : longName
-          ? `${hubEscape(vehicle.routeId)} — ${hubEscape(longName)}`
-          : hubEscape(vehicle.routeId);
+  const title = inferredRoute
+    ? (vehicle.inferredHeadsign ? `Likely to ${vehicle.inferredHeadsign}` : `Likely Route ${inferredRoute}`)
+    : !vehicle.routeId ? "Unassigned vehicle" : destination || longName || `Route ${vehicle.routeId}`;
+  const { color, textColor, label } = badgeStyle(vehicle);
+  const badge = label ? `<span class="vehicle-card-badge${inferredRoute ? " vehicle-card-badge-guess" : ""}" style="background:${color};color:${textColor}">${hubEscape(label)}</span>` : "";
+  const old = !gone && !vehicle.positionUncertain && now - vehicle.timestamp >= BAR_OLD_MS;
+  const delay = delayText(vehicle.delayMin);
+  const parts = [];
+  if (gone) parts.push(`<span class="vehicle-card-fixed vehicle-card-warn">No longer reporting &middot; last seen ${ageLabel(gone.seenAt, now)}</span>`);
+  else {
+    // A position too old to trust outranks everything else on the line.
+    if (old) parts.push(`<span class="vehicle-card-fixed vehicle-card-warn">Seen ${ageLabel(vehicle.timestamp, now)}</span>`);
+    if (delay) parts.push(`<span class="vehicle-card-fixed vehicle-card-delay-${delayBand(vehicle.delayMin)}">${delay[0].toUpperCase()}${delay.slice(1)}</span>`);
+    if (next) parts.push(`<span class="vehicle-card-next">${hubEscape(next.name)}</span><span class="vehicle-card-fixed vehicle-card-next-time">${hubEscape(next.time)}</span>`);
+    else if (loading) parts.push('<span class="vehicle-card-next">Loading stops…</span>');
+    else parts.push(`<span class="vehicle-card-next">Vehicle ${hubEscape(vehicle.label || vehicle.id || "unknown")}</span>`);
+  }
+  return `${badge}<span class="vehicle-card-bar-text"><span class="vehicle-card-title">${hubEscape(title)}</span><span class="vehicle-card-line">${parts.join("")}</span></span>`;
+}
+// The bar mentions a position's age only past this; the opened card always gives it.
+const BAR_OLD_MS = 120_000;
+
+/**
+ * The opened card's facts, under the bar (which already names the route and where it is going).
+ * `details` is what the trip's stops add once loaded ({ destination, near }).
+ */
+export function cardHeadHtml(vehicle, { details = {}, now = Date.now(), gone = null } = {}) {
   // `gone`: { seenAt } when the relay has stopped listing this vehicle; its last known place stays on the map.
   const freshness = gone ? `No longer reporting &middot; last seen ${ageLabel(gone.seenAt, now)}` : vehicle.positionUncertain ? "position age unknown" : ageLabel(vehicle.timestamp, now);
-  const status = [details.near ? `near ${hubEscape(details.near)}` : "", delayText(vehicle.delayMin)].filter(Boolean).join(" &middot; ");
+  const facts = [`<span class="vehicle-card-number">Vehicle ${hubEscape(vehicle.label || vehicle.id || "unknown")}</span>`, vehicle.occupancyLabel ? hubEscape(vehicle.occupancyLabel) : "", freshness].filter(Boolean).join(" &middot; ");
   return `
-    <div class="vehicle-card-route">${routeName}</div>
-    <div class="vehicle-card-number">Vehicle ${hubEscape(vehicle.label || vehicle.id || "unknown")}</div>
-    ${vehicle.headsign ? `<div class="vehicle-card-headsign">${hubEscape(vehicle.headsign)}</div>` : ""}
-    ${inferredRoute ? `<div class="vehicle-card-inference">${inferenceEvidenceText(vehicle)}</div>` : ""}
     <div class="vehicle-card-meta">
-      ${status ? `${status}<br />` : ""}
-      ${vehicle.occupancyLabel ? `${hubEscape(vehicle.occupancyLabel)} &middot; ` : ""}${freshness}
+      ${facts}${details.near ? `<br />near ${hubEscape(details.near)}` : ""}
     </div>
+    ${inferredRouteOf(vehicle) ? `<div class="vehicle-card-inference">${inferenceEvidenceText(vehicle)}</div>` : ""}
   `;
 }
 
