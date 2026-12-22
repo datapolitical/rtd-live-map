@@ -2209,10 +2209,22 @@ function debugInfo(helper = null) {
     `expanded hubs: ${expandedHubs.size ? [...expandedHubs].join(", ") : "none"}`,
     ...timingLines(helper),
     `viewport: ${innerWidth}x${innerHeight} @${window.devicePixelRatio}x`,
+    `layout: ${layoutProbe()}`,
     `user agent: ${navigator.userAgent}`,
     `standalone: ${navigator.standalone === true || matchMedia("(display-mode: standalone)").matches ? "yes (home screen)" : "no"}`
   );
   return lines.join("\n");
+}
+
+function layoutProbe() {
+  try {
+    const probe = document.createElement("div");
+    document.body.appendChild(probe);
+    const unit = (v) => { probe.style.cssText = `position:absolute;visibility:hidden;height:${v}`; return Math.round(probe.getBoundingClientRect().height); };
+    const out = `outer ${outerHeight}, screen ${screen.width}x${screen.height}, visualViewport ${Math.round(visualViewport?.height ?? 0)}, svh ${unit("100svh")} dvh ${unit("100dvh")} lvh ${unit("100lvh")}, --ios-screen-height ${getComputedStyle(document.documentElement).getPropertyValue("--ios-screen-height").trim() || "none"}, #map ${document.getElementById("map")?.offsetHeight}, covered ${coveredBottom()}, scrollY ${scrollY}`;
+    probe.remove();
+    return out;
+  } catch (error) { return `unavailable (${error.message})`; }
 }
 
 async function copyText(text) {
