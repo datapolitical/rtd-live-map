@@ -922,7 +922,6 @@ function applySelectionHighlight() {
 
 function closeCard() {
   if (!selected) return;
-  const wasGone = selected.gone;
   selected = null;
   selectedRoute = "";
   markerSelectionCycle = null;
@@ -932,7 +931,7 @@ function closeCard() {
   cardBodyEl.innerHTML = "";
   layOutMarkerBadges();
   applySelectionHighlight();
-  if (wasGone) paintVehicles(); // the dimmed marker of a vehicle that left goes with its card
+  paintVehicles(); // a marker drawn only for the card (a vehicle that left, or one the options hide) goes with it
 }
 
 function openCard(key, marker) {

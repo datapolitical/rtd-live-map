@@ -154,6 +154,7 @@ await scenario("parks-at-garage", {}, async (c) => {
 const poison = { columns: ["id"], rows: [null] }; // passes the checks, then throws while the state is drawn
 const barNeverLive = async (c, from) => {
   const texts = (await c.barTexts()).slice(from);
+  while (texts.length && (texts.at(-1) === "now" || /^\d+s ago$/.test(texts.at(-1)))) texts.pop(); // the recovery at the end
   c.check(!texts.some((t) => t === "now" || /^\d+s ago$/.test(t)), `the bar looked live during the failure: ${[...new Set(texts)].join(" | ")}`);
 };
 
@@ -198,10 +199,10 @@ await scenario("silent-socket", { byConn: { 2: (ws) => ws.close(), 3: (ws) => ws
 
 await scenario("old-data", {}, async (c) => {
   c.push(snap(1, [row({ id: "1515", trip: "t1", at: nowS() - 600 })], { vehiclesAt: nowS() - 600 }));
-  await c.until(() => /^Data 1[01] min old$/.test(document.getElementById("map-status-text").textContent));
+  await c.until(() => /^1[01] min old$/.test(document.getElementById("map-status-text").textContent));
   c.push({ v: 2, kind: "tick", seq: 1, at: Date.now() });
   await c.page.waitForTimeout(500);
-  c.check(/^Data 1[01] min old$/.test(await c.bar()), `a tick freshened old data: ${await c.bar()}`);
+  c.check(/^1[01] min old$/.test(await c.bar()), `a tick freshened old data: ${await c.bar()}`);
   await c.shot("old");
 });
 

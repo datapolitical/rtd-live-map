@@ -78,10 +78,13 @@ test("status bar: old vehicle data is named, normal ones (and a clock a minute o
   assert.equal(statusPill({ ageSeconds: 2, dataAge: 100, shown: 3, total: 3 }).text, "now", "overnight feed gaps and a slow phone clock do not alarm");
   assert.equal(statusPill({ ageSeconds: 2, dataAge: OLD_DATA_S, shown: 3, total: 3 }).text, "now");
   const old = statusPill({ ageSeconds: 2, dataAge: 600, shown: 3, total: 3 });
-  assert.equal(old.text, "Data 10 min old");
+  assert.equal(old.text, "10 min old");
+  assert.ok(old.text.length <= 13, "no longer than Reconnecting…, which fits the bar at 375 px");
   assert.equal(old.state, "error");
   assert.match(old.title, /vehicle data 10 min old/);
   assert.equal(dataOldWords(7300), "2 hr old");
+  assert.equal(dataOldWords(26 * 3600), "1 day old");
+  assert.equal(dataOldWords(400 * 86400), "99 days old");
   assert.equal(statusPill({ ageSeconds: 2, dataAge: 600, socketDown: true }).text, "Reconnecting…");
   const reload = statusPill({ ageSeconds: 2, dataAge: 5, needsReload: true, socketDown: true, shown: 1, total: 1 });
   assert.equal(reload.text, "Reload page");

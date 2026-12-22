@@ -37,7 +37,7 @@ export function statusPill({ ageSeconds, socketDown = false, shown = 0, total = 
   // Messages are arriving but the vehicles in them are old (RTD's data, not the connection): say how old.
   const oldData = !socketDown && Number.isFinite(dataAge) && dataAge > OLD_DATA_S;
   const old = oldData ? dataOldWords(dataAge) : "";
-  const text = socketDown ? "Reconnecting…" : old ? `Data ${old}` : short || "Waiting for data…";
+  const text = socketDown ? "Reconnecting…" : old ? old : short || "Waiting for data…";
   const title = `${counts}${socketDown ? " · reconnecting" : ""}${old ? ` · vehicle data ${old}` : ""}${age ? ` · ${age}` : ""}`;
   return { text, title, state: socketDown || old ? "error" : "" };
 }
@@ -47,7 +47,8 @@ export function dataOldWords(seconds) {
   const min = Math.floor(seconds / 60);
   if (min < 60) return `${Math.max(1, min)} min old`;
   const hr = Math.floor(min / 60);
-  return hr < 24 ? `${hr} hr old` : "over a day old";
+  const days = Math.floor(hr / 24);
+  return hr < 24 ? `${hr} hr old` : `${Math.min(days, 99)} day${days === 1 ? "" : "s"} old`; // short: the bar is narrow
 }
 
 // --- Hub expansion ------------------------------------------------------------
