@@ -21,22 +21,25 @@ export const PALETTES = {
     place: "#444444", neighbourhood: "#7d7d7d", poi: "#5a4a6e", waterLabel: "#4d80c7", parkLabel: "#2f7a3a", stationLabel: "#2145c4", station: "#6b6bc4",
     stop: "#555a63", stopLine: "#ffffff"
   },
-  // Dark: black land, mid-tone streets (never brighter than the labels) so the vehicle markers and their white text
-  // are the brightest things on the screen. Hierarchy by width and lightness: local cool gray, collector lighter,
-  // arterials warm gray and wider, highways muted amber and widest. Casings are the land colour. White-ish labels
-  // with black halos read on the mid-tone streets. No buildings or paths until zoom 16, service roads only at 16.
+  // Dark: black land and a quiet street grid, so the vehicle markers and their white text are the first thing the eye
+  // finds. Streets sit at about half of their earlier brightness with 40% of their earlier colour, so highways and
+  // arterials read as near neutral warm grays; the hierarchy is by width and lightness (arterials, then collectors, then
+  // side streets, then service roads, quietest). Parks and water keep their green and blue and sit a little above
+  // the earlier values, still dimmer than any main street. Rail and stations are quieter violet. Casings are the land
+  // colour. White labels with black halos read on the dim streets. No buildings or paths until zoom 16, service roads
+  // only at 16. tiles/variants.mjs keeps the earlier dark map as variant A for comparison.
   dark: {
-    land: "#000000", urban: "#050505", park: "#0f2a17", wild: "#0b1d11", water: "#0d2238",
+    land: "#000000", urban: "#050505", park: "#112e19", wild: "#0c2013", water: "#0e253e",
     building: "#101010", buildingLine: "#101010", buildingMin: 16, hospital: "#0a0a0a", school: "#0a0a0a", commercial: "#080808", industrial: "#070707", pedestrian: "#0a0a0a", path: "#2a2a2a", pathMin: 17,
     road: {
-      motorway: ["#9a7230", "#000000"], trunk: ["#9a7230", "#000000"], primary: ["#7d7466", "#000000"], secondary: ["#7d7466", "#000000"],
-      tertiary: ["#5f646d", "#000000"], residential: ["#4a4f57", "#000000"], service: ["#2e3136", "#000000"]
+      motorway: ["#433b2d", "#000000"], trunk: ["#433b2d", "#000000"], primary: ["#42403d", "#000000"], secondary: ["#42403d", "#000000"],
+      tertiary: ["#363739", "#000000"], residential: ["#28292b", "#000000"], service: ["#18191a", "#000000"]
     },
     wscale: { motorway: 1.15, trunk: 1.1, primary: 1.05, secondary: 0.95, tertiary: 0.85, residential: 0.7, service: 0.7 },
     serviceMin: 16, casingExtra: 0.8,
-    rail: "#3d3a45", railTie: "#000000", lightRail: "#7a5fb0", lightRailTie: "#000000", railScale: 0.65,
+    rail: "#2b2930", railTie: "#000000", lightRail: "#5c4784", lightRailTie: "#000000", railScale: 0.65,
     labelRoad: "#ffffff", labelHighway: "#ffffff", halo: "#000000", haloSoft: "#000000", haloW: 1.1, haloBlur: 0, streetFontLocal: "Noto Sans Medium", labelBoost: 1.75,
-    place: "#9a9a9a", neighbourhood: "#8a8a8a", poi: "#8a8a8a", waterLabel: "#5f8db8", parkLabel: "#5e8a68", stationLabel: "#7a5fb0", station: "#7a5fb0",
+    place: "#9a9a9a", neighbourhood: "#8a8a8a", poi: "#8a8a8a", waterLabel: "#5f8db8", parkLabel: "#5e8a68", stationLabel: "#7a5fb0", station: "#5c4784",
     stop: "#6b6b6b", stopLine: "#ffffff", stopScale: 0.8, dimStation: true, stopsUnderNames: true
   }
 };

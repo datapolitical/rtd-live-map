@@ -7,7 +7,7 @@ import { badgeStyle } from "/display.mjs";
 import { loadRatings, saveRatings, tap, ranking, rankLabel, ratingsText, MIN, MAX } from "/dark-ratings.mjs";
 
 const VARIANTS = [
-  ["a", "Current", "The dark map as it is now."],
+  ["a", "Previous dark map", "The dark map before the ratings: the starting point for every option here."],
   ["b", "Everything 90%", "All colours at 90% brightness. Street names untouched."],
   ["c", "Everything 80%", "All colours at 80% brightness. Street names untouched."],
   ["d", "Everything 70%", "All colours at 70% brightness. Street names untouched."],
@@ -20,7 +20,8 @@ const VARIANTS = [
   ["k", "80% with quieter side streets", "Everything 80%; local streets 55% and service roads 40%, so the arterials stand out more."],
   ["l", "80% with calmer highways", "Everything 80%; the amber highways and trunks a further 25% down."],
   ["m", "80% with parks and water lifted", "Everything 80%, then parks and water 35% brighter than that."],
-  ["n", "Recommended: buses pop, streets read", "Arterials about 88%, collectors 78%, side streets 62%, service 50%, highways 74%, slightly less saturated. The quiet grid lets badges pop; every street and name still reads."]
+  ["n", "Recommended: buses pop, streets read", "Arterials about 88%, collectors 78%, side streets 62%, service 50%, highways 74%, slightly less saturated. The quiet grid lets badges pop; every street and name still reads."],
+  ["o", "Your ratings combined", "Streets at about half of A's brightness (side streets and service roads a step quieter) and 40% of its colour, parks and water a little lifted, rail quieter. Names and bus stops as in A."]
 ];
 const SPOTS = { downtown: [39.7449, -104.9925], colfax: [39.7400, -104.9877] };
 
