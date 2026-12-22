@@ -627,6 +627,20 @@ body.map-page {
   color: var(--text-bright);
 }
 
+/* Leaflet's touch style puts a faint 2px border around its buttons, which makes them look 2px out of
+   line with the station boxes. One solid 1px frame instead, --control-size wide like the locate and gear. */
+.leaflet-container .leaflet-bar {
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background-clip: border-box;
+}
+
+.leaflet-container .leaflet-bar a {
+  width: calc(var(--control-size) - 2px);
+  height: calc(var(--control-size) - 2px);
+  line-height: calc(var(--control-size) - 2px);
+}
+
 .leaflet-bar a:hover {
   background: #1a1815;
 }
@@ -634,7 +648,7 @@ body.map-page {
 /* A familiar crosshair/target control for returning to the browser's current
    location. It sits below Leaflet's +/- buttons and stays out of the map's
    status/options overlays. */
-.map-location-control {
+.leaflet-container .map-location-control {
   border: 0;
   box-shadow: none;
 }
