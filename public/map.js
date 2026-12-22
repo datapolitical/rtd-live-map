@@ -5,7 +5,7 @@
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
-import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, watchdogAction } from "/live-status.mjs";
+import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker } from "/freeride.mjs";
 import { startOffline, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
@@ -940,7 +940,7 @@ function openCard(key, marker) {
   if (!vehicle) return;
   perf.tap = Math.round(performance.now());
   perf.stops = null;
-  selected = { key, marker, vehicleId: vehicle.id, seenAt: Date.now(), gone: false };
+  selected = { key, marker, vehicleId: vehicle.id, seenAt: vehicleReportTime(vehicle, Date.now()) ?? Date.now(), gone: false };
   selectedRoute = displayRouteId(vehicle);
   followSelected = true;
   startCardTrip(vehicle);
@@ -1820,17 +1820,17 @@ function layOutMarkerBadges() {
 
 // Keeps the open card on its vehicle across frames. Looks at the relay's whole list, so a vehicle hidden by an
 // option or outside the view is not "gone". A bus that starts its next trip changes key (the key is trip-first):
-// the selection moves to the new key. Returns the vehicle when it did, so the card loads the new trip's stops.
+// the selection moves to the new key. `carried` is the vehicle when it did (so the card loads the new trip's
+// stops); `present` is the selected vehicle's row in the list, or null when it is gone.
 function followSelection(allVehicles) {
-  if (!selected) return false;
-  const now = Date.now();
-  const found = resolveSelection(selected, allVehicles, vehicleKey, now);
+  if (!selected) return { carried: null, present: null };
+  const found = resolveSelection(selected, allVehicles, vehicleKey, Date.now());
   const moved = !found.gone && found.key !== selected.key;
   if (moved) selected.key = found.key;
   selected.vehicleId = found.vehicleId;
   selected.seenAt = found.seenAt;
   selected.gone = found.gone;
-  return moved ? found.vehicle : null;
+  return { carried: moved ? found.vehicle : null, present: found.vehicle };
 }
 
 // Identity for marker reuse across updates. tripId first: the relay falls back
@@ -1904,12 +1904,16 @@ function renderVehicles(allVehicles) {
   // sees the same set: flip the checkbox off and the hidden vehicles fall
   // out of `seen` and get removed like any other vehicle that left.
   renderGarageMarkers(allVehicles);
-  const carried = followSelection(allVehicles);
+  const { carried, present } = followSelection(allVehicles);
   const vehicles = visibleVehicles(allVehicles);
   const stationVehicles = hubAssignments(vehicles);
   // The relay sends the whole network; only what is near the view is drawn as markers.
   const nearView = map.getBounds().pad(0.4);
-  const mapVehicles = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey, pendingPinKey || selected?.key).filter((vehicle) => {
+  const drawn = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey, pendingPinKey || selected?.key);
+  // The selected vehicle is always drawn while the relay lists it, whatever the options or the hubs say
+  // (a bus that parks at a garage with that option off would otherwise leave a frozen marker and card).
+  // Only the map markers see it: the hub strips and the counts stay as the options make them.
+  const mapVehicles = withSelectedVehicle(drawn, present).filter((vehicle) => {
     const key = vehicleKey(vehicle);
     return (key === selected?.key || nearView.contains([vehicle.lat, vehicle.lng]));
   });
@@ -1994,8 +1998,10 @@ function applyFallbacks(vehicle, freeRideTargets) {
 let liveMarked = false;
 function onRelayState(state) {
   const startedAt = performance.now();
+  processRelayState(state); // a throw here reaches the relay, which drops the state and reconnects: nothing below runs
   lastVehiclesAtS = Number.isFinite(state.vehicles?.at) && state.vehicles.at > 0 ? state.vehicles.at : null;
-  processRelayState(state);
+  // The first live state replaces the snapshot on screen (a tick does not: it carries no vehicles).
+  if (snapshotAt !== null) { snapshotAt = null; document.body.classList.remove("showing-snapshot"); }
   if (!liveMarked && snapshotAt === null) { liveMarked = true; performance.mark("first-live-vehicles"); }
   if (Date.now() - lastSnapshotSaveAt >= SNAPSHOT_SAVE_EVERY_MS) saveSnapshot(state);
   const row = { at: Math.round(startedAt), decodeMs: Math.round(decodeMs * 10) / 10, processMs: Math.round((performance.now() - startedAt) * 10) / 10, vehicles: state.vehicles.list.length, markers: markers.size };
@@ -2048,9 +2054,12 @@ const relay = createRelay({
     return message;
   },
   onTrip: onTripReply,
+  // Called after the state (if any) was applied and drawn, so a frame that failed never reads as live.
   onAlive: () => {
-    if (snapshotAt !== null) { snapshotAt = null; document.body.classList.remove("showing-snapshot"); }
-    lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now(); },
+    lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now();
+    renderStatus();
+  },
+  onFault: () => { lastUpdateAt = null; renderStatus(); }, // until a state is drawn again the bar must not say "now"
   onIncompatible: () => {
     // Another schema version: the page cannot read the relay. Say so, stop pretending to be live, and take the
     // offline helper's update path (it fetches the new page and reloads onto it, at most once a minute).

@@ -77,8 +77,9 @@ const rowsOk = (xs) => Array.isArray(xs) && xs.every(Array.isArray);
 
 /**
  * What a parsed message is, for the connection: "trip" (an answer to a trip request), "state"
- * (snapshot or update), "tick", "incompatible" (another schema version, or a shape this page cannot read:
- * the page needs a reload) or "ignore" (not a message, or a kind this page does not know). Only
+ * (snapshot or update), "tick", "incompatible" (another schema version: the page needs a reload),
+ * "malformed" (the supported schema with a shape this page cannot read: treated like a failed frame,
+ * a reconnect with back-off) or "ignore" (not a message, or a kind this page does not know). Only
  * "trip", "state" and "tick" count as the relay being alive.
  */
 export function classifyMessage(m) {
@@ -86,10 +87,10 @@ export function classifyMessage(m) {
   if (m.type === "trip") return "trip";
   if (m.v === undefined) return "ignore";
   if (m.v !== SCHEMA) return "incompatible";
-  if (!Number.isFinite(m.at)) return "incompatible";
+  if (!Number.isFinite(m.at)) return "malformed";
   if (m.kind === "tick") return "tick";
-  if (m.kind === "snapshot") return m.vehicles != null && (typeof m.vehicles !== "object" || !rowsOk(m.vehicles.list ?? [])) ? "incompatible" : "state";
-  if (m.kind === "update") return !rowsOk(m.changed ?? []) || !rowsOk(m.seen ?? []) || (m.gone != null && !Array.isArray(m.gone)) ? "incompatible" : "state";
+  if (m.kind === "snapshot") return m.vehicles != null && (typeof m.vehicles !== "object" || !rowsOk(m.vehicles.list ?? [])) ? "malformed" : "state";
+  if (m.kind === "update") return !rowsOk(m.changed ?? []) || !rowsOk(m.seen ?? []) || (m.gone != null && !Array.isArray(m.gone)) ? "malformed" : "state";
   return "ignore";
 }
 
@@ -198,10 +199,12 @@ const RECONNECT_MAX_MS = 30_000;
  *   onConnection(up)         true on open, false on close
  *   onAlive()                a valid message this page understands arrived (a tick counts: the relay is alive);
  *                            not called for junk, unknown kinds or another schema version
+ *   onFault()                a state message could not be applied or drawn (or had a bad shape): the state is
+ *                            dropped and the socket is closed, so the normal reconnect fetches a fresh snapshot
  *   onIncompatible()         the relay speaks a schema this page cannot read: the socket is closed and
  *                            stays closed (reconnecting would only get the same answer); the page needs a reload
  */
-export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, onIncompatible = () => {}, setTimer = setTimeout, parse = parseFrame }) {
+export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, onFault = () => {}, onIncompatible = () => {}, setTimer = setTimeout, parse = parseFrame }) {
   let socket = null;
   let state = null;
   let closedByPage = false;
@@ -219,6 +222,15 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     chain = chain.then(task).catch((error) => { console.error("relay: a frame was skipped", error); });
   }
 
+  // A state message that cannot be applied or drawn: drop the state and let the socket's normal reconnect
+  // (with back-off) fetch a fresh snapshot. Nothing about it counts as alive.
+  function fault(error) {
+    if (error) console.error("relay: a state message failed, reconnecting", error);
+    state = null;
+    onFault();
+    try { socket?.close(); } catch { /* already closed */ }
+  }
+
   function handleFrame(data, mine) {
     enqueue(async () => {
       const message = await parse(data);
@@ -233,19 +245,26 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
         onIncompatible();
         return;
       }
+      if (kind === "malformed") { fault(new Error("a message of the supported schema had a shape this page cannot read")); return; }
       if (kind === "ignore") return;
-      if (kind === "trip") {
+      if (kind === "trip") { // a failing onTrip costs only this reply (enqueue reports it)
         onTrip(message.tripId, message.error ? { error: message.error } : { stops: tripStopsFrom(message), at: message.at ?? Date.now() });
         return;
       }
-      onAlive();
-      const next = applyMessage(state, message);
-      if (next === null) { // a gap: start over on a fresh socket
-        state = null;
-        try { socket?.close(); } catch { /* already closed */ }
+      if (kind === "tick") { onAlive(); return; }
+      try {
+        const next = applyMessage(state, message);
+        if (next === null) { // a gap: start over on a fresh socket
+          fault(null);
+          return;
+        }
+        if (next !== state) { state = next; onState(state); }
+      } catch (error) {
+        fault(error);
         return;
       }
-      if (next !== state) { state = next; onState(state); }
+      retryMs = RECONNECT_MIN_MS; // a state was applied and drawn: the connection works
+      onAlive();
     });
   }
 
@@ -258,7 +277,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
       onConnection(false);
       if (!closedByPage) { retryTimer = setTimer(connect, retryMs); retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS); }
     });
-    ws.addEventListener("open", () => { if (mine !== generation) return; retryMs = RECONNECT_MIN_MS; onConnection(true); for (const id of wantedTrips) send(id); });
+    ws.addEventListener("open", () => { if (mine !== generation) return; onConnection(true); for (const id of wantedTrips) send(id); });
     return mine;
   }
 

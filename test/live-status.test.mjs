@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OLD_DATA_S, SNAPSHOT_FORMAT, STALE_RECONNECT_MS, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, watchdogAction } from "../public/live-status.mjs";
+import { OLD_DATA_S, SNAPSHOT_FORMAT, STALE_RECONNECT_MS, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "../public/live-status.mjs";
 import { cardHeadHtml, dataOldWords, statusPill } from "../public/display.mjs";
 import { hasPosition, classifyMessage } from "../public/relay.mjs";
 
@@ -123,9 +123,37 @@ test("message classes: understood messages are alive, other schemas are incompat
   assert.equal(classifyMessage({ v: 2, kind: "update", at: 1, changed: [] }), "state");
   assert.equal(classifyMessage({ type: "trip", tripId: "t" }), "trip");
   assert.equal(classifyMessage({ v: 3, kind: "tick", at: 1 }), "incompatible");
-  assert.equal(classifyMessage({ v: 2, kind: "snapshot", at: 1, vehicles: { list: "x" } }), "incompatible");
-  assert.equal(classifyMessage({ v: 2, kind: "update", at: 1, changed: [5] }), "incompatible");
+  assert.equal(classifyMessage({ v: 2, kind: "snapshot", at: 1, vehicles: { list: "x" } }), "malformed");
+  assert.equal(classifyMessage({ v: 2, kind: "update", at: 1, changed: [5] }), "malformed");
+  assert.equal(classifyMessage({ v: 2, kind: "tick" }), "malformed");
   assert.equal(classifyMessage({ v: 2, kind: "mystery", at: 1 }), "ignore");
   assert.equal(classifyMessage(null), "ignore");
   assert.equal(classifyMessage({ hello: 1 }), "ignore");
+});
+
+test("last seen is the vehicle's own report time, not when the card opened or it was last listed", () => {
+  const now = 1_000_000;
+  const reported = { ...bus("1515", "t1"), timestamp: 940_000 };
+  assert.equal(vehicleReportTime(reported, now), 940_000);
+  assert.equal(vehicleReportTime({ ...reported, timestamp: 2_000_000 }, now), now, "never in the future");
+  assert.equal(vehicleReportTime({ ...reported, positionUncertain: true }, now), null);
+  assert.equal(vehicleReportTime({ ...reported, timestamp: NaN }, now), null);
+  const found = resolveSelection({ key: "trip:t1", vehicleId: "1515", seenAt: 1 }, [reported], keyOf, now);
+  assert.equal(found.seenAt, 940_000);
+  assert.equal(found.vehicle, reported);
+  const unknown = resolveSelection({ key: "trip:t1", vehicleId: "1515", seenAt: 1 }, [{ ...reported, positionUncertain: true }], keyOf, now);
+  assert.equal(unknown.seenAt, now, "when the time is not known the last listing stands in");
+});
+
+test("while a frame is failing the bar does not say now: with no live frame it says it is waiting", () => {
+  assert.equal(statusPill({ ageSeconds: NaN, shown: 3, total: 3 }).text, "Waiting for data…");
+});
+
+test("the selected vehicle is drawn even when the options filtered it out (a bus that parked at a garage)", () => {
+  const parked = { ...bus("1515", ""), atGarage: true };
+  const other = bus("9", "x");
+  const visible = [other]; // what visibleVehicles() leaves with the garage option off
+  assert.deepEqual(withSelectedVehicle(visible, parked), [other, parked]);
+  assert.equal(withSelectedVehicle(visible, null), visible);
+  assert.equal(withSelectedVehicle([other, parked], parked).length, 2, "not drawn twice");
 });

@@ -24,23 +24,73 @@ function quiet(fn) {
   return fn(errors).finally(() => { console.error = original; });
 }
 
-test("a callback that throws costs only that frame: later frames still arrive, and the failure is reported", async () => {
+test("a state that fails to draw is not alive: the state is dropped and the socket reconnects (with back-off) and recovers", async () => {
   await quiet(async (errors) => {
     FakeSocket.all = [];
+    const timers = [];
     const seen = [];
+    let alive = 0;
+    let faults = 0;
+    const connection = [];
     createRelay({
-      url: "u", WebSocketImpl: FakeSocket,
+      url: "u", WebSocketImpl: FakeSocket, setTimer: (fn, ms) => timers.push([fn, ms]),
       onState: (s) => { seen.push(s.seq); if (s.seq === 1) throw new Error("boom"); },
-      onTrip() {}
+      onAlive: () => { alive += 1; }, onFault: () => { faults += 1; }, onConnection: (up) => connection.push(up), onTrip() {}
     });
-    const socket = FakeSocket.all[0];
+    let socket = FakeSocket.all[0];
     socket.open();
     socket.push(snapshot(1));
     await settle();
+    assert.equal(alive, 0, "a frame that failed to draw never counts as live");
+    assert.equal(faults, 1);
+    assert.equal(socket.closed, true, "the socket is closed so the normal reconnect fetches a fresh snapshot");
+    assert.deepEqual(connection, [true, false]);
+    assert.equal(errors.length, 1);
+    assert.equal(timers[0][1], 1000);
+    // the same failure again and again backs off instead of looping every second
+    for (const wait of [2000, 4000]) {
+      timers.shift()[0]();
+      socket = FakeSocket.all.at(-1);
+      socket.open();
+      socket.push(snapshot(1));
+      await settle();
+      assert.equal(timers[0][1], wait);
+    }
+    // a good state resets the back-off and is alive
+    timers.shift()[0]();
+    socket = FakeSocket.all.at(-1);
+    socket.open();
     socket.push(snapshot(2));
     await settle();
-    assert.deepEqual(seen, [1, 2], "the frame after the failed one was not skipped");
-    assert.equal(errors.length, 1);
+    assert.equal(alive, 1);
+    assert.deepEqual(seen.at(-1), 2);
+    socket.close();
+    assert.equal(timers[0][1], 1000, "back-off starts over after a state was drawn");
+  });
+});
+
+test("a state message of the supported schema with a bad shape takes the same path; only another version stops for good", async () => {
+  await quiet(async () => {
+    FakeSocket.all = [];
+    const timers = [];
+    let faults = 0;
+    let incompatible = 0;
+    let alive = 0;
+    const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn, ms) => timers.push([fn, ms]), onFault: () => { faults += 1; }, onIncompatible: () => { incompatible += 1; }, onAlive: () => { alive += 1; }, onState() {}, onTrip() {} });
+    const socket = FakeSocket.all[0];
+    socket.open();
+    socket.push({ v: 2, kind: "snapshot", seq: 1, at: 5000, vehicles: { at: 1, list: "nope" } });
+    await settle();
+    assert.equal(faults, 1);
+    assert.equal(incompatible, 0);
+    assert.equal(alive, 0);
+    assert.equal(relay.stopped, false);
+    assert.equal(timers.length, 1, "a reconnect is scheduled");
+    timers.shift()[0]();
+    FakeSocket.all.at(-1).open();
+    FakeSocket.all.at(-1).push(snapshot(1));
+    await settle();
+    assert.equal(alive, 1, "it recovers on the next socket");
   });
 });
 
@@ -56,7 +106,7 @@ test("a throw in onAlive or onTrip does not stop the chain either", async () => 
     socket.push({ type: "trip", tripId: "t", stops: [] });
     socket.push(snapshot(2));
     await settle();
-    assert.deepEqual(states, [2]);
+    assert.deepEqual(states, [1, 2]);
   });
 });
 

@@ -24,6 +24,13 @@ export function dataAgeSeconds(vehiclesAtSeconds, nowMs) {
   return Math.max(0, nowMs / 1000 - vehiclesAtSeconds);
 }
 
+/** When a vehicle last reported (epoch ms, never in the future), or null when its time is not known. */
+export function vehicleReportTime(vehicle, now) {
+  const t = vehicle?.timestamp;
+  if (!Number.isFinite(t) || !(t > 0) || vehicle.positionUncertain) return null;
+  return Math.min(t, now);
+}
+
 /**
  * Where the selected vehicle is in the relay's full list (before any option or view filter).
  * `selection` is { key, vehicleId, seenAt }. The key is trip-first, so the same key means the
@@ -36,10 +43,10 @@ export function resolveSelection(selection, vehicles, keyOf, now) {
   let sameId = null;
   for (const v of vehicles) {
     const key = keyOf(v);
-    if (key === selection.key) return { key, vehicleId: String(v.id), gone: false, seenAt: now, vehicle: v };
+    if (key === selection.key) return { key, vehicleId: String(v.id), gone: false, seenAt: vehicleReportTime(v, now) ?? now, vehicle: v };
     if (sameId === null && selection.vehicleId != null && String(v.id) === String(selection.vehicleId)) sameId = v;
   }
-  if (sameId) return { key: keyOf(sameId), vehicleId: String(sameId.id), gone: false, seenAt: now, vehicle: sameId };
+  if (sameId) return { key: keyOf(sameId), vehicleId: String(sameId.id), gone: false, seenAt: vehicleReportTime(sameId, now) ?? now, vehicle: sameId };
   return { key: selection.key, vehicleId: selection.vehicleId, gone: true, seenAt: selection.seenAt ?? now, vehicle: null };
 }
 
@@ -71,4 +78,12 @@ export function readableSnapshot(saved, now, maxAgeMs = SNAPSHOT_MAX_AGE_MS) {
   if (!Number.isFinite(saved.t) || !Array.isArray(saved.vehicles?.list) || !saved.vehicles.list.length) return null;
   const age = now - saved.t;
   return age >= 0 && age <= maxAgeMs ? saved : null;
+}
+
+/**
+ * The vehicles to draw as markers: the ones the options and hubs let through, plus the selected vehicle
+ * whenever the relay lists it (`present`), whatever those say. Not changed in place.
+ */
+export function withSelectedVehicle(drawn, present) {
+  return present && !drawn.includes(present) ? [...drawn, present] : drawn;
 }
