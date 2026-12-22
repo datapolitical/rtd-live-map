@@ -88,7 +88,7 @@ body.map-page {
   box-sizing: border-box;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
-  background: rgba(11, 10, 9, 0.94);
+  background: rgba(11, 10, 9, 0.985);
   color: var(--text-bright);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
@@ -452,7 +452,7 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
-  background: rgba(11, 10, 9, 0.94);
+  background: rgba(11, 10, 9, 0.985);
   color: var(--text-bright);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
   font-size: 13px;
@@ -468,8 +468,8 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
 }
 
 .map-options-version {
-  margin: 10px 0 0;
-  padding-top: 8px;
+  margin: 6px 0 0;
+  padding-top: 12px;
   border-top: 1px solid var(--line-strong);
   color: var(--text);
   font-size: 12px;
@@ -528,11 +528,12 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   bottom: 0;
   max-height: calc(100dvh - env(safe-area-inset-bottom) - var(--credit-height) - var(--bar-height) - 4 * var(--edge-gap));
   overflow-y: auto;
-  width: 210px;
-  padding: 10px 12px;
+  width: min(280px, calc(100vw - 76px));
+  box-sizing: border-box;
+  padding: 6px 14px 12px;
   border-radius: 8px;
   border: 1px solid var(--line-strong);
-  background: rgba(11, 10, 9, 0.94);
+  background: rgba(11, 10, 9, 0.985);
   color: var(--text-bright);
   backdrop-filter: blur(4px);
 }
@@ -544,8 +545,9 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
 .map-options-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 10px;
+  min-height: 40px;
+  font-size: 14px;
   /* The whole row is the tap target — a bare 13px checkbox is a miserable
      thing to hit on a phone. */
   cursor: pointer;
@@ -560,9 +562,9 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
 }
 
 .map-options-note {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 11px;
+  margin: -6px 0 6px 26px; /* under its row's words, not its box */
+  color: var(--text);
+  font-size: 12px;
   line-height: 1.35;
 }
 
@@ -1035,7 +1037,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   padding: 3px 7px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: rgba(11, 10, 9, 0.94);
+  background: rgba(11, 10, 9, 0.985);
   color: var(--text-bright);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
   font-size: 12px;
@@ -1044,7 +1046,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 }
 
 .leaflet-tooltip-top.trip-stop-tooltip::before {
-  border-top-color: rgba(11, 10, 9, 0.94);
+  border-top-color: rgba(11, 10, 9, 0.985);
 }
 
 /* The normal vehicle marker is a route-number badge with a small, overlapping
@@ -1322,7 +1324,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  background: rgba(11, 10, 9, 0.94);
+  background: rgba(11, 10, 9, 0.985);
   color: var(--text-bright);
 }
 

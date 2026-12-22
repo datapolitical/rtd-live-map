@@ -114,7 +114,8 @@ await scenario("tap-nearest", {}, async (c) => {
   }
   const miss = await c.page.evaluate(([la, lo]) => { const map = window.__leafletMap; const p = map.latLngToContainerPoint([la, lo]); const r = map.getContainer().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y - 20 }; }, at[0]);
   await c.page.mouse.click(miss.x, miss.y);
-  await c.page.waitForTimeout(500);
+  await c.until(() => !document.getElementById("vehicle-card").hidden);
+  await c.page.click("#vehicle-card-bar"); // the vehicle number is in the opened card
   const card = (await c.page.locator("#vehicle-card").innerText()).replace(/\s+/g, " ");
   c.check(card.includes(`Vehicle ${ids[0]}`), `a tap just above vehicle ${ids[0]} opened another: ${card.slice(0, 80)}`);
 });
