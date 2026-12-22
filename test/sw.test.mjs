@@ -1,6 +1,6 @@
 // The offline helper (public/sw.js), run for real in a vm with an in-memory Cache API and a fake network
-// that serves two deploys built by scripts/build.mjs. Proves: the page opens from the cache with no network,
-// a new deploy is fetched in the background but only takes over on the next open, only new files are fetched,
+// that serves two deploys built by scripts/build.mjs. Proves: every open gets the newest page from the
+// server, the saved copy answers when the server cannot, a new version takes over at once, only new files are fetched,
 // the relay and its own files are never intercepted, tiles are capped, and a half-finished deploy is refused.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, cpSync } from "node:fs";
@@ -92,7 +92,7 @@ function startWorker(site, cacheStorage) {
   };
 }
 
-test("a returning visitor gets the new deploy on the next open, never mid-session, fetching only what changed", async () => {
+test("every open gets the newest deploy from the server; the new version takes over at once, fetching only what changed", async () => {
   const deployA = buildDeploy(A);
   const deployB = buildDeploy(B, (src) => writeFileSync(path.join(src, "routes.mjs"), readFileSync(path.join(src, "routes.mjs"), "utf8") + "\nexport const touchedInB = 1;\n"));
   const site = makeSite(deployA);
@@ -103,7 +103,7 @@ test("a returning visitor gets the new deploy on the next open, never mid-sessio
   await swA.install();
   await swA.activate();
 
-  // Next open: the page comes from the cache, with no request to the site at all.
+  // Next open: only the page is asked for; its files come from the cache.
   site.requests.length = 0;
   const open1 = await swA.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
   assert.ok(open1.intercepted);
@@ -112,10 +112,14 @@ test("a returning visitor gets the new deploy on the next open, never mid-sessio
   const mapJsA = hashedA.find((f) => f.startsWith("map."));
   const mapRes = await swA.fetchEvent(`${ORIGIN}/${mapJsA}`);
   assert.ok(mapRes.intercepted);
-  assert.deepEqual(site.requests, [], "an open from the cache touched the network");
+  assert.deepEqual(site.requests, ["/"], "only the page itself is fetched");
+  assert.deepEqual([open1.source, mapRes.source], ["network", "cache"]);
 
   // The site deploys B. The browser sees a new sw.js and installs it beside A, in the background.
   site.deploy = deployB;
+  // Even before that, with version A still running, an open already shows B.
+  const early = await swA.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
+  assert.ok(early.text.includes(B) && !early.text.includes(A), "the old helper must not hold back the new page");
   site.requests.length = 0;
   const swB = startWorker(site, cacheStorage);
   await swB.install();
@@ -125,28 +129,49 @@ test("a returning visitor gets the new deploy on the next open, never mid-sessio
   assert.deepEqual([...fetchedFiles].sort(), changed, "only the fingerprinted files it did not have were fetched");
   assert.ok(site.requests.includes("/"), "the new index.html was fetched in the background");
 
-  // Until B takes over, the running version A keeps answering: nothing changes under the rider.
-  const stillA = await swA.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
-  assert.ok(stillA.text.includes(A) && !stillA.text.includes(B));
-  assert.ok(!swB.sandbox.skipped, "B must wait, not skip waiting");
-
-  // The next open: A is gone, B activates and the page now shows B (from the cache, no network).
+  assert.ok(swB.sandbox.skipped, "B takes over without waiting for old tabs to close");
   await swB.activate();
+
+  // A page of A that is still loading gets its files, though the server no longer has them.
+  const goneFromServer = hashedA.find((f) => !Object.values(deployB.result.files).includes(f));
+  const late = await swB.fetchEvent(`${ORIGIN}/${goneFromServer}`);
+  assert.equal(late.source, "cache");
+
   site.requests.length = 0;
   const open2 = await swB.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
   assert.ok(open2.text.includes(B) && !open2.text.includes(A));
-  assert.deepEqual(site.requests, []);
+  assert.deepEqual(site.requests, ["/"]);
   const names = await cacheStorage.keys();
   assert.ok(!names.includes(`pages-${A}`), "the old page cache is removed");
   const kept = (await (await cacheStorage.open("assets")).keys()).map((r) => new URL(r.url).pathname).sort();
   assert.deepEqual(kept, Object.values(deployB.result.files).map((f) => "/" + f).sort(), "assets of A that B does not use are dropped");
 });
 
-test("an update asked for by a stale page takes over at once; otherwise it never does", async () => {
+test("the saved page answers only when the server cannot: no connection, a server error, or no answer in time", async () => {
+  const site = makeSite(buildDeploy(A));
+  const sw = startWorker(site, makeCaches());
+  await sw.install();
+  await sw.activate();
+  const open = () => sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
+  const answers = {
+    offline: async () => { throw new TypeError("offline"); },
+    "server error": async () => new Response("broken", { status: 503 }),
+    "no answer": () => new Promise(() => {})
+  };
+  sw.sandbox.setTimeout = (fn, ms, ...args) => setTimeout(fn, ms / 100, ...args); // do not sit through the real wait
+  for (const [name, answer] of Object.entries(answers)) {
+    sw.sandbox.fetch = answer;
+    const res = await open();
+    assert.equal(res.source, "cache", name);
+    assert.ok(res.text.includes(A), name);
+  }
+  sw.sandbox.fetch = site.fetch;
+  assert.equal((await open()).source, "network", "back to the server once it answers");
+});
+
+test("a page can still ask a waiting version to take over", async () => {
   const site = makeSite(buildDeploy(A));
   const swA = startWorker(site, makeCaches());
-  await swA.install();
-  assert.ok(!swA.sandbox.skipped);
   await swA.message({ type: "skip-waiting" });
   assert.ok(swA.sandbox.skipped && swA.sandbox.claimed);
 });
@@ -199,6 +224,7 @@ test("a half-finished deploy (page from another build) is refused, so the old ve
   };
   const swB = startWorker(mixed, cacheStorage);
   await assert.rejects(() => swB.install());
+  assert.ok(!swB.sandbox.skipped, "a refused version must not take over");
   const stillA = await swA.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
   assert.ok(stillA.text.includes(A));
 });
@@ -244,8 +270,8 @@ test("?cold=1: that load and what it requests bypass every cache, straight to th
   sw.sandbox.clientUrl = `${ORIGIN}/?perf=1`;
   const warmPage = await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
   const warmAsset = await sw.fetchEvent(`${ORIGIN}/${mapJs}`, { clientUrl: true, clientId: "c2" });
-  assert.deepEqual(site.requests, [], "a normal load is answered from the cache");
-  assert.deepEqual([warmPage.source, warmAsset.source], ["cache", "cache"]);
+  assert.deepEqual(site.requests, ["/"], "a normal load fetches only the page");
+  assert.deepEqual([warmPage.source, warmAsset.source], ["network", "cache"]);
 });
 
 test("cold=1 registers nothing and keeps the kill switch separate", () => {
