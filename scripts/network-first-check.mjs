@@ -48,7 +48,7 @@ async function prime(page) {
   if (!status) {
     const dump = await page.evaluate(async () => {
       const regs = await navigator.serviceWorker.getRegistrations();
-      return { regs: regs.map((r) => ({ scope: r.scope, active: r.active && r.active.scriptURL + " " + r.active.state, waiting: !!r.waiting, installing: r.installing && r.installing.state })), caches: await caches.keys(), controller: !!navigator.serviceWorker.controller, off: localStorage.getItem("rtd-sw-off"), on: localStorage.getItem("rtd-sw-on"), perf: performance.getEntriesByType("mark").map((m) => m.name).join(",") };
+      return { regs: regs.map((r) => ({ scope: r.scope, active: r.active && r.active.scriptURL + " " + r.active.state, waiting: !!r.waiting, installing: r.installing && r.installing.state })), caches: await caches.keys(), controller: !!navigator.serviceWorker.controller, off: localStorage.getItem("rtd-sw-off"), on: localStorage.getItem("rtd-sw-on"), perf: performance.getEntriesByType("mark").map((m) => m.name).join(","), noteKeys: (await (await caches.open("route-status")).keys()).map((k) => k.url), registerNow: await navigator.serviceWorker.register("/sw.js").then((r) => "ok " + r.scope, (e) => "error " + e.name + ": " + e.message) };
     }).catch((e) => ({ error: String(e) }));
     say(`${kind}: no route note after 30 s: ${JSON.stringify(dump)}`);
   }
