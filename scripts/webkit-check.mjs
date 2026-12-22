@@ -5,7 +5,9 @@
 // a hub expanded after tapping its map marker (dus-expanded) and the card opened from a
 // badge in the stations' bar (station-badge-card).
 // At every width: the one bar along the bottom (stations, a route or a vehicle, always in the same place), the
-// buttons above it, and nothing at the top while the map is live.
+// buttons above it, and nothing at the top while the map is live. The spacing of that bar and the buttons is measured
+// on a page fed fixed data (scripts/test-feed.mjs) with vehicles at both stations, because the bar draws a station's
+// half only while a vehicle is there: SPACING_ONLY=1 runs just that part (no live feed needed).
 // Then, at every width, the search button and its box (find-*): the button's place and size, one tap opening
 // the box with the cursor in it, one panel open at a time, a vehicle bar clear of the button; type a route
 // that is on the map, pick it, check only that route is drawn, the route's bar, its line and the clear.
@@ -21,6 +23,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { webkit } from "playwright";
 import { decideNoData, fetchControl } from "./live-control.mjs";
+import { useFixedFeed } from "./test-feed.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) {
@@ -47,12 +50,89 @@ async function firstVehicle(page) {
     throw error;
   }
 }
+// Edge spacing: park on the two stations, then measure. All gaps are 8px (+-1): the bar sits over the credit,
+// the buttons over the bar's place, search, locate, gear from the top. The page is fed fixed data with vehicles at
+// Union Station and Civic Center, so both halves of the bar must be there at any hour; one that is missing now
+// is a failure of the page, not of the feed.
+async function spacingCheck(width) {
+  const notes = [];
+  let bad = false;
+  const fail = (m) => { bad = true; notes.push(`FAIL spacing at ${width}px: ${m}`); };
+  const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  let spacing = null;
+  try {
+    await useFixedFeed(context, page);
+    await page.goto(url, { waitUntil: "commit" });
+    await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
+    await page.evaluate(() => window.__leafletMap.setView([39.7455, -104.9925], 15, { animate: false }));
+    await page.waitForFunction(() => document.querySelector(".map-hub-slot-union") && document.querySelector(".map-hub-slot-civic"), null, { timeout: 10_000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    spacing = await page.evaluate(() => {
+      const box = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } : null; };
+      return {
+        zoom: box(".leaflet-control-zoom"), find: box("#map-find-toggle"), locate: box(".map-location-button"), gear: box("#map-options-toggle"),
+        bar: box("#map-hub-strip"), union: box(".map-hub-slot-union"), civic: box(".map-hub-slot-civic"), credit: box(".leaflet-control-attribution"),
+        creditText: document.querySelector(".leaflet-control-attribution")?.textContent || "",
+        creditLink: !!document.querySelector(".leaflet-control-attribution a[href*='openstreetmap.org/copyright']"),
+        inner: innerWidth, innerH: innerHeight
+      };
+    });
+    const s = spacing;
+    const near = (a, b, what, tol = 1) => { if (Math.abs(a - b) > tol) fail(`${what} is ${a.toFixed(1)}, expected ${b.toFixed(1)}`); };
+    const missing = ["find", "locate", "gear", "bar", "union", "civic", "credit"].filter((k) => !s[k]);
+    if (missing.length) fail(`missing: ${missing.join(", ")}`);
+    else {
+      const G = 8;
+      near(s.credit.r, s.inner, "credit right"); near(s.credit.b, s.innerH, "credit bottom");
+      near(s.credit.t - s.bar.b, G, "bar to credit gap"); near(s.bar.l, G, "bar left"); near(s.bar.h, 54, "bar height");
+      if (s.bar.r > s.inner - G + 1) fail(`the bar runs to ${s.bar.r} of ${s.inner}`);
+      near(s.union.w, s.civic.w, "station widths", 2);
+      near(s.bar.t - s.gear.b, G, "gear to bar gap"); near(s.gear.t - s.locate.b, G, "locate to gear gap"); near(s.locate.t - s.find.b, G, "search to locate gap");
+      for (const [n, c] of [["search", s.find], ["locate", s.locate], ["gear", s.gear]]) { near(s.inner - c.r, G, `${n} to right edge`); near(c.w, 44, `${n} width`, 0.5); near(c.h, 44, `${n} height`, 0.5); }
+      if (s.zoom) fail("the zoom buttons are drawn on a phone");
+      if (!/OpenStreetMap/.test(s.creditText) || !s.creditLink) fail(`credit text "${s.creditText}" or its link is missing`);
+      if (s.credit.l < 0) fail("credit is cut off");
+    }
+    // The longest message the page can show at the top must fit the screen.
+    const longest = await page.evaluate(() => {
+      const st = document.getElementById("map-status"); const t = document.getElementById("map-status-text"); const old = t.textContent; const state = st.dataset.state;
+      t.textContent = "Last seen 59 minutes ago · connecting…"; st.dataset.state = "old";
+      const a = st.getBoundingClientRect(); const r = { l: a.left, r: a.right, t: a.top, cut: st.scrollWidth > st.clientWidth };
+      t.textContent = old; if (state) st.dataset.state = state; else delete st.dataset.state; return r;
+    });
+    if (longest.l < 7.5 || longest.r > width - 7.5 || longest.cut) fail(`the message at the top does not fit: ${JSON.stringify(longest)}`);
+    spacing.longest = longest;
+    await page.screenshot({ path: path.join(outDir, `edges-${width}.png`) });
+  } catch (error) {
+    fail(`could not measure: ${error.message.split("\n")[0]}`);
+    await page.screenshot({ path: path.join(outDir, `edges-failed-${width}.png`) }).catch(() => {});
+  }
+  if (errors.length) notes.push(`spacing page at ${width}px: page errors: ${errors.slice(0, 3).join(" | ")}`);
+  await Promise.race([context.close(), new Promise((resolve) => setTimeout(resolve, 10_000))]);
+  return { spacing, notes, bad };
+}
+if (process.env.SPACING_ONLY === "1") {
+  for (const width of WIDTHS) {
+    const { notes, bad } = await spacingCheck(width);
+    console.log(`${bad ? "FAIL" : "PASS"} spacing at ${width}px${notes.length ? `: ${notes.join("; ")}` : ""}`);
+    if (bad) failed = true;
+  }
+  await browser.close();
+  process.exit(failed ? 1 : 0);
+}
 for (const width of WIDTHS) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   const entry = { width, firstVehicleMs: null, tapToStopsMs: null, notes: [] };
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  const spaced = await spacingCheck(width);
+  entry.spacing = spaced.spacing;
+  entry.notes.push(...spaced.notes);
+  if (spaced.bad) failed = true;
   try {
     await page.goto(url, { waitUntil: "commit" });
     await firstVehicle(page);
@@ -67,51 +147,6 @@ for (const width of WIDTHS) {
       const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
       return { union: r(".map-hub-slot-union"), civic: r(".map-hub-slot-civic"), controls: r(".leaflet-bottom.leaflet-right") };
     });
-
-    // Edge spacing: park on the two stations, then measure. All gaps are 8px (+-1): the bar sits over the credit,
-    // the buttons over the bar's place, search, locate, gear from the top.
-    await page.evaluate(() => window.__leafletMap.setView([39.7455, -104.9925], 15, { animate: false }));
-    await page.waitForFunction(() => document.querySelector(".map-hub-slot-union") && document.querySelector(".map-hub-slot-civic"), null, { timeout: 10_000 }).catch(() => {});
-    await page.waitForTimeout(600);
-    entry.spacing = await page.evaluate(() => {
-      const box = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } : null; };
-      return {
-        zoom: box(".leaflet-control-zoom"), find: box("#map-find-toggle"), locate: box(".map-location-button"), gear: box("#map-options-toggle"),
-        bar: box("#map-hub-strip"), union: box(".map-hub-slot-union"), civic: box(".map-hub-slot-civic"), credit: box(".leaflet-control-attribution"),
-        creditText: document.querySelector(".leaflet-control-attribution")?.textContent || "",
-        creditLink: !!document.querySelector(".leaflet-control-attribution a[href*='openstreetmap.org/copyright']"),
-        inner: innerWidth, innerH: innerHeight
-      };
-    });
-    {
-      const s = entry.spacing;
-      const fail = (m) => { failed = true; entry.notes.push(`FAIL spacing at ${width}px: ${m}`); };
-      const near = (a, b, what, tol = 1) => { if (Math.abs(a - b) > tol) fail(`${what} is ${a.toFixed(1)}, expected ${b.toFixed(1)}`); };
-      const missing = ["find", "locate", "gear", "bar", "union", "civic", "credit"].filter((k) => !s[k]);
-      if (missing.length) fail(`missing: ${missing.join(", ")}`);
-      else {
-        const G = 8;
-        near(s.credit.r, s.inner, "credit right"); near(s.credit.b, s.innerH, "credit bottom");
-        near(s.credit.t - s.bar.b, G, "bar to credit gap"); near(s.bar.l, G, "bar left"); near(s.bar.h, 54, "bar height");
-        if (s.bar.r > s.inner - G + 1) fail(`the bar runs to ${s.bar.r} of ${s.inner}`);
-        near(s.union.w, s.civic.w, "station widths", 2);
-        near(s.bar.t - s.gear.b, G, "gear to bar gap"); near(s.gear.t - s.locate.b, G, "locate to gear gap"); near(s.locate.t - s.find.b, G, "search to locate gap");
-        for (const [n, c] of [["search", s.find], ["locate", s.locate], ["gear", s.gear]]) { near(s.inner - c.r, G, `${n} to right edge`); near(c.w, 44, `${n} width`, 0.5); near(c.h, 44, `${n} height`, 0.5); }
-        if (s.zoom) fail("the zoom buttons are drawn on a phone");
-        if (!/OpenStreetMap/.test(s.creditText) || !s.creditLink) fail(`credit text "${s.creditText}" or its link is missing`);
-        if (s.credit.l < 0) fail("credit is cut off");
-      }
-      // The longest message the page can show at the top must fit the screen.
-      const longest = await page.evaluate(() => {
-        const st = document.getElementById("map-status"); const t = document.getElementById("map-status-text"); const old = t.textContent; const state = st.dataset.state;
-        t.textContent = "Last seen 59 minutes ago · connecting…"; st.dataset.state = "old";
-        const a = st.getBoundingClientRect(); const r = { l: a.left, r: a.right, t: a.top, cut: st.scrollWidth > st.clientWidth };
-        t.textContent = old; if (state) st.dataset.state = state; else delete st.dataset.state; return r;
-      });
-      if (longest.l < 7.5 || longest.r > width - 7.5 || longest.cut) fail(`the message at the top does not fit: ${JSON.stringify(longest)}`);
-      entry.spacing.longest = longest;
-    }
-    await page.screenshot({ path: path.join(outDir, `edges-${width}.png`) });
 
     // Tap drawn vehicles that have a route, in the open part of the map, until one has a trip
     // whose stops load (a vehicle with no trip never gets stops; try the next one).
@@ -164,7 +199,7 @@ for (const width of WIDTHS) {
         await page.click("#vehicle-card-bar");
         const again = await box();
         if (Math.abs(again.h - folded.h) > 0.5) bad("a second tap did not fold it", again);
-        const rest = entry.spacing.bar;
+        const rest = entry.spacing?.bar;
         if (rest && (Math.abs(again.t - rest.t) > 1 || Math.abs(again.b - rest.b) > 1 || Math.abs(again.l - rest.l) > 1 || Math.abs(again.r - rest.r) > 1)) bad("not in the same place as the stations' bar", { again, rest });
         if (await page.evaluate(() => document.getElementById("map-hub-strip").getBoundingClientRect().height > 0)) bad("the stations are drawn with a vehicle open", again);
       }
