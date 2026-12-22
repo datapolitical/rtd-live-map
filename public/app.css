@@ -1207,3 +1207,231 @@ body.map-page {
 .vehicle-marker-wrap {
   transition: opacity 0.2s ease;
 }
+
+/* --- Find a route or a bus ----------------------------------------------------
+   The search box at the top of the gear panel and the chip that says one route is shown (find-ui.mjs). */
+
+/* The panel is wider while it holds results, never past the screen, and scrolls when the screen is short. */
+.map-options-panel {
+  width: min(300px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - var(--control-size) - 3 * var(--edge-gap)));
+  max-height: calc(100dvh - 210px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.map-find {
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.map-find-label {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* 16px or more, so iOS does not zoom the page when the field is focused. */
+.map-find-input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-bright);
+  font: inherit;
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.map-find-input::placeholder {
+  color: var(--muted);
+}
+
+.map-find-input:focus {
+  border-color: var(--text-bright);
+  outline: none;
+}
+
+.map-find-results:not(:empty) {
+  margin-top: 6px;
+}
+
+.map-find-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-find-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.map-find-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-bright);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-find-row:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.map-find-row:focus-visible {
+  outline: 2px solid var(--text-bright);
+  outline-offset: -2px;
+}
+
+.map-find-row:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.map-find-row:disabled .map-find-badge {
+  opacity: 0.55;
+}
+
+/* A route badge, as drawn on the map: the page's own colours for the route. */
+.map-find-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 28px;
+  height: 22px;
+  padding: 2px 6px;
+  border: 1.5px solid #0b0a09;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* A guessed route, as on the map: dashed. */
+.map-find-badge-guess {
+  border-style: dashed;
+}
+
+.map-find-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-find-count {
+  flex: none;
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.map-find-row:disabled .map-find-count {
+  color: var(--muted);
+}
+
+/* A bus is told apart from a route by having no coloured badge in front: its words come first. */
+.map-find-bus-name {
+  flex: none;
+  font-weight: 700;
+}
+
+.map-find-bus-route {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+
+.map-find-sub {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.map-find-none {
+  margin: 0;
+  padding: 10px 6px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* One route is shown: bottom centre, just above the status strip and the safe area. */
+.map-find-chip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 20px + var(--edge-gap));
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  max-width: calc(100% - 2 * (var(--control-size) + 2 * var(--edge-gap)));
+  box-sizing: border-box;
+  padding: 0 0 0 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: rgba(11, 10, 9, 0.94);
+  color: var(--text-bright);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-size: 13px;
+  white-space: nowrap;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+.map-find-chip[hidden] {
+  display: none;
+}
+
+/* The tap target is 44px square; the chip around it is slimmer. */
+.map-find-chip-clear {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--text-bright);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-find-chip-clear:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Decatur's box sits at the bottom too: while the chip is up it rests above it. */
+body.map-filtered .map-hub-slot-decatur {
+  bottom: calc(env(safe-area-inset-bottom) + 20px + 2 * var(--edge-gap) + 36px);
+}

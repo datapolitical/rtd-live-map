@@ -4,6 +4,9 @@
 // At 402 wide it also takes close-ups for a human to look at: vehicle markers (markers-*),
 // a hub expanded after tapping its map marker (dus-expanded) and the card opened from a
 // badge in a station box (station-badge-card).
+// Then, at every width, the search box behind the gear (find-*): type a route that is on the map, pick it,
+// check only that route is drawn, the chip, the route's line and the clear; at 402 also a bus card with the
+// filter on, a socket resync, a bus found by its number, and that nothing is remembered across a reload.
 // Usage: PREVIEW_URL=https://... node scripts/webkit-check.mjs [outDir]
 // Writes results.json and screenshots per width to outDir (default webkit-results).
 // Exit codes: 0 pass; 1 fail; 3 the page loaded without errors but drew no vehicle (no live data: overnight,
@@ -338,6 +341,262 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   }
   await context.close();
 }
+
+// --- Find a route or a bus ------------------------------------------------------
+// The route is chosen from what the page itself has drawn, so it is a route that is out right now. Every FAIL
+// blocks; a page with no vehicle to search for is a NO DATA warning, like the checks above.
+async function findCheck(width) {
+  const notes = [];
+  const fail = (message) => notes.push(`FAIL find at ${width}px: ${message}`);
+  const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e.message || e)));
+  const shot = (name, options = {}) => page.screenshot({ path: path.join(outDir, `find-${name}-${width}.png`), ...options });
+  const pickable = () => page.evaluate(() => {
+    const labels = new Map();
+    for (const el of document.querySelectorAll(".vehicle-marker-wrap:not(.vehicle-unassigned):not(.vehicle-inferred) .vehicle-badge")) {
+      const r = el.getBoundingClientRect();
+      const text = el.textContent.trim();
+      if (!/^[A-Za-z0-9]{1,5}$/.test(text) || !r.width || r.right < 0 || r.left > innerWidth || r.bottom < 0 || r.top > innerHeight) continue;
+      labels.set(text, (labels.get(text) || 0) + 1);
+    }
+    return [...labels.entries()].sort((a, b) => b[1] - a[1]);
+  });
+  const view = () => page.evaluate(() => { const m = window.__leafletMap; const c = m.getCenter(); return { lat: c.lat, lng: c.lng, z: m.getZoom() }; });
+  // What is drawn: route badges (map and station boxes), and the boxes of everything the chip must keep clear of.
+  const drawn = () => page.evaluate(() => {
+    const rect = (el) => { if (!el || el.hidden) return null; const b = el.getBoundingClientRect(); return b.width && b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } : null; };
+    const strip = (t) => t.trim().replace(/\?$/, "");
+    return {
+      badges: [...document.querySelectorAll(".vehicle-marker-wrap:not(.vehicle-unassigned) .vehicle-badge")].map((e) => strip(e.textContent)).filter(Boolean),
+      hubBadges: [...document.querySelectorAll(".map-hub-badge")].map((e) => strip(e.textContent)),
+      unassigned: document.querySelectorAll(".vehicle-marker-wrap.vehicle-unassigned, .vehicle-freeride-marker").length,
+      garage: document.querySelectorAll(".map-garage-marker").length,
+      onScreen: [...document.querySelectorAll(".vehicle-marker-wrap .vehicle-badge")].filter((e) => { const b = e.getBoundingClientRect(); return b.width && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; }).length,
+      chip: rect(document.getElementById("map-find-chip")),
+      chipText: document.getElementById("map-find-chip")?.innerText.replace(/\s+/g, " ").trim() ?? "",
+      clear: rect(document.getElementById("map-find-chip-clear")),
+      clearLabel: document.getElementById("map-find-chip-clear")?.getAttribute("aria-label"),
+      chipHidden: document.getElementById("map-find-chip").hidden,
+      status: rect(document.getElementById("map-status")),
+      credit: rect(document.querySelector(".leaflet-control-attribution")),
+      hubs: [...document.querySelectorAll(".map-hub-section")].map(rect).filter(Boolean),
+      card: rect(document.getElementById("vehicle-card")),
+      panelHidden: document.getElementById("map-options-panel").hidden,
+      focused: document.activeElement?.id || "",
+      zoom: window.__leafletMap.getZoom(),
+      innerWidth, innerHeight
+    };
+  });
+  const rowsNow = () => page.evaluate(() => [...document.querySelectorAll("#map-find-results .map-find-row")].map((b) => {
+    const r = b.getBoundingClientRect();
+    return { h: r.height, l: r.left, r: r.right, text: b.innerText.replace(/\s+/g, " ").trim(), disabled: b.disabled, kind: b.dataset.find };
+  }));
+  const openGearAndType = async (text) => {
+    await page.locator("#map-options-toggle").tap();
+    await page.waitForSelector("#map-options-panel:not([hidden])", { timeout: 5000 });
+    await page.waitForFunction(() => window.__find !== undefined, null, { timeout: 15_000 }); // the search code has arrived
+    await page.locator("#map-find-input").tap();
+    await page.locator("#map-find-input").pressSequentially(text, { delay: 40 });
+    await page.waitForSelector("#map-find-results .map-find-row, #map-find-results .map-find-none", { timeout: 5000 });
+  };
+  try {
+    await page.goto(url, { waitUntil: "commit" });
+    await firstVehicle(page);
+    await page.waitForTimeout(800);
+    const sample = await pickable();
+    if (sample.length < 2) { notes.push(`NO DATA: find check needs two routes on the map, found ${sample.length}`); throw Object.assign(new Error("skipped"), { skipped: true }); }
+    const route = sample[0][0];
+    const others = sample.slice(1).map(([label]) => label);
+    const view0 = await view();
+
+    // The gear: the field is there, labelled, 16px or more, and the keyboard is not asked for.
+    await page.locator("#map-options-toggle").tap();
+    await page.waitForSelector("#map-options-panel:not([hidden])", { timeout: 5000 });
+    const field = await page.evaluate(() => {
+      const input = document.getElementById("map-find-input");
+      const label = document.querySelector('label[for="map-find-input"]');
+      return { focused: document.activeElement === input, font: parseFloat(getComputedStyle(input).fontSize), label: label?.textContent.trim(), autocorrect: input.getAttribute("autocorrect"), autocomplete: input.getAttribute("autocomplete"), hint: input.getAttribute("enterkeyhint"), panelRight: document.getElementById("map-options-panel").getBoundingClientRect().right };
+    });
+    if (field.focused) fail("the field took focus when the panel opened");
+    if (!(field.font >= 16)) fail(`the field's font is ${field.font}px, under 16`);
+    if (field.label !== "Route or bus number") fail(`the label reads "${field.label}"`);
+    if (field.autocorrect !== "off" || field.autocomplete !== "off" || field.hint !== "search") fail(`field attributes ${JSON.stringify(field)}`);
+    if (field.panelRight > width) fail(`the panel runs off the screen: right ${field.panelRight}`);
+    await page.locator("#map-options-toggle").tap(); // closed again; openGearAndType opens it
+
+    // Results as you type: no more than six rows, each a button of 44px or more, inside the screen.
+    await openGearAndType(route);
+    const rows = await rowsNow();
+    if (!rows.length || rows.length > 6) fail(`${rows.length} result rows for "${route}"`);
+    if (rows.some((r) => r.h < 43.5)) fail(`a result row is under 44px tall: ${JSON.stringify(rows.map((r) => Math.round(r.h)))}`);
+    if (rows.some((r) => r.r > width + 0.5 || r.l < -0.5)) fail(`a result row runs off the screen: ${JSON.stringify(rows)}`);
+    if (rows[0] && (rows[0].kind !== "route" || rows[0].disabled || !/\d+ out( now)?$/.test(rows[0].text))) fail(`the first row for "${route}" reads "${rows[0].text}"`);
+    if ((await drawn()).focused !== "map-find-input") fail("the field lost focus while typing");
+    await shot("results");
+
+    // Pick it: Enter at 402, a tap on the row elsewhere. The panel and the keyboard go away.
+    if (width === 402) await page.keyboard.press("Enter");
+    else await page.locator("#map-find-results .map-find-row").first().tap();
+    await page.waitForSelector("#map-find-chip:not([hidden])", { timeout: 5000 });
+    await page.waitForTimeout(1200);
+    let d = await drawn();
+    const ids = await page.evaluate(() => window.__find.ids);
+    if (!d.panelHidden) fail("the panel stayed open after the pick");
+    if (d.focused === "map-find-input") fail("the field kept the keyboard after the pick");
+    const all = [...d.badges, ...d.hubBadges];
+    if (!all.length) fail("no vehicle is drawn for the picked route");
+    const strangers = all.filter((label) => !ids.includes(label));
+    if (strangers.length) fail(`badges of other routes are drawn: ${[...new Set(strangers)].join(", ")} (route ${route}, ids ${ids.join("/")})`);
+    if (d.unassigned || d.garage) fail(`${d.unassigned} unrouted markers and ${d.garage} garage counts are drawn with a route shown`);
+    if (!d.onScreen && !d.hubBadges.length) fail("the map was not fitted to the route: no badge of it is on the screen");
+    if (d.zoom > 14) fail(`fitted to zoom ${d.zoom}, closer than 14`);
+    // The chip: shown, slim, bottom centre, clear of everything.
+    const chipOk = () => {
+      if (!d.chip || !d.status) return fail(`the chip or the status strip is missing: ${JSON.stringify({ chip: d.chip, status: d.status })}`);
+      if (!/out/.test(d.chipText)) fail(`the chip reads "${d.chipText}"`);
+      if (d.chip.l < 0 || d.chip.r > d.innerWidth) fail(`the chip runs off the screen: ${JSON.stringify(d.chip)}`);
+      if (Math.abs((d.chip.l + d.chip.r) / 2 - d.innerWidth / 2) > 3) fail(`the chip is not centred: ${JSON.stringify(d.chip)}`);
+      if (d.chip.h > 40) fail(`the chip is ${d.chip.h}px tall, not slim`);
+      if (!d.clear || d.clear.w < 43.5 || d.clear.h < 43.5) fail(`the clear button is ${d.clear && `${d.clear.w}x${d.clear.h}`}, under 44px`);
+      if (d.clearLabel !== "Show all routes") fail(`the clear button is labelled "${d.clearLabel}"`);
+      const inter = (a, b) => a && b && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+      const tapTarget = d.clear ? { l: d.chip.l, r: d.chip.r, t: d.clear.t, b: d.clear.b } : d.chip;
+      for (const [name, box] of [["the status strip", d.status], ["the map credit", d.credit], ["the vehicle card", d.card], ...d.hubs.map((h, i) => [`station box ${i + 1}`, h])]) {
+        if (inter(tapTarget, box)) fail(`the chip overlaps ${name}: ${JSON.stringify({ chip: tapTarget, box })}`);
+      }
+      if (d.chip.b > d.status.t - 2) fail(`the chip is not above the status strip: chip bottom ${d.chip.b}, strip top ${d.status.t}`);
+    };
+    chipOk();
+    await shot("filtered");
+    await shot("chip", { clip: { x: 0, y: 640, width, height: 160 } });
+
+    // The route's line, in the page's trip request: at most four asked, and one drawn, under the vehicles.
+    await page.waitForFunction(() => window.__find.asked > 0 && window.__find.pending === 0, null, { timeout: 12_000 }).catch(() => {});
+    const line = await page.evaluate(() => ({ ...window.__find, svg: document.querySelectorAll(".find-route-line").length, linePane: (() => { const p = document.querySelector(".find-route-line")?.closest(".leaflet-pane"); const m = document.querySelector(".leaflet-marker-pane"); return p && m ? [parseInt(getComputedStyle(p).zIndex, 10), parseInt(getComputedStyle(m).zIndex, 10)] : null; })() }));
+    if (line.asked > 4) fail(`${line.asked} trips were asked for, over four`);
+    if (!line.drawn && !line.asked) fail("no trip was asked for, so no line can be drawn");
+    else if (!line.drawn) notes.push(`find at ${width}px: the relay gave no stops for ${line.failed} of ${line.asked} trips; no line to check`);
+    else {
+      if (line.svg !== line.shown || line.svg > 4) fail(`line count: ${JSON.stringify(line)}`);
+      if (line.linePane && !(line.linePane[0] < line.linePane[1])) fail(`the line is not under the vehicles: ${JSON.stringify(line.linePane)}`);
+    }
+    await shot("filtered-line");
+
+    if (width === 402) {
+      // With the filter on, a tap opens a card as usual; closing it keeps the filter and the line.
+      const target = await page.evaluate((idList) => {
+        for (const el of document.querySelectorAll(".vehicle-marker-wrap:not(.vehicle-unassigned):not(.vehicle-inferred) .vehicle-badge")) {
+          const r = el.getBoundingClientRect();
+          if (idList.includes(el.textContent.trim()) && r.width && r.left > 60 && r.right < innerWidth - 24 && r.top > 140 && r.bottom < innerHeight - 110) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }
+        return null;
+      }, ids);
+      let fleet = "";
+      if (!target) notes.push("find at 402px: no vehicle of the route in the open part of the map to tap");
+      else {
+        await page.mouse.click(target.x, target.y);
+        await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 5000 });
+        fleet = (await page.locator(".vehicle-card-number").innerText()).replace(/\D+/g, " ").trim().split(" ")[0] || "";
+        await page.waitForFunction(() => document.querySelector(".trip-route-line:not(.find-route-line)") != null, null, { timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        const open = await page.evaluate(() => ({ ...window.__find, cardLine: document.querySelectorAll(".trip-route-line:not(.find-route-line)").length, shownNow: document.querySelectorAll(".find-route-line").length }));
+        // The card draws its own line for the bus's direction: the route's line for that direction steps aside.
+        if (open.cardLine && open.groups.includes(open.selectedGroup) && (open.hiddenGroup !== open.selectedGroup || open.shown !== open.drawn - 1)) fail(`the same road is drawn twice with a card open: ${JSON.stringify(open)}`);
+        d = await drawn();
+        if (d.chipHidden) fail("the chip went when a card opened");
+        chipOk();
+        await shot("card");
+        await page.click("#vehicle-card-close");
+        await page.waitForTimeout(500);
+        const closed = await page.evaluate(() => ({ ...window.__find, svg: document.querySelectorAll(".find-route-line").length }));
+        d = await drawn();
+        if (d.chipHidden) fail("closing the card cleared the filter");
+        if (closed.drawn && (closed.hiddenGroup !== null || closed.svg !== closed.drawn)) fail(`the route's line is not whole after the card closed: ${JSON.stringify(closed)}`);
+        if ([...d.badges, ...d.hubBadges].some((label) => !ids.includes(label))) fail("another route is drawn after the card closed");
+      }
+
+      // A resync: the socket drops and comes back with a fresh snapshot; the filter holds.
+      const before = await page.evaluate(() => { const n = window.__updateLog.length; window.__early.ws.close(); return n; });
+      await page.waitForFunction((n) => window.__updateLog.length > n, before, { timeout: 15_000 }).catch(() => notes.push("find at 402px: the socket did not come back in 15 s; the resync check did not run"));
+      await page.waitForTimeout(600);
+      d = await drawn();
+      if (d.chipHidden) fail("the filter did not survive a socket resync");
+      else if ([...d.badges, ...d.hubBadges].some((label) => !ids.includes(label))) fail("another route came back after a socket resync");
+      await shot("resync");
+
+      // Clear: everything comes back and the map returns to where it was.
+      await page.locator("#map-find-chip-clear").tap();
+      await page.waitForTimeout(900);
+      d = await drawn();
+      const back = await view();
+      const afterClear = await page.evaluate(() => document.querySelectorAll(".find-route-line").length);
+      const now = new Set([...d.badges, ...d.hubBadges]);
+      if (!d.chipHidden) fail("the chip stayed after clearing");
+      if (afterClear) fail("the route's line stayed after clearing");
+      if (!others.some((label) => now.has(label))) fail(`the other routes did not come back: ${[...now].join(",")} (was ${others.join(",")})`);
+      if (Math.abs(back.lat - view0.lat) > 1e-4 || Math.abs(back.lng - view0.lng) > 1e-4 || back.z !== view0.z) fail(`the earlier view was not restored: ${JSON.stringify({ view0, back })}`);
+      await shot("cleared");
+
+      // A bus by its number, from far away: its card opens at street level.
+      if (!/^\d{2,}$/.test(fleet)) notes.push(`find at 402px: no numeric fleet number from the tapped bus ("${fleet}"); the bus check did not run`);
+      else {
+        await page.evaluate(() => window.__leafletMap.setView([39.55, -104.7], 11, { animate: false }));
+        await page.waitForTimeout(500);
+        await openGearAndType(fleet);
+        const busRows = await rowsNow();
+        const first = busRows.find((r) => r.kind === "bus");
+        if (!first || !new RegExp(`^(Bus|Train|Vehicle) ${fleet}\\b`).test(first.text)) fail(`no "Bus ${fleet}" row: ${JSON.stringify(busRows.map((r) => r.text))}`);
+        if (busRows.some((r) => r.h < 43.5)) fail("a bus row is under 44px tall");
+        await shot("results-bus");
+        await page.locator("#map-find-results .map-find-bus").first().tap();
+        await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 8000 });
+        await page.waitForTimeout(800);
+        const opened = await page.evaluate(() => ({ card: document.querySelector(".vehicle-card-number")?.textContent || "", zoom: window.__leafletMap.getZoom(), selected: document.querySelectorAll(".vehicle-selected").length, panelHidden: document.getElementById("map-options-panel").hidden, focused: document.activeElement?.id || "" }));
+        if (!opened.card.includes(fleet)) fail(`the card is for "${opened.card}", not ${fleet}`);
+        if (opened.zoom < 15) fail(`the bus was found at zoom ${opened.zoom}, under 15`);
+        if (!opened.selected) fail("the found bus is not marked on the map");
+        if (!opened.panelHidden || opened.focused === "map-find-input") fail("the panel or the keyboard stayed after picking a bus");
+        await shot("bus");
+        await page.click("#vehicle-card-close");
+      }
+
+      // Never remembered: a route shown, then a reload, and everything is shown again.
+      await page.evaluate(() => window.__leafletMap.setView([39.7455, -104.9925], 14, { animate: false }));
+      await page.waitForTimeout(800);
+      const again = (await pickable())[0]?.[0];
+      if (again) {
+        await openGearAndType(again);
+        await page.keyboard.press("Enter");
+        await page.waitForSelector("#map-find-chip:not([hidden])", { timeout: 5000 });
+        await page.reload({ waitUntil: "commit" });
+        await firstVehicle(page);
+        await page.waitForTimeout(800);
+        d = await drawn();
+        const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+        if (!d.chipHidden) fail("a reload kept the route filter");
+        if (new Set([...d.badges, ...d.hubBadges]).size < 2) notes.push("find at 402px: fewer than two routes on the map after the reload; nothing to compare");
+        if (/find|filter/i.test(stored)) fail(`something about the search was stored: ${stored.slice(0, 200)}`);
+      }
+    } else {
+      await page.locator("#map-find-chip-clear").tap();
+      await page.waitForTimeout(900);
+      d = await drawn();
+      if (!d.chipHidden) fail("the chip stayed after clearing");
+      await shot("cleared");
+    }
+  } catch (error) {
+    if (error.skipped) { /* said above */ }
+    else if (error.noFirstVehicle) notes.push(`NO DATA: find check needs a vehicle (${error.message.split("\n")[0]})`);
+    else fail(error.message.split("\n")[0]);
+    await shot("failed").catch(() => {});
+  }
+  if (errors.length) notes.push(`find at ${width}px: page errors: ${errors.slice(0, 3).join(" | ")}`);
+  await Promise.race([context.close(), new Promise((resolve) => setTimeout(resolve, 10_000))]);
+  return notes;
+}
+for (const width of WIDTHS) extras.notes.push(...(await findCheck(width)));
 for (const note of extras.notes) console.log(`::warning::${note}`);
 if (extras.notes.some((n) => n.startsWith("FAIL"))) failed = true;
 // No vehicle drawn and nothing else wrong: ask the live feed itself. If it has vehicles in the opening view,

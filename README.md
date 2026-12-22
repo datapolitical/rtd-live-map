@@ -23,6 +23,14 @@ default colour and still shows the relay's name for it.
 Tapping a bus sends its trip id over the same socket and the relay answers with the
 stops, from a 15-second shared cache or one call to RTD.
 
+The gear holds a search box. Type a route (`15`, `bond`, `colfax`) to show only that
+route: the map fits to its buses, its line is drawn in both directions, and a small chip
+above the status line says how many are out and clears the filter. Type a fleet number
+(`6142`, two digits or more) to jump to that bus, wherever it is, and open its card. The
+search works on what the page already has, makes no request of its own, and is never
+remembered: a fresh open always shows everything. It is loaded after the first vehicles
+are drawn (or when the gear is first opened), so it never delays them.
+
 It is built to be quick. The map draws at once at the last place you looked, or
 downtown. A tiny script in the page head opens the socket before anything else
 loads, and the first frame from the relay draws the vehicles. Nothing waits on your
@@ -39,6 +47,8 @@ page's WebSocket to the relay, and the Leaflet map library and the font are in
 - `public/relay.mjs` decodes the relay's messages (the only place that knows the wire format)
 - `public/display.mjs` is what the page says about a vehicle: badge, card text, delay bands, route lighting
 - `public/map.js` is the map itself
+- `public/find.mjs` is the search: which routes and buses a typed word matches, in what order, and which trips to ask for to draw a route's line (pure functions)
+- `public/find-ui.mjs` is the search box's glue: the results list, the chip, the route's line and the view to return to
 - `docs/parity.md` lists every feature of the older private map and where it stands here
 
 ## The relay contract
@@ -54,7 +64,7 @@ carries a `TODO(relay PR #1031)` comment and `docs/parity.md` lists it.
     node --test
 
 They cover the relay's messages, the card text, inferred buses, delay colours, route
-lighting, the Cloudflare function, and a check that nothing private has crept into
+lighting, the search, the Cloudflare function, and a check that nothing private has crept into
 the tree. No dependencies, no browser.
 
 `scripts/webkit-check.mjs` is the speed check. It needs Playwright and a deployed
