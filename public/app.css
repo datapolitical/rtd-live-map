@@ -754,46 +754,138 @@ body.map-page {
   color: var(--text) !important;
 }
 
-/* The vehicle info card: one fixed box at the top of the screen, the same
-   place for every vehicle, rather than a popup anchored near whichever one
-   you tapped.
-
-   `top` clears the map controls and the station summaries above it. The
-   summary cards are intentionally kept visible while a vehicle card is open,
-   so the card starts below them instead of obscuring them.
-
-   This is a plain element outside the Leaflet map, not a Leaflet popup —
-   which is what makes "it never moves" true by construction instead of by
-   continuously correcting a popup's latlng against the map underneath it.
-   See the info-card section in map.js. */
+/* The picked vehicle: one slim bar along the bottom, always the same size in
+   the same place, just above the status strip and the map credit. A tap opens
+   the details upward from it (.vehicle-card-open), up to 44% of the screen.
+   It is a plain element outside the Leaflet map, so it never moves with the
+   map. See the info-card section in map.js. */
 .vehicle-card {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 184px);
+  bottom: calc(env(safe-area-inset-bottom) + 20px + var(--edge-gap));
   left: calc(env(safe-area-inset-left) + var(--edge-gap));
-  right: auto;
-  width: fit-content;
-  max-width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
-  box-sizing: border-box;
+  width: min(420px, calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
+  max-height: 44%;
   z-index: 1000;
-  padding: 10px 34px 10px 12px; /* right padding leaves room for the close button */
   border-radius: 10px;
   border: 1px solid var(--line-strong);
   background: rgba(11, 10, 9, 0.94);
   color: var(--text-bright);
-  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
-  backdrop-filter: blur(4px);
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
-  /* Long stop lists scroll inside the card instead of growing it down over
-     the map — the card's own height stays predictable. Only the stop list
-     scrolls (see .vehicle-card-stops-list), so a phone never gets a scroller
-     inside a scroller. */
-  max-height: 46vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
+.vehicle-card-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 54px;
+  padding: 0 48px 0 10px; /* the close button's own 44px, clear of the bar */
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vehicle-card-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vehicle-card-badge {
+  flex: none;
+  min-width: 34px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 26px;
+  text-align: center;
+}
+
+.vehicle-card-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.vehicle-card-title {
+  display: block;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Lateness and the time always show whole; a long stop name gives way. */
+.vehicle-card-line {
+  display: flex;
+  gap: 7px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.vehicle-card-fixed {
+  flex: none;
+}
+
+.vehicle-card-next {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vehicle-card-next-time {
+  color: var(--text-bright);
+}
+
+.vehicle-card-delay-ontime {
+  color: #3fb27f;
+}
+
+.vehicle-card-delay-late,
+.vehicle-card-warn {
+  color: var(--urgent);
+}
+
+.vehicle-card-delay-early {
+  color: #4a9eff;
+}
+
+.vehicle-card-chevron {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vehicle-card-open .vehicle-card-chevron {
+  transform: rotate(180deg);
+}
+
+.vehicle-card:not(.vehicle-card-open) .vehicle-card-body {
+  display: none;
+}
+
 .vehicle-card-body {
+  padding: 0 12px 10px;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -810,15 +902,14 @@ body.map-page {
 
 .vehicle-card-close {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 30px;
-  height: 30px;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 54px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
@@ -828,27 +919,8 @@ body.map-page {
   color: var(--text-bright);
 }
 
-.vehicle-card-route {
-  font-size: 15px;
-  font-weight: 700;
-  margin-bottom: 2px;
-}
-
-.vehicle-card-number {
-  color: var(--text-bright);
-  font-size: 13px;
-  font-weight: 700;
-  margin-bottom: 3px;
-}
-
-.vehicle-card-headsign {
-  color: var(--text);
-  font-size: 13px;
-  margin-bottom: 4px;
-}
-
 .vehicle-card-meta {
-  color: var(--muted);
+  color: var(--text);
   font-size: 12px;
 }
 
@@ -861,13 +933,7 @@ body.map-page {
   padding-top: 8px;
   border-top: 1px solid var(--line-strong);
   color: var(--muted);
-  font-size: 12px;
-}
-
-/* Expanded, the card takes its full width so it doesn't jump sideways as
-   longer stop names scroll past. */
-.vehicle-card:has(.vehicle-card-stops-expanded) {
-  width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
+  font-size: 13px;
 }
 
 .vehicle-card-stops-list {
@@ -878,25 +944,6 @@ body.map-page {
   -webkit-overflow-scrolling: touch;
   margin: 0 -6px;
   padding: 0 6px;
-}
-
-.vehicle-card-stops-toggle {
-  flex: none;
-  margin-top: 6px;
-  min-height: 32px;
-  padding: 6px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-bright);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.vehicle-card-stops-toggle:hover {
-  background: rgba(255, 255, 255, 0.1);
 }
 
 .vehicle-card-stops-header {
@@ -935,7 +982,7 @@ body.map-page {
   gap: 10px;
   width: calc(100% + 12px);
   margin: 0 -6px;
-  padding: 4px 6px;
+  padding: 7px 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;

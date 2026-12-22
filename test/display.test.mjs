@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_COLOUR, DELAY_COLOURS, DIM_COLOUR, NO_ROUTE_COLOUR, badgeStyle, cardHeadHtml, delayBand, delayText, destinationLabel,
+  DEFAULT_COLOUR, DELAY_COLOURS, DIM_COLOUR, NO_ROUTE_COLOUR, badgeStyle, cardBarHtml, cardHeadHtml, delayBand, delayText, destinationLabel,
   displayRouteId, inferenceEvidenceText, inferredRouteOf, isRail, lightState, routeColours, routeLineLatLngs, routeLongName, routeNamesFrom
 } from "../public/display.mjs";
 import { ROUTE_COLOURS } from "../public/routes.mjs";
@@ -49,23 +49,43 @@ test("inferred display: the likely route with a question mark, outlined as a gue
   assert.equal(badgeStyle(bus({ routeId: "" })).label, "");
 });
 
-test("card text: route name from the relay, destination, delay, occupancy", () => {
-  const html = cardHeadHtml(bus({ delayMin: 4 }), { longName: "Colfax Avenue", details: { near: "Colfax & Broadway" }, now: 130_000 });
-  assert.match(html, /15 — to Union Station/);
-  assert.match(html, /Vehicle 1515/);
-  assert.match(html, /near Colfax &amp; Broadway &middot; 4 min late/);
-  assert.match(html, /Few seats available &middot; 30s ago/);
-  const noHeadsign = cardHeadHtml(bus({ headsign: "" }), { longName: "Colfax Avenue", now: 100_000 });
-  assert.match(noHeadsign, /15 — Colfax Avenue/);
-  assert.match(cardHeadHtml(bus({ headsign: "" }), { details: { destination: "Aurora" }, now: 100_000 }), /15 — to Aurora/);
-  assert.match(cardHeadHtml(bus({ routeId: "", headsign: "" }), { now: 100_000 }), /Unassigned vehicle/);
-  assert.match(cardHeadHtml(bus({ positionUncertain: true }), { now: 999_999 }), /position age unknown/);
-  assert.doesNotMatch(cardHeadHtml(bus({ headsign: "<b>x</b>" }), {}), /<b>x/, "relay text is escaped");
+test("the bar: route badge, destination, lateness, next stop and its time", () => {
+  const next = { name: "Colfax & Broadway", time: "9:35 PM" };
+  const html = cardBarHtml(bus({ delayMin: 4 }), { longName: "Colfax Avenue", next, now: 130_000 });
+  assert.match(html, /vehicle-card-badge"[^>]*>15</);
+  assert.match(html, /vehicle-card-title">Union Station</);
+  assert.match(html, /vehicle-card-delay-late">4 min late</);
+  assert.match(html, /Colfax &amp; Broadway.*9:35 PM/);
+  assert.match(cardBarHtml(bus({ delayMin: 0 }), { now: 100_000 }), /vehicle-card-delay-ontime">On time</);
+  assert.match(cardBarHtml(bus({ headsign: "" }), { longName: "Colfax Avenue", now: 100_000 }), /title">Colfax Avenue</);
+  assert.match(cardBarHtml(bus({ headsign: "" }), { details: { destination: "Aurora" }, now: 100_000 }), /title">Aurora</);
+  assert.match(cardBarHtml(bus({ routeId: "", headsign: "" }), { now: 100_000 }), /Unassigned vehicle.*Vehicle 1515/);
+  assert.match(cardBarHtml(bus(), { loading: true, now: 100_000 }), /Loading stops/);
+  assert.doesNotMatch(cardBarHtml(bus({ headsign: "<b>x</b>" }), { next: { name: "<b>y</b>", time: "" } }), /<b>/, "relay text is escaped");
 });
 
-test("card text for an inferred bus: Likely Route X to Y, with the relay's evidence in words", () => {
+test("the bar says when a position is old or the vehicle has gone, and leaves a fresh one alone", () => {
+  assert.doesNotMatch(cardBarHtml(bus(), { now: 160_000 }), /ago/);
+  assert.match(cardBarHtml(bus(), { now: 400_000 }), /Seen 5m ago/);
+  const gone = cardBarHtml(bus({ delayMin: 4 }), { next: { name: "Colfax", time: "9:35 PM" }, now: 400_000, gone: { seenAt: 100_000 } });
+  assert.match(gone, /No longer reporting &middot; last seen 5m ago/);
+  assert.doesNotMatch(gone, /Colfax|late/, "no predictions for a vehicle that left");
+});
+
+test("the opened card: vehicle, occupancy, age, near which stop", () => {
+  const html = cardHeadHtml(bus({ delayMin: 4 }), { details: { near: "Colfax & Broadway" }, now: 130_000 });
+  assert.match(html, /Vehicle 1515 &middot; Few seats available &middot; 30s ago/);
+  assert.match(html, /near Colfax &amp; Broadway/);
+  assert.match(cardHeadHtml(bus({ positionUncertain: true }), { now: 999_999 }), /position age unknown/);
+  assert.doesNotMatch(cardHeadHtml(bus({ label: "<b>x</b>" }), {}), /<b>x/, "relay text is escaped");
+});
+
+test("an inferred bus: the bar says likely, the opened card gives the relay's evidence in words", () => {
+  const bar = cardBarHtml(guessed(), { now: 100_000 });
+  assert.match(bar, />101E\?</);
+  assert.match(bar, /Likely to Union Station/);
+  assert.match(cardBarHtml(guessed({ inferredHeadsign: "" }), { now: 100_000 }), /Likely Route 101E/);
   const html = cardHeadHtml(guessed(), { now: 100_000 });
-  assert.match(html, /Likely Route 101E to Union Station/);
   assert.match(html, /vehicle-card-inference/);
   assert.match(html, /Its last trip was Route 15; the next trip in that block is this Route 101E trip, which starts in 3 min, and the bus is at it\./);
   assert.doesNotMatch(html, /Unassigned/);

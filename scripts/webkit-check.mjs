@@ -143,6 +143,29 @@ for (const width of WIDTHS) {
       }
       if (entry.tapToStopsMs == null) entry.notes.push("the stops did not arrive for any of the vehicles tried");
       await page.screenshot({ path: path.join(outDir, `card-${width}.png`) });
+      // The bar: slim, above the status strip and credit, one tap opens it to under half the screen, a second folds it.
+      if (await page.evaluate(() => !document.getElementById("vehicle-card").hidden)) {
+        const box = () => page.evaluate(() => {
+          const r = document.getElementById("vehicle-card").getBoundingClientRect();
+          const strip = Math.min(document.getElementById("map-status").getBoundingClientRect().top, document.querySelector(".leaflet-control-attribution").getBoundingClientRect().top);
+          return { t: r.top, b: r.bottom, l: r.left, r: r.right, h: r.height, strip, w: innerWidth, vh: innerHeight };
+        });
+        const bad = (message, b) => { failed = true; entry.notes.push(`FAIL card bar: ${message} ${JSON.stringify(b)}`); };
+        const folded = await box();
+        if (folded.h > 60) bad("taller than 60px", folded);
+        if (folded.b > folded.strip - 7.5) bad("closer than 8px to the status strip or credit", folded);
+        if (folded.l < 7.5 || folded.r > folded.w - 7.5) bad("off the 8px side gaps", folded);
+        await page.click("#vehicle-card-bar");
+        const open = await box();
+        if (open.h <= folded.h + 40) bad("one tap did not open it", open);
+        if (open.h > open.vh * 0.45) bad("opened past 45% of the screen", open);
+        if (Math.abs(open.b - folded.b) > 0.5) bad("the bottom edge moved when it opened", open);
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: path.join(outDir, `card-open-${width}.png`) });
+        await page.click("#vehicle-card-bar");
+        const again = await box();
+        if (Math.abs(again.h - folded.h) > 0.5) bad("a second tap did not fold it", again);
+      }
     }
   } catch (error) {
     // A timeout with no page error means the page ran but the live feed gave it nothing to draw.
@@ -330,7 +353,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
       await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 5000 });
       await page.waitForTimeout(1500);
       const expandedAfter = await page.locator(".map-hub-section").first().getAttribute("aria-expanded");
-      extras.stationBadge = { cardOpen: true, hubToggled: expandedBefore !== expandedAfter, cardText: (await page.locator("#vehicle-card-body").innerText()).slice(0, 120).replace(/\s+/g, " ") };
+      extras.stationBadge = { cardOpen: true, hubToggled: expandedBefore !== expandedAfter, cardText: (await page.locator("#vehicle-card-bar").innerText()).slice(0, 120).replace(/\s+/g, " ") };
       await page.screenshot({ path: out("station-badge-card-402.png") });
     }
   } catch (error) {

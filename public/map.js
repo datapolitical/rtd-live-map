@@ -11,7 +11,7 @@ import { startOffline, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
-  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, hubEscape, isRail, statusPill,
+  badgeStyle, cardBarHtml, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, hubEscape, isRail, statusPill,
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
@@ -711,7 +711,7 @@ function tripDetails(vehicle) {
 // instead threw away the stop list's scroll position and visibly flashed the
 // card every few seconds. The words themselves are built in display.mjs.
 function cardHeadHtml(vehicle) {
-  return cardHeadHtmlFor(vehicle, { longName: longNameOf(vehicle.routeId), details: tripDetails(vehicle) });
+  return cardHeadHtmlFor(vehicle, { details: tripDetails(vehicle) });
 }
 
 function cardHtml(vehicle) {
@@ -731,6 +731,7 @@ function cardHtml(vehicle) {
 // any text selection below it — untouched. Skips entirely when nothing
 // changed, which is the common case between refreshes.
 function patchOpenCardHead(head) {
+  paintCardBar();
   const el = cardBodyEl.querySelector(".vehicle-card-head");
   if (!el || el.innerHTML === head) return;
   el.innerHTML = head;
@@ -751,19 +752,17 @@ function clockTime(ms) {
   return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(ms));
 }
 
-// The card shows the next handful by default; "Show all N stops" opens the
-// rest of the trip in the same box, scrolling inside the list so the card
-// itself never grows past its fixed height. Every remaining stop is also
-// drawn on the map as a small dot while the card is open, and tapping a
-// stop — in the list or on the map — picks it out on both.
-const STOP_PREVIEW_COUNT = 5;
+// The opened card lists every remaining stop, scrolling inside the list so
+// the card itself never grows past its fixed height. Each one is also drawn
+// on the map as a small dot while a vehicle is picked, and tapping a stop —
+// in the list or on the map — picks it out on both.
 
 // Per open card: reset whenever a different vehicle is opened.
 const stopView = {
   tripId: "",
   upcoming: [],
   all: [],
-  expanded: false,
+  loaded: false, // the relay has answered for this trip, with stops or without
   selectedSeq: null,
   refreshTimer: null,
 };
@@ -779,9 +778,7 @@ function upcomingStops(times) {
 
 function stopsListHtml(upcoming) {
   if (upcoming.length === 0) return "<em>No more scheduled stops on this trip.</em>";
-  const showAll = stopView.expanded || upcoming.length <= STOP_PREVIEW_COUNT + 1;
-  const shown = showAll ? upcoming : upcoming.slice(0, STOP_PREVIEW_COUNT);
-  const rows = shown
+  const rows = upcoming
     .map((t, i) => {
       const classes = ["vehicle-card-stop-row"];
       if (i === 0) classes.push("vehicle-card-stop-next");
@@ -792,26 +789,21 @@ function stopsListHtml(upcoming) {
         </button>`;
     })
     .join("");
-  const label = stopView.expanded ? `All ${upcoming.length} upcoming stops` : "Upcoming stops";
+  const label = upcoming.length === 1 ? "Last stop" : `${upcoming.length} upcoming stops`;
   const backToBus = stopView.selectedSeq == null
     ? ""
     : '<button type="button" class="vehicle-card-back-to-bus" data-back-to-bus>Back to bus</button>';
-  const toggle = upcoming.length <= STOP_PREVIEW_COUNT + 1
-    ? ""
-    : `<button type="button" class="vehicle-card-stops-toggle" data-stops-toggle>${
-        stopView.expanded ? "Show fewer stops" : `Show all ${upcoming.length} stops`
-      }</button>`;
   return `<div class="vehicle-card-stops-header"><div class="vehicle-card-stops-label">${label}</div>${backToBus}</div>
-    <div class="vehicle-card-stops-list">${rows}</div>
-    ${toggle}`;
+    <div class="vehicle-card-stops-list">${rows}</div>`;
 }
 
 // --- Info card -------------------------------------------------------------
 //
-// One box, always in the same place: pinned to the top of the screen just
-// below the status/options row, whichever vehicle you tap. It's a plain
-// element outside the Leaflet map (see `.vehicle-card` in map.css), not a
-// Leaflet popup.
+// One slim bar, always in the same place: along the bottom of the screen just
+// above the status strip, whichever vehicle you tap, so the map stays in view.
+// Tapping the bar opens the rest (vehicle, how full, every stop) upward from
+// it; tapping it again folds it. It's a plain element outside the Leaflet map
+// (see `.vehicle-card` in app.css), not a Leaflet popup.
 //
 // That distinction is the whole point. A Leaflet popup is glued to a
 // marker's latlng, so it slid around the screen every time the marker's
@@ -831,6 +823,37 @@ function stopsListHtml(upcoming) {
 const cardEl = document.getElementById("vehicle-card");
 const cardBodyEl = document.getElementById("vehicle-card-body");
 const cardCloseEl = document.getElementById("vehicle-card-close");
+const cardBarEl = document.getElementById("vehicle-card-bar");
+const cardSummaryEl = document.getElementById("vehicle-card-summary");
+
+// Folded for every newly picked vehicle; tapping from one vehicle to the next leaves it as it is.
+function setCardOpen(open) {
+  cardEl.classList.toggle("vehicle-card-open", open);
+  cardBarEl.setAttribute("aria-expanded", String(open));
+}
+
+let cardBarHtmlNow = "";
+function paintCardBar() {
+  const vehicle = selected?.marker?._vehicle;
+  if (!vehicle) return;
+  const next = upcomingStops(stopView.all)[0];
+  const html = cardBarHtml(vehicle, {
+    longName: longNameOf(vehicle.routeId),
+    details: tripDetails(vehicle),
+    next: next ? { name: next.stopName || "Unnamed stop", time: clockTime(next.eta) } : null,
+    loading: Boolean(stopView.tripId) && !stopView.loaded,
+    gone: selected.gone ? { seenAt: selected.seenAt } : null
+  });
+  if (html === cardBarHtmlNow) return;
+  cardBarHtmlNow = html;
+  cardSummaryEl.innerHTML = html;
+}
+
+cardBarEl.addEventListener("click", () => {
+  setCardOpen(!cardEl.classList.contains("vehicle-card-open"));
+  if (stopView.selectedSeq != null) scrollStopRowIntoView(stopView.selectedSeq);
+  keepSelectedInView();
+});
 
 let selected = null; // { key, marker, vehicleId, seenAt, gone }: gone is true once the relay no longer lists the vehicle
 let selectedRoute = ""; // the tapped bus's route: its vehicles stay lit, the rest fade
@@ -876,12 +899,10 @@ function keepSelectedInView() {
   let y = Math.min(Math.max(at.y, FOLLOW_MARGIN_PX), size.y - FOLLOW_MARGIN_PX);
 
   // On screen but behind the card is the same as not on screen. The card
-  // sits at the top, so this pushes the vehicle down clear of it rather than
-  // sideways.
+  // sits at the bottom, so this lifts the vehicle clear above it.
   const card = cardRect();
-  if (card && x > card.left && x < card.right && y > card.top && y < card.bottom) {
-    const below = card.bottom + FOLLOW_CLEARANCE_PX;
-    y = below <= size.y - FOLLOW_MARGIN_PX ? below : card.top - FOLLOW_CLEARANCE_PX;
+  if (card && x > card.left && x < card.right && y > card.top - FOLLOW_CLEARANCE_PX) {
+    y = card.top - FOLLOW_CLEARANCE_PX;
   }
 
   const dx = at.x - x;
@@ -895,7 +916,7 @@ function keepSelectedInView() {
   map.panBy([dx, dy], { animate: true, duration: 0.35 });
 }
 
-// The card sits at the top of the screen rather than next to the vehicle, so
+// The card sits at the bottom of the screen rather than next to the vehicle, so
 // the marker itself has to say which one is being described. Re-applied
 // after every render because setIcon replaces the element and drops the
 // class with it.
@@ -917,6 +938,7 @@ function closeCard() {
   followSelected = false;
   resetStopView();
   cardEl.hidden = true;
+  setCardOpen(false);
   cardBodyEl.innerHTML = "";
   layOutMarkerBadges();
   applySelectionHighlight();
@@ -944,6 +966,7 @@ function startCardTrip(vehicle) {
   resetStopView();
   stopView.tripId = vehicle.tripId == null ? "" : String(vehicle.tripId);
   cardBodyEl.innerHTML = cardHtml(vehicle);
+  paintCardBar();
   const cached = tripStopsCache.get(stopView.tripId);
   if (cached) showStops(stopView.tripId, cached.times);
   loadStopsIntoCard(stopView.tripId);
@@ -956,7 +979,7 @@ function startCardTrip(vehicle) {
 
 // What the card says about the selected vehicle now: its last frame, or "No longer reporting" once the relay dropped it.
 function openCardHead(vehicle) {
-  return cardHeadHtmlFor(vehicle, { longName: longNameOf(vehicle.routeId), details: tripDetails(vehicle), gone: selected?.gone ? { seenAt: selected.seenAt } : null });
+  return cardHeadHtmlFor(vehicle, { details: tripDetails(vehicle), gone: selected?.gone ? { seenAt: selected.seenAt } : null });
 }
 function refreshOpenCardAge() {
   const vehicle = selected?.marker?._vehicle;
@@ -986,7 +1009,7 @@ function resetStopView() {
   stopView.tripId = "";
   stopView.upcoming = [];
   stopView.all = [];
-  stopView.expanded = false;
+  stopView.loaded = false;
   stopView.selectedSeq = null;
   stopView.refreshTimer = null;
   tripStopLayer.clearLayers();
@@ -1036,20 +1059,21 @@ function renderStopsList() {
   const oldList = el.querySelector(".vehicle-card-stops-list");
   const scrollTop = oldList ? oldList.scrollTop : 0;
   el.innerHTML = stopsListHtml(stopView.upcoming);
-  el.classList.toggle("vehicle-card-stops-expanded", stopView.expanded);
   const list = el.querySelector(".vehicle-card-stops-list");
-  if (list && stopView.expanded) list.scrollTop = scrollTop;
+  if (list) list.scrollTop = scrollTop;
 }
 
 function showStops(tripKey, times) {
   if (tripKey !== stopView.tripId) return;
   if (perf.tap != null && perf.stops == null && times?.length) perf.stops = Math.round(performance.now());
   stopView.all = times || [];
+  stopView.loaded = true;
   stopView.upcoming = upcomingStops(times);
   if (stopView.selectedSeq != null && !stopView.upcoming.some((t) => t.stopSequence === stopView.selectedSeq)) {
     stopView.selectedSeq = null; // the bus has passed it
   }
   renderStopsList();
+  paintCardBar();
   drawTripStops();
 }
 
@@ -1063,7 +1087,7 @@ function scrollStopRowIntoView(seq) {
   else if (rowBottom > list.scrollTop + list.clientHeight) list.scrollTop = rowBottom - list.clientHeight;
 }
 
-// Brings a stop into the open part of the map — below the card — and zooms
+// Brings a stop into the open part of the map — between the station boxes and the card — and zooms
 // in to street level if the map is further out than that. Leaves the map
 // alone when the stop is already in plain view.
 const STOP_FOCUS_MIN_ZOOM = 15;
@@ -1071,13 +1095,15 @@ function focusStopOnMap(stop) {
   if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
   const size = map.getSize();
   const card = cardRect();
-  const openTop = card ? Math.min(card.bottom, size.y - 120) : 0;
+  const hubs = document.getElementById("map-hub-strip");
+  const openTop = hubs.hidden ? 0 : Math.min(hubs.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top, size.y * 0.3);
+  const openBottom = card ? Math.max(card.top, openTop + 120) : size.y;
   const at = map.latLngToContainerPoint([stop.lat, stop.lng]);
   const margin = FOLLOW_MARGIN_PX;
-  const inView = at.x > margin && at.x < size.x - margin && at.y > openTop + margin && at.y < size.y - margin;
+  const inView = at.x > margin && at.x < size.x - margin && at.y > openTop + margin / 2 && at.y < openBottom - margin / 2;
   if (inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
   const zoom = Math.max(map.getZoom(), STOP_FOCUS_MIN_ZOOM);
-  const target = L.point(size.x / 2, (openTop + size.y) / 2);
+  const target = L.point(size.x / 2, (openTop + openBottom) / 2);
   const offset = target.subtract(size.divideBy(2));
   const center = map.unproject(map.project([stop.lat, stop.lng], zoom).subtract(offset), zoom);
   map.flyTo(center, zoom, { duration: 0.6 });
@@ -1102,8 +1128,6 @@ function pickStop(seq, { fromMap = false } = {}) {
     return;
   }
   stopView.selectedSeq = seq;
-  const index = stopView.upcoming.indexOf(stop);
-  if (index >= STOP_PREVIEW_COUNT && stopView.upcoming.length > STOP_PREVIEW_COUNT + 1) stopView.expanded = true;
   renderStopsList();
   drawTripStops();
   scrollStopRowIntoView(seq);
@@ -1114,15 +1138,6 @@ function pickStop(seq, { fromMap = false } = {}) {
 cardBodyEl.addEventListener("click", (event) => {
   if (event.target.closest("[data-back-to-bus]")) {
     backToBus();
-    return;
-  }
-  if (event.target.closest("[data-stops-toggle]")) {
-    stopView.expanded = !stopView.expanded;
-    const list = stopsListEl()?.querySelector(".vehicle-card-stops-list");
-    if (list) list.scrollTop = 0;
-    renderStopsList();
-    if (stopView.selectedSeq != null) scrollStopRowIntoView(stopView.selectedSeq);
-    keepSelectedInView();
     return;
   }
   const row = event.target.closest("[data-stop-seq]");
@@ -1147,7 +1162,11 @@ function onTripReply(tripKey, result) {
   const stillShowing = () => Boolean(el?.isConnected && el.dataset.tripId === tripKey && stopView.tripId === tripKey);
   if (result.error) {
     // A failed background refresh keeps the list it already has.
-    if (stillShowing() && !tripStopsCache.has(tripKey)) el.textContent = "Couldn't load stops right now.";
+    if (stillShowing() && !tripStopsCache.has(tripKey)) {
+      el.textContent = "Couldn't load stops right now.";
+      stopView.loaded = true;
+      paintCardBar();
+    }
     return;
   }
   tripStopsCache.set(tripKey, { times: result.stops, createdAt: Date.now() });
@@ -1155,6 +1174,8 @@ function onTripReply(tripKey, result) {
   // Loop Extra buses and the CDOT Bustang routes have no published itinerary: an empty list is a real answer.
   if (!result.stops.length) {
     el.textContent = "No published stop itinerary for this trip.";
+    stopView.loaded = true;
+    paintCardBar();
     return;
   }
   showStops(tripKey, result.stops);

@@ -34,10 +34,10 @@ the page works without it and has a TODO at the spot).
 
 | Feature | Status |
 | --- | --- |
-| Vehicle card: route name, vehicle number, headsign, how full, how old the position is | kept (route name from the relay's route table when it sends one; the page's list is the fallback) |
+| Vehicle card: a slim bar along the bottom (route, destination, how late, next stop); one tap opens vehicle number, how full, how old the position is and every stop | changed (route name from the relay's route table when it sends one; the page's list is the fallback) |
 | "Likely Route X to Y" and the evidence sentence for an inferred bus | kept |
 | How late or early, near which stop | kept (delay comes from the relay once it sends one; until then a bus whose stops are loaded gets it from them) |
-| Upcoming stops on tap, "Show all N stops", scrolling list | kept (over the open socket, from the relay's trip request) |
+| Upcoming stops, all in one scrolling list in the opened card | changed (over the open socket, from the relay's trip request) |
 | Stops drawn on the map, tap a stop (list or map) to focus it, "Back to bus" | kept |
 | Route line drawn through the trip's stops | new |
 | Lights up the route of the tapped bus; other routes fade | new (Chris's version of route focus) |

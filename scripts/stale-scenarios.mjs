@@ -67,6 +67,7 @@ async function scenario(name, { byConn = {} } = {}, body) {
       const point = await page.evaluate(([la, lo]) => { const map = window.__leafletMap; const p = map.latLngToContainerPoint([la, lo]); const r = map.getContainer().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }, [lat, lng]);
       await page.mouse.click(point.x, point.y);
       await ctx.until(() => !document.getElementById("vehicle-card").hidden);
+      await page.click("#vehicle-card-bar"); // these scenarios read the opened card
     },
     async watchBar() {
       await page.evaluate(() => {
