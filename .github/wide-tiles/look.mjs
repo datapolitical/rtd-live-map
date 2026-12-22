@@ -64,3 +64,4 @@ for (const s of SHOTS) {
 }
 await browser.close();
 await writeFile(path.join(outDir, "look.json"), JSON.stringify({ centres: CENTRES, done }, null, 2));
+process.exit(0); // the scripted feed's timers would keep the process alive

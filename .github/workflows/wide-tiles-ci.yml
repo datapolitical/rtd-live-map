@@ -67,6 +67,7 @@ jobs:
         shell: bash
         run: node .github/wide-tiles/stats.mjs dist-base dist wide-artifact/wide-report.json wide-artifact/wide-out/wide-plan.json stats.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Checks and screenshots
+        timeout-minutes: 20
         shell: bash
         run: .github/wide-tiles/run-checks.sh
       - name: Wide tile reports
