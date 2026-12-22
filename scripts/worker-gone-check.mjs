@@ -1,16 +1,14 @@
-// "Keep a copy on this device" is off unless someone turns it on. This serves two builds of the site from one local
-// server (OLD_DIST: the build the live site runs now, NEW_DIST: this branch) and swaps them while a browser stays open.
-// The live data and the map tiles are passed through to a deployed copy (PREVIEW_URL), so the map really draws.
+// The site has no service worker any more. This serves two builds of the site from one local server (OLD_DIST: the build the
+// live site runs now, NEW_DIST: this branch) and swaps them while a browser stays open. The live data and the map tiles are
+// passed through to a deployed copy (PREVIEW_URL), so the map really draws.
 //
-//   1. a new visitor gets no worker and no caches
+//   1. a new visitor gets no worker and no caches (and never asks for /sw.js)
 //   2. upgrade: a browser that installed the old build's helper (the old sw.js really ran: its cache carries that build's
-//      commit) opens the new build with no choice made; the helper and its caches go, the page does not reload, the map
-//      keeps drawing, and the next open has no worker
-//   3. turned on by choice (?sw=on): the helper stays across opens
-//   4. the gear switch: on registers, off removes, on registers again
-//   5. a return visit fetches no fingerprinted file and no tile image again
+//      commit) opens the new build; the worker and its caches go, the page does not reload, the map keeps drawing, and the
+//      next open has no worker. Once for a person who never touched the switch, once for one who turned it off and on again.
+//   3. a return visit fetches no fingerprinted file and no tile image again
 //
-// Usage: OLD_DIST=... NEW_DIST=... OLD_COMMIT=... NEW_COMMIT=... PREVIEW_URL=... node scripts/copy-off-check.mjs chromium|webkit outDir
+// Usage: OLD_DIST=... NEW_DIST=... OLD_COMMIT=... NEW_COMMIT=... PREVIEW_URL=... node scripts/worker-gone-check.mjs chromium|webkit outDir
 import http from "node:http";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -18,7 +16,7 @@ import { chromium, webkit } from "playwright";
 
 const { OLD_DIST, NEW_DIST, OLD_COMMIT, NEW_COMMIT, PREVIEW_URL } = process.env;
 const engine = process.argv[2] || "chromium";
-const out = process.argv[3] || "copy-off-results";
+const out = process.argv[3] || "worker-gone-results";
 for (const [k, v] of Object.entries({ OLD_DIST, NEW_DIST, OLD_COMMIT, NEW_COMMIT, PREVIEW_URL })) if (!v) { console.error(`${k} is not set`); process.exit(2); }
 mkdirSync(out, { recursive: true });
 
@@ -101,96 +99,61 @@ try {
     await ctx.close();
   }
 
-  // ---- 2. upgrade from the current live build, no choice made
-  {
-    const c = results.cases.upgrade = {};
+  // ---- 2. upgrade from the current live build
+  for (const variant of ["noChoice", "turnedOffAndOn"]) {
+    const c = results.cases[`upgrade-${variant}`] = {};
     const ctx = await newContext(); const page = await ctx.newPage();
     current = OLD_DIST; log.length = 0;
     await go(page);
-    if ((await buildOf(page)) !== OLD_COMMIT) fail(`upgrade: the old build was not served (page says ${await buildOf(page)})`);
+    if ((await buildOf(page)) !== OLD_COMMIT) fail(`upgrade ${variant}: the old build was not served (page says ${await buildOf(page)})`);
+    if (variant === "turnedOffAndOn") {
+      // the old page's own switch: off, then on again by choice
+      await page.locator("#map-options-toggle").click();
+      await page.waitForSelector("#map-options-panel:not([hidden])");
+      await page.locator("#opt-save-map").click();
+      c.offState = await until(page, gone, 30_000);
+      await page.locator("#opt-save-map").click();
+    }
     c.old = await until(page, installed, 45_000);
     c.oldSwRequests = log.filter((p) => p === "/sw.js").length;
     const oldHelper = !!c.old && installed(c.old) && c.old.caches.includes(`pages-${OLD_COMMIT}`) && c.oldSwRequests > 0;
-    say(`upgrade: before ${JSON.stringify(c.old)}, sw.js served ${c.oldSwRequests}x`);
-    if (!oldHelper) fail(`upgrade: the old helper did not install (its cache pages-${OLD_COMMIT} is missing), so this case is not covered: ${JSON.stringify(c.old)}`);
+    say(`upgrade ${variant}: before ${JSON.stringify(c.old)}, sw.js served ${c.oldSwRequests}x`);
+    if (!oldHelper) fail(`upgrade ${variant}: the old helper did not install (its cache pages-${OLD_COMMIT} is missing), so this case is not covered: ${JSON.stringify(c.old)}`);
     // swap to the new build and open it through the old worker
     current = NEW_DIST;
     let navigations = 0;
     page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations++; });
     await go(page);
     c.newBuild = await buildOf(page);
-    if (c.newBuild !== NEW_COMMIT) fail(`upgrade: the new build did not open (page says ${c.newBuild})`);
+    if (c.newBuild !== NEW_COMMIT) fail(`upgrade ${variant}: the new build did not open (page says ${c.newBuild})`);
     await page.evaluate(() => { window.__sameDocument = Math.random(); });
     const marker = await page.evaluate(() => window.__sameDocument);
     navigations = 0;
+    log.length = 0;
     const t0 = Date.now();
     c.after = await until(page, gone, 45_000);
     c.removedAfterMs = Date.now() - t0;
-    say(`upgrade: after ${JSON.stringify(c.after)} in ${c.removedAfterMs} ms`);
-    if (!c.after || !gone(c.after)) fail(`upgrade: the old helper and its caches were not removed: ${JSON.stringify(c.after)}`);
+    c.swRequestsAfterSwap = log.filter((p) => p === "/sw.js").length;
+    say(`upgrade ${variant}: after ${JSON.stringify(c.after)} in ${c.removedAfterMs} ms (sw.js asked for ${c.swRequestsAfterSwap}x since the swap)`);
+    if (!c.after || !gone(c.after)) fail(`upgrade ${variant}: the old worker and its caches were not removed: ${JSON.stringify(c.after)}`);
     c.reloaded = (await page.evaluate(() => window.__sameDocument)) !== marker || navigations > 0;
-    if (c.reloaded) fail("upgrade: the page reloaded while the helper was removed");
+    if (c.reloaded) fail(`upgrade ${variant}: the page reloaded while the worker was removed`);
     // the page still draws: new tiles load after the old worker is gone
     await page.evaluate(() => window.__leafletMap.setView([39.7392, -104.9903], 14, { animate: false }));
     await page.waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length > 0 && document.querySelectorAll(".leaflet-tile-loading").length === 0, null, { timeout: 20_000 }).catch(() => {});
     c.draw = await page.evaluate(() => ({ loaded: document.querySelectorAll(".leaflet-tile-loaded").length, loading: document.querySelectorAll(".leaflet-tile-loading").length, vehicles: document.querySelectorAll(".vehicle-marker-wrap").length, mapAlive: !!window.__leafletMap }));
-    say(`upgrade: map after removal ${JSON.stringify(c.draw)}`);
-    if (!c.draw.loaded || c.draw.loading) fail(`upgrade: the map stopped drawing after the helper was removed ${JSON.stringify(c.draw)}`);
-    await page.screenshot({ path: path.join(out, `upgrade-${engine}.png`) });
-    // the next open: no worker
+    say(`upgrade ${variant}: map after removal ${JSON.stringify(c.draw)}`);
+    if (!c.draw.loaded || c.draw.loading) fail(`upgrade ${variant}: the map stopped drawing after the worker was removed ${JSON.stringify(c.draw)}`);
+    await page.screenshot({ path: path.join(out, `upgrade-${variant}-${engine}.png`) });
+    // the next open: no worker, no caches
     await go(page);
     await page.waitForTimeout(3000);
     c.next = await state(page);
-    if (c.next.regs || c.next.controlled || c.next.caches.length) fail(`upgrade: the next open has a worker or caches ${JSON.stringify(c.next)}`);
+    if (c.next.regs || c.next.controlled || c.next.caches.length) fail(`upgrade ${variant}: the next open has a worker or caches ${JSON.stringify(c.next)}`);
     await ctx.close();
   }
 
-  // ---- 3. turned on by choice survives
-  {
-    const c = results.cases.chosenOn = {};
-    const ctx = await newContext(); const page = await ctx.newPage();
-    current = NEW_DIST;
-    await go(page, "/?sw=on");
-    c.registered = await until(page, installed, 45_000);
-    await go(page);
-    await page.waitForTimeout(14_000);
-    await go(page);
-    await page.waitForTimeout(3000);
-    c.later = await state(page);
-    say(`chosen on: ${JSON.stringify(c)}`);
-    if (!c.registered || !installed(c.registered)) fail(`chosen on: the helper did not install ${JSON.stringify(c.registered)}`);
-    if (!c.later.regs || c.later.on !== "1") fail(`chosen on: the helper did not survive later opens ${JSON.stringify(c.later)}`);
-    await ctx.close();
-  }
-
-  // ---- 4. the gear switch: on, off, on
-  {
-    const c = results.cases.switch = {};
-    const ctx = await newContext(); const page = await ctx.newPage();
-    current = NEW_DIST;
-    await go(page);
-    await page.locator("#map-options-toggle").click();
-    await page.waitForSelector("#map-options-panel:not([hidden])");
-    c.startsChecked = await page.locator("#opt-save-map").isChecked();
-    c.note = (await page.locator("#opt-save-map-note").innerText()).trim();
-    if (c.startsChecked) fail("switch: it starts on for a new visitor");
-    if (!/without a connection/.test(c.note) || /faster/i.test(c.note)) fail(`switch: the note reads "${c.note}"`);
-    await page.evaluate(() => { window.__sameDocument = 1; });
-    await page.locator("#opt-save-map").click();
-    c.on1 = await until(page, installed, 45_000);
-    await page.locator("#opt-save-map").click();
-    c.off = await until(page, gone, 30_000);
-    await page.locator("#opt-save-map").click();
-    c.on2 = await until(page, installed, 45_000);
-    c.sameDocument = await page.evaluate(() => window.__sameDocument === 1);
-    say(`switch: ${JSON.stringify(c)}`);
-    if (!c.on1 || !installed(c.on1)) fail(`switch: on did not register ${JSON.stringify(c.on1)}`);
-    if (!c.off || !gone(c.off)) fail(`switch: off did not remove the helper and its caches ${JSON.stringify(c.off)}`);
-    if (!c.on2 || !installed(c.on2)) fail(`switch: on again did not register ${JSON.stringify(c.on2)}`);
-    await ctx.close();
-  }
-
-  // ---- 5. a return visit
+  // ---- 3. a return visit
   {
     const c = results.cases.returnVisit = {};
     const ctx = await newContext(); const page = await ctx.newPage();

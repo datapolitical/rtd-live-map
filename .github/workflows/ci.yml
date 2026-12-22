@@ -232,9 +232,9 @@ jobs:
 
   # A two-finger pinch that ends between whole zooms must leave the map where the fingers lifted (Chromium, real touch
   # points), plus close-ups at fractional zooms in WebKit.
-  # "Keep a copy on this device" is off by default. Serves the build the live site runs now and this branch's build
+  # The site has no service worker. Serves the build the live site runs now and this branch's build
   # from one local server and swaps them under an open browser (the upgrade must install the old helper for real).
-  copy-off:
+  worker-gone:
     timeout-minutes: 25
     needs: preview
     if: needs.preview.outputs.url != ''
@@ -271,12 +271,12 @@ jobs:
           OLD_COMMIT: ${{ github.event.pull_request.base.sha }}
           NEW_COMMIT: ${{ github.event.pull_request.head.sha }}
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
-        run: node scripts/copy-off-check.mjs ${{ matrix.browser }} copy-off-results
+        run: node scripts/worker-gone-check.mjs ${{ matrix.browser }} worker-gone-results
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: copy-off-${{ matrix.browser }}
-          path: copy-off-results/
+          name: worker-gone-${{ matrix.browser }}
+          path: worker-gone-results/
           if-no-files-found: warn
 
   pinch:

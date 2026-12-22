@@ -120,9 +120,8 @@ window.__rtdTiles = function (L, map) {
   var versionMeta = document.querySelector('meta[name="tile-version"]');
   var version = versionMeta && versionMeta.content ? versionMeta.content : "";
   function tileVersion() { return version ? version + "/" : ""; }
-  // A page opened from the phone's saved copy can name a tile set the site no longer has. /tile-version.txt (a tiny
-  // file, never cached) names the current one: if it differs, switch the tiles to it without a reload, and ask the
-  // helper to fetch the current page so the next open is current too. Runs shortly after the start and when a tile fails.
+  // A page that has stayed open (or was opened from an old saved copy) can name a tile set the site no longer has. /tile-version.txt (a tiny
+  // file, never cached) names the current one: if it differs, switch the tiles to it without a reload. Runs shortly after the start and when a tile fails.
   var checkedAt = 0, checking = false;
   function heal() {
     var now = Date.now();
@@ -138,7 +137,6 @@ window.__rtdTiles = function (L, map) {
       healed = true; reader = null;
       if (versionMeta) versionMeta.content = current;
       layer.redraw();
-      try { navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.update(); }).catch(function () {}); } catch (_) { /* no helper */ }
     }).catch(function () {}).then(function () { checking = false; });
   }
   var Layer = L.TileLayer.extend({

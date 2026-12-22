@@ -64,7 +64,3 @@ test("/live/snapshot requires GET and a relay, and passes a missing snapshot on 
   assert.equal(broken.status, 502);
 });
 
-test("the offline helper never touches /live/snapshot", () => {
-  const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /pathname\.startsWith\("\/live\/"\)/);
-});

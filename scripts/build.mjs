@@ -31,7 +31,7 @@ const REFERENCE_PATTERNS = {
 };
 const kindOf = (file) => (/\.m?js$/.test(file) ? "js" : file.endsWith(".css") ? "css" : file.endsWith(".html") ? "html" : null);
 
-// The offline helper keeps its own name (the browser looks for exactly that file) and changes with every deploy.
+// /sw.js keeps its own name: phones that still hold the old offline helper recheck exactly that address (see public/sw.js).
 const UNHASHED = new Set(["sw.js"]);
 
 // Static imports only (the ?perf overlay is a dynamic import, fetched only on request).
@@ -120,14 +120,6 @@ export function build({ src, dist, commit, builtAt }) {
   // The dark map tuner page (/dark-tuner.html) likewise.
   const darkTunerPath = path.join(dist, "dark-tuner.html");
   if (existsSync(darkTunerPath)) writeFileSync(darkTunerPath, rewrite("dark-tuner.html", readFileSync(darkTunerPath, "utf8")));
-
-  // The offline helper: this deploy's commit and every fingerprinted file it should keep.
-  const swPath = path.join(dist, "sw.js");
-  const sw = readFileSync(swPath, "utf8");
-  const swFiles = [...finalName.values()].map((rel) => "/" + rel).sort();
-  const swOut = sw.replace(/^const BUILD = .*; \/\/ @build$/m, `const BUILD = ${JSON.stringify({ commit, files: swFiles })}; // @build`);
-  if (swOut === sw && commit !== "dev") throw new Error("sw.js has no @build line");
-  writeFileSync(swPath, swOut);
 
   // Headers: security headers everywhere; Cache-Control per file, never stacked from two rules.
   const base = readFileSync(path.join(src, "_headers"), "utf8");

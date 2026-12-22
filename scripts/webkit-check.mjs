@@ -329,9 +329,8 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   }
 
   try {
-    // The saved copy is off unless someone turns it on. A new visitor gets no worker and no caches; a return visit
-    // takes the fingerprinted files (and tiles) from the browser's own cache, so only the small page and live data
-    // are fetched; ?sw=on still registers the worker.
+    // The site has no offline helper. A new visitor gets no worker and no caches; a return visit takes the fingerprinted
+    // files (and tiles) from the browser's own cache, so only the small page and live data are fetched.
     const ctx = await browser.newContext({ viewport: { width: 402, height: 800 }, hasTouch: true, isMobile: true });
     const pg = await ctx.newPage();
     const open = async (query) => {
@@ -347,7 +346,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     });
     const state = () => pg.evaluate(async () => ({ regs: (await navigator.serviceWorker.getRegistrations()).length, caches: (await caches.keys()).length, controlled: !!navigator.serviceWorker.controller }));
     await open("/");
-    await pg.waitForTimeout(12_000); // the helper, if it were on, registers after the first tiles or 10 s
+    await pg.waitForTimeout(12_000); // the old helper registered after the first tiles or 10 s
     const fresh = await state();
     await open("/?perf=1");
     const repeat = await fetched();
@@ -356,18 +355,12 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     await open("/?perf=1&cold=1");
     const coldLabel = (await pg.locator("#perf-overlay").innerText()).split("\n")[0];
     await pg.screenshot({ path: out("overlay-cold-402.png") });
-    await open("/?sw=on");
-    const ready = await pg.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 20_000))]));
-    await pg.waitForTimeout(1500);
-    await open("/");
-    const onState = await state();
-    extras.coldCheck = { fresh, repeat, repeatState, coldLabel, onState, ready };
+    extras.coldCheck = { fresh, repeat, repeatState, coldLabel };
     if (fresh.regs || fresh.caches || fresh.controlled) extras.notes.push(`FAIL a new visitor has a worker or caches: ${JSON.stringify(fresh)}`);
     if (repeat.filesFetched.length || !repeat.files) extras.notes.push(`FAIL a return visit fetched fingerprinted files again: ${JSON.stringify(repeat)}`);
     if (repeatState.regs || repeatState.controlled) extras.notes.push(`FAIL a return visit has a worker: ${JSON.stringify(repeatState)}`);
     if (repeat.tiles && repeat.tilesFetched) extras.notes.push(`return visit tiles fetched again: ${repeat.tilesFetched} of ${repeat.tiles}`);
     if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
-    if (!ready || !onState.regs) extras.notes.push(`FAIL ?sw=on did not register the worker: ${JSON.stringify(onState)}`);
     await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);
   } catch (error) {
     if (error.noFirstVehicle && noData) extras.notes.push(`NO DATA: return-visit check needs a vehicle (${error.message.split("\n")[0]})`);
