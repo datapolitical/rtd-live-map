@@ -177,7 +177,7 @@ if (routed) {
 
   // ---- 5. upgrade from the sw.js that is live now (Chromium: the old script is served by the test)
   if (kind === "chromium") {
-    const old = fs.readFileSync(new URL("../test/fixtures/sw-before-network-first.js", import.meta.url), "utf8");
+    const old = fs.readFileSync(new URL("./fixtures/sw-before-network-first.js.txt", import.meta.url), "utf8");
     const context = await newContext();
     let served = 0;
     await context.route("**/sw.js", (route) => { served++; route.fulfill({ status: 200, contentType: "text/javascript", body: old, headers: { "cache-control": "no-store" } }); });
