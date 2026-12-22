@@ -104,6 +104,26 @@ for (const width of WIDTHS) {
     }
     await page.screenshot({ path: path.join(outDir, `edges-${width}.png`) });
 
+    // Simulated iOS tall layout (class and variable forced: Playwright WebKit on Linux has no Safari toolbar, so
+    // this does NOT prove real Safari behaviour). Map must fill the full height; strip and credit sit above the covered 80px.
+    {
+      const COVERED = 80;
+      await page.evaluate((c) => { const r = document.documentElement; r.style.setProperty("--ios-screen-height", `${innerHeight + c}px`); r.classList.add("ios-webkit"); }, COVERED);
+      await page.waitForTimeout(500);
+      const tall = await page.evaluate(() => {
+        const b = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { t: r.top, b: r.bottom }; };
+        return { inner: innerHeight, map: b("#map"), visible: b("#map-visible-area"), status: b("#map-status"), credit: b(".leaflet-control-attribution"), docScroll: document.scrollingElement.scrollHeight };
+      });
+      entry.tall = tall;
+      const tf = (m) => { failed = true; entry.notes.push(`FAIL tall layout at ${width}px: ${m} ${JSON.stringify(tall)}`); };
+      if (Math.abs(tall.map.b - (tall.inner + COVERED)) > 1) tf("map does not fill the full tall height");
+      if (Math.abs(tall.visible.b - tall.inner) > 1) tf("visible area is not the original viewport height");
+      if (tall.status.b > tall.inner + 0.5 || tall.credit.b > tall.inner + 0.5) tf("status or credit is below the covered line");
+      await page.screenshot({ path: path.join(outDir, `tall-${width}.png`) });
+      await page.evaluate(() => { document.documentElement.classList.remove("ios-webkit"); document.documentElement.style.removeProperty("--ios-screen-height"); });
+      await page.waitForTimeout(300);
+    }
+
     // Tap drawn vehicles that have a route, in the open part of the map, until one has a trip
     // whose stops load (a vehicle with no trip never gets stops; try the next one).
     const points = await page.evaluate(() => {

@@ -2,7 +2,7 @@
 // a single WebSocket. Nothing here waits on a fetch or on the browser's
 // location before the first draw: the map appears at once, vehicles arrive
 // with the relay's first message, and the map moves when a location arrives.
-import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
+import { coveredBottomPx, freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
@@ -245,6 +245,23 @@ if (!window.__earlyMap) performance.mark("map-created");
 // The "Leaflet |" prefix is optional; dropping it leaves room for the status strip beside the OSM credit.
 map.attributionControl.setPrefix(false);
 
+// On iOS Safari the map is as tall as the screen so it shows behind the bottom toolbar (ios-layout.js, app.css),
+// so the visible part is shorter than map.getSize(). Everything that needs "what the rider sees" uses these.
+const visibleAreaEl = document.getElementById("map-visible-area");
+const coveredBottom = () => coveredBottomPx(map.getSize().y, visibleAreaEl.offsetHeight);
+const visibleSize = () => { const size = map.getSize(); return L.point(size.x, size.y - coveredBottom()); };
+function visibleBounds() {
+  const size = visibleSize();
+  return L.latLngBounds(map.containerPointToLatLng([0, 0]), map.containerPointToLatLng([size.x, size.y]));
+}
+// Like map.setView, but the place lands in the middle of the visible area rather than of the whole map.
+function setViewVisible(latLng, zoom, options) {
+  const shift = coveredBottom() / 2;
+  const center = shift ? map.unproject(map.project(latLng, zoom).add([0, shift]), zoom) : latLng;
+  map.setView(center, zoom, options);
+}
+if (coveredBottom()) map.panBy([0, coveredBottom() / 2], { animate: false }); // the first centre, too
+
 // The zoom level, shown first in the bottom bar: z15, or z14.5 when the zoom is fractional.
 const zoomLabel = () => {
   const z = Math.round(map.getZoom() * 10) / 10;
@@ -331,7 +348,7 @@ function updateLiveCurrentLocation(position) {
     } catch {
       /* the map still moves; the next visit just starts downtown */
     }
-    if (!riderMovedMap) map.setView(lastKnownLocation, Math.max(map.getZoom(), 15), { animate: false });
+    if (!riderMovedMap) setViewVisible(lastKnownLocation, Math.max(map.getZoom(), 15), { animate: false });
   }
 }
 
@@ -378,7 +395,7 @@ function recenterOnCurrentLocation(button) {
   const fallback = [...lastKnownLocation];
   const zoom = Math.max(map.getZoom(), 15);
   if (!navigator.geolocation) {
-    map.setView(fallback, zoom, { animate: true });
+    setViewVisible(fallback, zoom, { animate: true });
     return;
   }
   button.disabled = true;
@@ -387,18 +404,18 @@ function recenterOnCurrentLocation(button) {
     (position) => {
       const location = locationReading(position);
       if (!location) {
-        map.setView(fallback, zoom, { animate: true });
+        setViewVisible(fallback, zoom, { animate: true });
         finishLocate(button);
         return;
       }
       lastKnownLocation = [...location.latLng];
       hasCenteredOnBrowserLocation = true;
       showCurrentLocationMarker(location);
-      map.setView(lastKnownLocation, zoom, { animate: true });
+      setViewVisible(lastKnownLocation, zoom, { animate: true });
       finishLocate(button);
     },
     () => {
-      map.setView(fallback, zoom, { animate: true });
+      setViewVisible(fallback, zoom, { animate: true });
       finishLocate(button);
     },
     { enableHighAccuracy: false, timeout: 8_000, maximumAge: 30_000 }
@@ -870,7 +887,7 @@ function keepSelectedInView() {
   const marker = markers.get(selected.key);
   if (!marker) return;
 
-  const size = map.getSize();
+  const size = visibleSize();
   const at = map.latLngToContainerPoint(marker.getLatLng());
   let x = Math.min(Math.max(at.x, FOLLOW_MARGIN_PX), size.x - FOLLOW_MARGIN_PX);
   let y = Math.min(Math.max(at.y, FOLLOW_MARGIN_PX), size.y - FOLLOW_MARGIN_PX);
@@ -1069,7 +1086,7 @@ function scrollStopRowIntoView(seq) {
 const STOP_FOCUS_MIN_ZOOM = 15;
 function focusStopOnMap(stop) {
   if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
-  const size = map.getSize();
+  const size = visibleSize();
   const card = cardRect();
   const openTop = card ? Math.min(card.bottom, size.y - 120) : 0;
   const at = map.latLngToContainerPoint([stop.lat, stop.lng]);
@@ -1078,7 +1095,7 @@ function focusStopOnMap(stop) {
   if (inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
   const zoom = Math.max(map.getZoom(), STOP_FOCUS_MIN_ZOOM);
   const target = L.point(size.x / 2, (openTop + size.y) / 2);
-  const offset = target.subtract(size.divideBy(2));
+  const offset = target.subtract(map.getSize().divideBy(2));
   const center = map.unproject(map.project([stop.lat, stop.lng], zoom).subtract(offset), zoom);
   map.flyTo(center, zoom, { duration: 0.6 });
 }
@@ -1290,7 +1307,7 @@ function hubIsAtStation(vehicle, hub) {
 
 function hubAssignments(vehicles) {
   const assignments = new Map();
-  const bounds = map.getBounds();
+  const bounds = visibleBounds();
   for (const vehicle of vehicles) {
     for (const hub of HUBS) {
       if (!bounds.contains([hub.lat, hub.lng])) continue;
@@ -1450,7 +1467,7 @@ function renderHubMarkers(grouped, bounds) {
 
 function renderHubStrip(vehicles, assignments) {
   const grouped = new Map(HUBS.map((hub) => [hub.id, { hub, rows: new Map() }]));
-  const bounds = map.getBounds();
+  const bounds = visibleBounds();
   for (const vehicle of vehicles) {
     const assignment = assignments.get(vehicleKey(vehicle));
     if (!assignment) continue;
