@@ -14,6 +14,7 @@
 // and (MAIN_URL) the site as it is now. Never reports a case as covering a browser that lacked static routing.
 import fs from "node:fs";
 import { chromium, webkit } from "playwright";
+import { startShaper } from "./shaper.mjs";
 
 const kind = process.argv[2] || "chromium";
 const url = (process.env.PREVIEW_URL || "").replace(/\/$/, "");
@@ -27,8 +28,10 @@ const fail = (m) => { failed = true; console.log("FAIL: " + m); };
 const say = (m) => console.log(m);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const browser = await (kind === "webkit" ? webkit : chromium).launch();
-const newContext = (options = {}) => browser.newContext({ viewport: { width: 402, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: kind === "chromium" ? true : undefined, ...options });
+// Every context goes through the link shaper (scripts/shaper.mjs), which does nothing until a case sets a poor link.
+const shaper = await startShaper();
+const browser = await (kind === "webkit" ? webkit : chromium).launch(kind === "chromium" ? { proxy: { server: "per-context" } } : {});
+const newContext = (options = {}) => browser.newContext({ viewport: { width: 402, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: kind === "chromium" ? true : undefined, proxy: { server: shaper.server }, ...options });
 const build = (page) => page.evaluate(() => document.querySelector('meta[name="build-info"]')?.content || "");
 const savedMarker = (page) => page.evaluate(() => !!document.querySelector('meta[name="rtd-source"]'));
 const routing = (page) => page.evaluate(async () => { try { const r = await (await caches.open("route-status")).match("/route-status"); return r ? await r.json() : null; } catch { return null; } });
@@ -42,6 +45,13 @@ async function prime(page) {
   const status = await waitRouting(page);
   const saved = status && (status.registered || status.explicit) ? await savedPageReady(page) : false;
   await page.waitForTimeout(1500);
+  if (!status) {
+    const dump = await page.evaluate(async () => {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      return { regs: regs.map((r) => ({ scope: r.scope, active: r.active && r.active.scriptURL + " " + r.active.state, waiting: !!r.waiting, installing: r.installing && r.installing.state })), caches: await caches.keys(), controller: !!navigator.serviceWorker.controller, off: localStorage.getItem("rtd-sw-off"), on: localStorage.getItem("rtd-sw-on"), perf: performance.getEntriesByType("mark").map((m) => m.name).join(",") };
+    }).catch((e) => ({ error: String(e) }));
+    say(`${kind}: no route note after 30 s: ${JSON.stringify(dump)}`);
+  }
   return { status, saved };
 }
 
@@ -116,41 +126,38 @@ if (routed) {
     await context.close();
   }
 
-  // ---- 3. stalled network (Chromium: DevTools protocol)
-  if (kind === "chromium") {
+  // ---- 3. stalled network: the link shaper holds every chunk 3 s each way (a round trip of 6 s)
+  {
     const context = await newContext();
     const page = await context.newPage();
     await prime(page);
-    // A place the map has not drawn before, so its tiles are not in any cache.
-    await page.evaluate(() => localStorage.setItem("rtd-map-last-place", JSON.stringify([39.5871, -104.8433])));
-    const cdp = await context.newCDPSession(page);
-    await cdp.send("Network.enable");
+    // A place the map has not drawn before (its tiles are in no cache), and no remembered vehicles, so the first vehicles are live ones.
+    await page.evaluate(() => { localStorage.setItem("rtd-map-last-place", JSON.stringify([39.5871, -104.8433])); localStorage.removeItem("rtd-last-snapshot"); });
     const requests = [];
-    cdp.on("Network.requestWillBeSent", (e) => requests.push({ url: e.request.url, at: e.timestamp }));
-    await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 6000, downloadThroughput: -1, uploadThroughput: -1 });
+    page.on("request", (r) => requests.push({ url: r.url(), at: Date.now() }));
+    shaper.set({ latency: 3000, bps: 100 * 1024 });
     const t0 = Date.now();
-    await page.goto(url + "/", { waitUntil: "commit", timeout: 40_000 });
+    await page.goto(url + "/", { waitUntil: "commit", timeout: 60_000 });
     const opened = Date.now() - t0;
     const marker = await savedMarker(page);
     results.cases.stalled = { openedMs: opened, savedMarker: marker };
     say(`stalled: opened in ${opened} ms, saved marker ${marker}`);
-    if (!marker) fail("stalled: a 6 s network page was not replaced by the saved page");
+    if (!marker) fail("stalled: a page 6+ s away was not replaced by the saved page");
     if (opened > 4500) fail(`stalled: the saved page took ${opened} ms to open`);
     // The late network page must not replace it: wait past the network's own time and look again.
-    await page.waitForTimeout(7500);
+    await page.waitForTimeout(14_000);
     if (!(await savedMarker(page))) fail("stalled: the late network page replaced the saved one");
-    const slowState = await page.evaluate(() => ({ on: window.__rtdSlow?.on, done: window.__rtdSlow?.done }));
-    say(`stalled: slow mode ${JSON.stringify(slowState)}`);
-    const held = requests.filter((r) => /\/tiles\/(img|manifest)\/|tile-version\.txt|\/live\/snapshot/.test(r.url));
-    const firstVeh = await page.evaluate(() => performance.getEntriesByName("first-vehicles")[0]?.startTime ?? null);
-    results.cases.stalled.heldRequests = held.map((r) => r.url);
-    results.cases.stalled.firstVehicleMs = firstVeh;
-    if (firstVeh == null && held.some((r) => /\/tiles\/img\/|tile-version\.txt/.test(r.url))) fail(`stalled: unsaved tiles or checks were requested before the first vehicles: ${held.map((r) => new URL(r.url).pathname).slice(0, 5).join(", ")}`);
-    if (held.some((r) => /\/live\/snapshot/.test(r.url)) && firstVeh != null && slowState.on) say("stalled: the HTTP snapshot fallback was used");
-    await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    const state = await page.evaluate(() => ({ on: window.__rtdSlow?.on, done: window.__rtdSlow?.done, first: performance.getEntriesByName("first-vehicles")[0]?.startTime ?? null, snapshotHttp: performance.getEntriesByName("snapshot-http-start").length }));
+    say(`stalled: ${JSON.stringify(state)}`);
+    results.cases.stalled.state = state;
+    const before = requests.filter((r) => /\/tiles\/(img|manifest)\/|tile-version\.txt/.test(r.url));
+    results.cases.stalled.heldRequests = before.map((r) => new URL(r.url).pathname);
+    if (state.first == null && before.length) fail(`stalled: unsaved tiles or checks were requested before the first vehicles: ${before.map((r) => new URL(r.url).pathname).slice(0, 4).join(", ")}`);
+    if (state.first != null) say(`stalled: first vehicles drawn at ${Math.round(state.first)} ms; requests for tiles or checks before release: ${before.length}`);
+    shaper.set({});
     await page.screenshot({ path: `${out}/stalled.png` });
     await context.close();
-  } else say("stalled: not run in WebKit (no DevTools protocol to slow the network)");
+  }
 
   // ---- 4. the switch
   {
@@ -226,35 +233,39 @@ if (routed) {
   }
 }
 
-// ---- numbers: bytes and time until the first vehicles, on a slow and a stalled link (Chromium), preview against the site as it is now
+// ---- numbers: bytes down and time until the first live vehicles, on a slow and a stalled link, for this preview against the site as it is now
 async function measure(site, label, profile) {
   const context = await newContext();
   const page = await context.newPage();
   await page.goto(site + "/", { waitUntil: "load" });
   await waitRouting(page, 20_000).catch(() => null);
-  await page.waitForTimeout(4000); // an old helper installs after the first tiles
-  await page.evaluate(() => localStorage.setItem("rtd-map-last-place", JSON.stringify([39.6203, -104.9261])));
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Network.enable");
-  let bytes = 0;
-  let stop = null;
-  const sizes = new Map();
-  cdp.on("Network.loadingFinished", (e) => { if (stop === null) bytes += e.encodedDataLength || 0; });
-  cdp.on("Network.webSocketFrameReceived", (e) => { if (stop === null) bytes += (e.response.payloadData || "").length; });
-  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: profile.latency, downloadThroughput: profile.down, uploadThroughput: profile.up });
+  await page.waitForTimeout(5000); // an old helper installs after the first tiles
+  // Somewhere the map has not drawn, and no remembered vehicles: the first vehicles drawn are the relay's.
+  await page.evaluate(() => { localStorage.setItem("rtd-map-last-place", JSON.stringify([39.6203, -104.9261])); localStorage.removeItem("rtd-last-snapshot"); });
+  shaper.set(profile);
+  shaper.resetBytes();
   const t0 = Date.now();
-  await page.goto(site + "/", { waitUntil: "commit", timeout: 60_000 }).catch(() => null);
-  const first = await page.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null ? window.__perf.firstVehicle : null, null, { timeout: 45_000, polling: 100 }).then((h) => h.jsonValue()).catch(() => null);
-  stop = Date.now();
+  await page.goto(site + "/", { waitUntil: "commit", timeout: 90_000 }).catch(() => null);
+  let first = null;
+  let bytes = null;
+  const poll = Date.now();
+  while (Date.now() - poll < 60_000) {
+    const v = await page.evaluate(() => (window.__perf && window.__perf.firstVehicle != null ? window.__perf.firstVehicle : null)).catch(() => null);
+    if (v != null) { first = v; bytes = shaper.bytes().down; break; }
+    await sleep(100);
+  }
+  const wall = Date.now() - t0;
   const savedCopy = await savedMarker(page).catch(() => null);
-  const row = { site: label, profile: profile.name, firstVehicleMs: first, bytesBeforeFirstVehicle: first == null ? null : bytes, savedCopy, wallMs: stop - t0 };
+  const slow = await page.evaluate(() => window.__rtdSlow?.on ?? null).catch(() => null);
+  shaper.set({});
   await context.close();
-  return row;
+  return { site: label, profile: profile.name, firstVehicleMs: first, bytesDownBeforeFirstVehicle: bytes, savedCopy, slowMode: slow, wallMs: wall };
 }
 if (kind === "chromium") {
   const profiles = [
-    { name: "slow (600 ms, 150 KB/s)", latency: 600, down: 150 * 1024, up: 75 * 1024 },
-    { name: "stalled page (4 s, 100 KB/s)", latency: 4000, down: 100 * 1024, up: 50 * 1024 }
+    { name: "slow (600 ms round trip, 150 KB/s)", latency: 300, bps: 150 * 1024 },
+    { name: "stalled page (4 s round trip, 100 KB/s)", latency: 2000, bps: 100 * 1024 },
+    { name: "fast (no delay)", latency: 0, bps: Infinity }
   ];
   results.numbers = [];
   for (const profile of profiles) {
@@ -265,16 +276,9 @@ if (kind === "chromium") {
       say(`NUMBERS ${JSON.stringify(row)}`);
     }
   }
-  // A fast connection: no slower than now.
-  const fast = { name: "fast (20 ms, 5 MB/s)", latency: 20, down: 5 * 1024 * 1024, up: 2 * 1024 * 1024 };
-  for (const [site, label] of [[mainUrl, "main (the live site now)"], [url, "this preview"]]) {
-    if (!site) continue;
-    const row = await measure(site, label, fast).catch((e) => ({ site: label, profile: fast.name, error: e.message.split("\n")[0] }));
-    results.numbers.push(row);
-    say(`NUMBERS ${JSON.stringify(row)}`);
-  }
 }
 
 fs.writeFileSync(`${out}/results.json`, JSON.stringify(results, null, 2));
 await browser.close();
+shaper.close();
 process.exit(failed ? 1 : 0);
