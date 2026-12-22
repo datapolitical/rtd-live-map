@@ -126,6 +126,10 @@ jobs:
     needs: stage
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    # Playwright's own image for the pinned version (by digest): browsers and their system packages are already in it,
+    # so nothing is downloaded from an apt mirror. Keep the tag in step with playwright@1.66.1 in .github/actions/browser-checks.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -190,6 +194,10 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    # Playwright's own image for the pinned version (by digest): browsers and their system packages are already in it,
+    # so nothing is downloaded from an apt mirror. Keep the tag in step with playwright@1.66.1 in .github/actions/browser-checks.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
