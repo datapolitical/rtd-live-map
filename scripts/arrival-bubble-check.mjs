@@ -41,13 +41,16 @@ const spread = ([lat, lng], i, n) => [lat + 0.00075 * (Math.floor(i / 4) - 1) + 
 const caseRows = (centre) => CASES.map((c, i) => {
   const [lat, lng] = spread(centre, i, CASES.length);
   const r = row({ id: `70${String(i).padStart(2, "0")}`, route: c.guessed ? "" : c.route, trip: c.guessed ? "" : `tc${i}`, lat, lng });
+  r[13] = ["Eastbound", "Westbound", "Northbound", "Southbound"][i % 4];
   if (c.guessed) r[14] = c.route;
   if (c.uncertain) r[22] = 1;
   return r;
 });
 const crowdRows = (centre, n) => Array.from({ length: n }, (_, i) => {
   const a = i * 2.4, rad = 0.0002 + 0.0002 * (i % 7);
-  return row({ id: `80${String(i).padStart(2, "0")}`, route: ["15", "20", "16", "10", "0", "6", "44", "9", "FF4", "A"][i % 10], trip: `tx${i}`, lat: centre[0] + rad * Math.sin(a) * 0.7, lng: centre[1] + rad * Math.cos(a) });
+  const r = row({ id: `80${String(i).padStart(2, "0")}`, route: ["15", "20", "16", "10", "0", "6", "44", "9", "FF4", "A"][i % 10], trip: `tx${i}`, lat: centre[0] + rad * Math.sin(a) * 0.7, lng: centre[1] + rad * Math.cos(a) });
+  r[13] = ["Eastbound", "Westbound", "Northbound", "Southbound"][i % 4];
+  return r;
 });
 
 const browser = await webkit.launch();
@@ -73,11 +76,8 @@ async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName 
   });
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror: " + String(e.message).slice(0, 200)));
-  await context.addInitScript(() => {
-    const Native = window.WebSocket;
-    window.__cardOpenedAt = null;
-    window.WebSocket = new Proxy(Native, { construct(target, args) { if (/for=card/.test(String(args[0])) && window.__cardOpenedAt === null) window.__cardOpenedAt = performance.now(); return new target(...args); } });
-  });
+  const seen = { cardAt: null };
+  page.on("websocket", (ws) => { if (/for=card/.test(ws.url()) && seen.cardAt === null) seen.cardAt = Date.now(); });
   await useFixedFeed(context, page, () => rows);
   const state = { watch: null, alerts: undefined, mode: "fresh", ids: [] };
   const cardAt = (stops, over = {}) => ({ v: 2, kind: "stops", at: Date.now(), feed: nowS() - 15, stops, ...over });
@@ -114,7 +114,7 @@ async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName 
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
   await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 16, { animate: false }), centre);
-  return { page, context, state, centre, shot: (name) => page.screenshot({ path: `${out}/${name}-${scheme}.png` }) };
+  return { page, context, state, centre, seen, shot: (name) => page.screenshot({ path: `${out}/${name}-${scheme}.png` }) };
 }
 
 for (const scheme of ["dark", "light"]) {
@@ -129,9 +129,10 @@ for (const scheme of ["dark", "light"]) {
     await page.waitForTimeout(1500);
     const timing = await page.evaluate(() => ({
       mark: performance.getEntriesByName("first-vehicles")[0]?.startTime ?? null,
-      card: window.__cardOpenedAt,
+      origin: performance.timeOrigin,
       file: performance.getEntriesByType("resource").find((r) => /near-stops/.test(r.name))?.startTime ?? null
     }));
+    timing.card = s.seen.cardAt === null ? null : s.seen.cardAt - timing.origin;
     if (timing.mark == null) fail(tag("no first-vehicles mark"));
     else {
       if (timing.card != null && timing.card < timing.mark) fail(tag(`the prediction socket opened (${timing.card.toFixed(0)} ms) before the first vehicles were drawn (${timing.mark.toFixed(0)} ms)`));
@@ -153,7 +154,7 @@ for (const scheme of ["dark", "light"]) {
       if (b.dotBox && b.badgeBox) {
         const w = b.dotBox.w, h = b.dotBox.h;
         if (h < 14 || h > 18 || w > 36) fail(tag(`route ${label}: bubble ${w.toFixed(1)}x${h.toFixed(1)}px`));
-        if (!(b.dotBox.l > b.badgeBox.r - 14 && b.dotBox.b < b.badgeBox.t + 12)) fail(tag(`route ${label}: bubble not at the badge's top-right corner`));
+        if (!(b.dotBox.r > b.badgeBox.r && b.dotBox.t < b.badgeBox.t + 4 && b.dotBox.b < b.badgeBox.b - 6)) fail(tag(`route ${label}: bubble not at the badge's top-right corner`));
       }
     }
     await s.shot("1-bubbles");
@@ -183,8 +184,8 @@ for (const scheme of ["dark", "light"]) {
     const s = await scenario({ scheme, spot: "16th & California", rows: caseRows(SPOTS["16th & California"]), geolocation: false });
     await s.page.waitForFunction(() => window.__perf?.firstVehicle != null, null, { timeout: 30_000 }).catch(() => fail(tag("(no position) no vehicles drawn")));
     await s.page.waitForTimeout(4000);
-    const d = await s.page.evaluate(() => ({ dots: document.querySelectorAll(".arr-dot").length, stops: window.__arrivalStops, card: window.__cardOpenedAt, file: performance.getEntriesByType("resource").some((r) => /near-stops/.test(r.name)) }));
-    if (d.dots || d.stops.length || d.card !== null || d.file) fail(tag(`no position, yet: ${JSON.stringify(d)}`));
+    const d = await s.page.evaluate(() => ({ dots: document.querySelectorAll(".arr-dot").length, stops: window.__arrivalStops, file: performance.getEntriesByType("resource").some((r) => /near-stops/.test(r.name)) }));
+    if (d.dots || d.stops.length || s.seen.cardAt !== null || d.file) fail(tag(`no position, yet: ${JSON.stringify(d)}`));
     await s.context.close();
   }
 
