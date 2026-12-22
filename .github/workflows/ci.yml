@@ -97,6 +97,11 @@ jobs:
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
           EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha }}
+      # Scripted relay messages at 375 px: what the rider sees when data goes old (fails the job when an assertion fails).
+      - if: always()
+        run: node scripts/stale-scenarios.mjs webkit-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
