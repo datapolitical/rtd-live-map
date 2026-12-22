@@ -151,3 +151,64 @@ jobs:
             tiles-17.tar
             pack-report-17.json
           compression-level: 0
+
+  seams:
+    # Draws sample windows on two block grids and fails when a name is cut at a block seam (scripts/z17-seams.mjs). Needs only the
+    # extract; a failure here is reported but does not stop the draw.
+    needs: extract
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ needs.extract.outputs.date }}-district-z15
+          fail-on-cache-miss: true
+      - name: Install renderer
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund sharp@0.33
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Bus stops
+        run: |
+          mkdir -p gtfs
+          curl -fsSL --retry 3 -o gtfs.zip https://www.rtd-denver.com/files/gtfs/google_transit.zip
+          unzip -o -q gtfs.zip stops.txt routes.txt trips.txt stop_times.txt -d gtfs
+          python3 tiles/make-stops.py gtfs stops.json
+      - name: Sample windows
+        run: |
+          node tiles/make-list17.mjs all17.json
+          node -e '
+          const all = JSON.parse(require("fs").readFileSync("all17.json", "utf8")), have = new Set(all.map((t) => t.x + "," + t.y));
+          const tx = (lo) => Math.floor(((lo + 180) / 360) * 2 ** 17), ty = (la) => Math.floor(((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * 2 ** 17);
+          const out = [];
+          for (const [la, lo] of [[39.7527, -104.9995], [39.7370, -104.9407], [39.79271, -104.97162], [39.6600, -105.0100]])
+            for (let dx = -8; dx < 8; dx++) for (let dy = -8; dy < 8; dy++) { const x = tx(lo) + dx, y = ty(la) + dy; if (have.has(x + "," + y)) out.push({ z: 17, x, y }); }
+          require("fs").writeFileSync("window.json", JSON.stringify(out)); console.log(out.length, "tiles");'
+      - name: Draw the windows on two block grids
+        working-directory: tiles
+        env:
+          Z17: "1"
+        run: |
+          META_OFF=0 TILE_LIST=../window.json node render.mjs ../extract.pmtiles ../fonts-src/fonts ../gridA ../stops.json
+          META_OFF=2 TILE_LIST=../window.json node render.mjs ../extract.pmtiles ../fonts-src/fonts ../gridB ../stops.json
+      - name: Compare the grids
+        run: |
+          npm install --no-save --no-audit --no-fund sharp@0.33
+          node scripts/z17-seams.mjs gridA gridB seams-out 2>&1 | tee seams-out.log
+        env:
+          FAIL: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seams
+          path: |
+            seams-out/
+            seams-out.log
