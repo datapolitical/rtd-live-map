@@ -279,3 +279,28 @@ test("cold=1 registers nothing and keeps the kill switch separate", () => {
   assert.ok(text.indexOf('flag === "off"') < text.indexOf('has("cold")'), "?sw=off still works with cold=1");
   assert.match(readFileSync(path.join(root, "public/map.js"), "utf8"), /if \(COLD_LOAD\) return null/);
 });
+
+test("the gear menu's switch turns the helper off (unregistered, caches emptied, remembered) and on again", async () => {
+  const saved = { localStorage: globalThis.localStorage, caches: globalThis.caches, fetch: globalThis.fetch };
+  const navigatorBefore = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const store = new Map();
+  const cacheStorage = makeCaches();
+  let registered = 1;
+  const define = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  try {
+    define("localStorage", { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
+    define("caches", cacheStorage);
+    define("fetch", async () => new Response("no", { status: 404 }));
+    define("navigator", { serviceWorker: { getRegistrations: async () => (registered ? [{ unregister: async () => { registered = 0; } }] : []), register: async () => { registered = 1; } } });
+    const { offlineOn, setOffline } = await import("../public/offline.mjs");
+    await cacheStorage.open("assets");
+    assert.equal(offlineOn(), true);
+    await setOffline(false);
+    assert.deepEqual([offlineOn(), registered, await cacheStorage.keys()], [false, 0, []]);
+    await setOffline(true);
+    assert.deepEqual([offlineOn(), registered], [true, 1]);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) if (value === undefined) delete globalThis[name]; else define(name, value);
+    if (navigatorBefore) Object.defineProperty(globalThis, "navigator", navigatorBefore); else delete globalThis.navigator;
+  }
+});

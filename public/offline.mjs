@@ -67,11 +67,28 @@ export function startOffline({ builtAt, commit: build } = {}) {
 
   const start = async () => {
     if (await killFileExists()) { stopOffline(); return; }
+    if (!offlineOn()) return; // switched off in the gear menu while this was waiting
     await navigator.serviceWorker.register("/sw.js");
     if (stale && !recentlyReloaded) await reloadIfNewer();
   };
   if (stale && !recentlyReloaded) start().catch(() => {}); // old build: do not wait for the tiles
   else whenIdle(() => start().catch(() => {}));
+}
+
+/** Whether this browser can run the helper, and whether the rider has left it on (the checkbox in the gear menu). */
+export const offlineSupported = () => "serviceWorker" in navigator;
+export function offlineOn() {
+  try { return !localStorage.getItem(OFF_KEY); } catch { return true; }
+}
+
+/** The gear menu's switch: remembered on this phone, the same setting as ?sw=off and ?sw=on. */
+export async function setOffline(on) {
+  try {
+    if (on) localStorage.removeItem(OFF_KEY); else localStorage.setItem(OFF_KEY, "1");
+  } catch { /* storage unavailable: applies to this visit only */ }
+  if (!on) { await stopOffline(); return; }
+  if (await killFileExists()) return;
+  await navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 
 /** Switch to the newest page now, if the server has another build (the same path an over-24-hour-old build takes at start). */
