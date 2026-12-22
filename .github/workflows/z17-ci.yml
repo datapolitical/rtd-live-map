@@ -6,9 +6,51 @@ on:
     branches: [zoom-17]
 permissions:
   contents: read
+  actions: read
 jobs:
   tiles17:
-    uses: ./.github/workflows/tiles-17.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard17-*
+          path: shards
+          run-id: 51049822098
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: list17
+          path: art-list0
+          run-id: 51049822098
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: list17
+          path: art-list0/list17.json
+      - name: Pack the shards of the earlier run
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          mkdir -p ../rendered
+          for f in ../shards/*/shard.tar; do tar -xf "$f" -C ../rendered; done
+          PACK_ZOOM=17 node pack.mjs ../rendered ../site-17
+          cp ../site-17/pack-report-17.json ../pack-report-17.json
+          rm ../site-17/pack-report-17.json
+          echo "files: $(find ../site-17 -type f | wc -l)"
+          du -sh ../site-17/pm/*
+          tar -cf ../tiles-17.tar -C ../site-17 .
+          ls -l ../tiles-17.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiles-17
+          path: |
+            tiles-17.tar
+            pack-report-17.json
+          compression-level: 0
   pics:
     needs: tiles17
     runs-on: ubuntu-latest

@@ -134,6 +134,7 @@ jobs:
       - name: Merge the shards and pack
         working-directory: tiles
         run: |
+          npm install --no-audit --no-fund
           mkdir -p ../rendered
           for f in ../shards/*/shard.tar; do tar -xf "$f" -C ../rendered; done
           PACK_ZOOM=17 node pack.mjs ../rendered ../site-17
