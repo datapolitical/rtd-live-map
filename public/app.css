@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark; /* both are drawn here, so the browser must not recolour the page (Safari Adaptive Dark Mode) */
   --bg: #030303;
   --surface: #0b0a09;
   --surface-raised: #11100e;
@@ -1124,12 +1125,22 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
    ICON_BOX_PX in map.js — purely to give a touch tap some forgiveness
    around the visually smaller badge; FreeRide's tiny direction-specific side
    offset is applied to the Leaflet marker position. */
+/* Bus icons grow when zoomed in close: --bus-scale is set on the map container (map.js): 1 up to zoom 16, 1.5 from zoom 18, between
+   in step with the zoom, so every size below is a real size (sharp text), not a scaled bitmap. The tap area (Leaflet's icon box,
+   90px at scale 1) grows with it, and the icon stays centred on its point. */
+.leaflet-marker-icon:has(> .vehicle-marker-wrap) {
+  width: calc(90px * var(--bus-scale, 1)) !important;
+  height: calc(90px * var(--bus-scale, 1)) !important;
+  margin-left: calc(-45px * var(--bus-scale, 1)) !important;
+  margin-top: calc(-45px * var(--bus-scale, 1)) !important;
+}
+
 .vehicle-marker-wrap {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 34px;
-  height: 34px;
+  width: calc(34px * var(--bus-scale, 1));
+  height: calc(34px * var(--bus-scale, 1));
   transform: translate(-50%, -50%);
   isolation: isolate;
 }
@@ -1144,10 +1155,10 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 14px;
-  height: 14px;
+  width: calc(14px * var(--bus-scale, 1));
+  height: calc(14px * var(--bus-scale, 1));
   transform: translate(-50%, -50%);
-  border: 2px solid #0b0a09;
+  border: calc(2px * var(--bus-scale, 1)) solid #0b0a09;
   border-radius: 50%;
   box-sizing: border-box;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.76));
@@ -1177,8 +1188,8 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   opacity: 1;
   border-color: var(--text-bright, #f5efe6);
   box-shadow:
-    0 0 0 2px rgba(11, 10, 9, 0.9),
-    0 0 0 4px var(--text-bright, #f5efe6);
+    0 0 0 calc(2px * var(--bus-scale, 1)) rgba(11, 10, 9, 0.9),
+    0 0 0 calc(4px * var(--bus-scale, 1)) var(--text-bright, #f5efe6);
 }
 
 .vehicle-selected .vehicle-freeride-marker {
@@ -1196,15 +1207,15 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 22px;
-  padding: 2px 6px;
-  min-width: 10px;
+  height: calc(22px * var(--bus-scale, 1));
+  padding: calc(2px * var(--bus-scale, 1)) calc(6px * var(--bus-scale, 1));
+  min-width: calc(10px * var(--bus-scale, 1));
   text-align: center;
-  border: 1.5px solid #0b0a09;
-  border-radius: 10px;
+  border: calc(1.5px * var(--bus-scale, 1)) solid #0b0a09;
+  border-radius: calc(10px * var(--bus-scale, 1));
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
   font-weight: 700;
-  font-size: 11px;
+  font-size: calc(11px * var(--bus-scale, 1));
   line-height: 1.4;
   white-space: nowrap;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -1220,16 +1231,16 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   content: "";
   position: absolute;
   z-index: 0;
-  inset: -2px;
+  inset: calc(-2px * var(--bus-scale, 1));
   box-sizing: border-box;
-  border: 2px solid var(--guess-ring);
-  border-radius: 13px;
+  border: calc(2px * var(--bus-scale, 1)) solid var(--guess-ring);
+  border-radius: calc(13px * var(--bus-scale, 1));
   pointer-events: none;
 }
 
 .vehicle-inferred.vehicle-selected .vehicle-badge-shell::before {
-  inset: -6px;
-  border-radius: 17px;
+  inset: calc(-6px * var(--bus-scale, 1));
+  border-radius: calc(17px * var(--bus-scale, 1));
 }
 
 .vehicle-inferred .vehicle-freeride-bearing::after {
@@ -1237,18 +1248,18 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 18px;
-  height: 18px;
+  width: calc(18px * var(--bus-scale, 1));
+  height: calc(18px * var(--bus-scale, 1));
   transform: translate(-50%, -50%);
   box-sizing: border-box;
-  border: 2px solid var(--guess-ring);
+  border: calc(2px * var(--bus-scale, 1)) solid var(--guess-ring);
   border-radius: 50%;
   pointer-events: none;
 }
 
 .vehicle-inferred.vehicle-selected .vehicle-freeride-bearing::after {
-  width: 22px;
-  height: 22px;
+  width: calc(22px * var(--bus-scale, 1));
+  height: calc(22px * var(--bus-scale, 1));
 }
 
 .vehicle-card-inference {
@@ -1275,7 +1286,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   z-index: 0;
   display: inline-flex;
   width: max-content;
-  height: 22px;
+  height: calc(22px * var(--bus-scale, 1));
   align-items: center;
   justify-content: center;
   transform: translate(-50%, -50%);
@@ -1309,38 +1320,38 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 
 .vehicle-direction-east .vehicle-direction-bulge,
 .vehicle-direction-west .vehicle-direction-bulge {
-  top: calc(50% - 8px);
-  width: 13px;
-  height: 16px;
+  top: calc(50% - calc(8px * var(--bus-scale, 1)));
+  width: calc(13px * var(--bus-scale, 1));
+  height: calc(16px * var(--bus-scale, 1));
 }
 
 .vehicle-direction-north .vehicle-direction-bulge,
 .vehicle-direction-south .vehicle-direction-bulge {
-  left: calc(50% - 8px);
-  width: 16px;
-  height: 13px;
+  left: calc(50% - calc(8px * var(--bus-scale, 1)));
+  width: calc(16px * var(--bus-scale, 1));
+  height: calc(13px * var(--bus-scale, 1));
 }
 
 .vehicle-direction-east .vehicle-direction-bulge {
-  right: -9px;
+  right: calc(-9px * var(--bus-scale, 1));
   --pointer-outer: polygon(0 0, 100% 50%, 0 100%);
   --pointer-inner: polygon(0 11%, 78% 50%, 0 89%);
 }
 
 .vehicle-direction-west .vehicle-direction-bulge {
-  left: -9px;
+  left: calc(-9px * var(--bus-scale, 1));
   --pointer-outer: polygon(100% 0, 0 50%, 100% 100%);
   --pointer-inner: polygon(100% 11%, 22% 50%, 100% 89%);
 }
 
 .vehicle-direction-north .vehicle-direction-bulge {
-  top: -9px;
+  top: calc(-9px * var(--bus-scale, 1));
   --pointer-outer: polygon(0 100%, 50% 0, 100% 100%);
   --pointer-inner: polygon(11% 100%, 50% 22%, 89% 100%);
 }
 
 .vehicle-direction-south .vehicle-direction-bulge {
-  bottom: -9px;
+  bottom: calc(-9px * var(--bus-scale, 1));
   --pointer-outer: polygon(0 0, 50% 100%, 100% 0);
   --pointer-inner: polygon(11% 0, 50% 78%, 89% 0);
 }

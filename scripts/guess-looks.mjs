@@ -238,14 +238,14 @@ for (const mode of ["light", "dark"]) {
     c.check(markers.filter((m) => /vehicle-uncertain/.test(m.className)).length === 3 && markers.filter((m) => /vehicle-uncertain/.test(m.className)).every((m) => m.ringed && m.ringOpacity === "1"), "an uncertain guess lost or faded its ring");
     await c.label(names);
     await page.screenshot({ path: c.out("uncertain"), clip: { x: 0, y: 130, width: WIDTH, height: 300 } });
-    // Tap a guessed badge: it is selected, the other routes fade; the ring stays and moves outside the selection rings.
+    // Tap a guessed badge: it is selected, the other routes fade; the ring stays and moves outside the selection rings. At zoom 18 the icons are 1.5x (bus-size), so the 6px selected ring inset is 9px.
     const target = markers.find((m) => m.id === "2101");
     await page.mouse.click(target.x, target.y);
     await c.until(() => !document.getElementById("vehicle-card").hidden);
     await page.waitForTimeout(500);
     markers = await c.markers();
     const selected = markers.find((m) => m.id === "2101");
-    c.check(/vehicle-selected/.test(selected.className) && selected.ringed && selected.ringTop === "-6px", `the selected guessed badge lost its ring: ${selected.className} ${selected.ringTop}`);
+    c.check(/vehicle-selected/.test(selected.className) && selected.ringed && Math.abs(parseFloat(selected.ringTop) + 9) < 0.1, `the selected guessed badge lost its ring: ${selected.className} ${selected.ringTop}`);
     c.check(markers.filter((m) => /vehicle-faded/.test(m.className)).length >= 5, "the other routes did not fade");
     c.check(markers.filter((m) => m.ringed).map((m) => m.id).sort().join() === guessedIds.sort().join(), "ringed markers are not the guessed vehicles (selected)");
     await likelyCard(c, "15");
