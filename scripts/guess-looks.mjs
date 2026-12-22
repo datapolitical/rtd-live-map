@@ -314,10 +314,12 @@ for (const mode of ["light", "dark"]) {
     // Where the two overlap, another tap steps to the other vehicle, and once more back to the red one.
     for (const id of ["3107", "3108"]) {
       const again = await redPoint("centre");
+      const under = await page.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); const b = document.getElementById("vehicle-card").getBoundingClientRect(); return `${e?.closest("[id]")?.id || ""} ${e?.className} at ${Math.round(x)},${Math.round(y)}, card ${Math.round(b.top)}-${Math.round(b.bottom)}`; }, again);
+      await page.screenshot({ path: c.out(`step-${id}`) });
       await page.mouse.click(again.x, again.y);
       await page.waitForTimeout(500);
       const card = await page.locator("#vehicle-card").innerText();
-      c.check(card.includes(id), `tapping where they overlap did not step to vehicle ${id}: ${card.slice(0, 60)}`);
+      c.check(card.includes(id), `tapping where they overlap did not step to vehicle ${id}: tapped ${under}; the card reads ${card.replace(/\s+/g, " ").slice(0, 80)}`);
     }
     await page.click("#vehicle-card-close");
     await page.waitForTimeout(400);
