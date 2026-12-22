@@ -17,6 +17,9 @@ const out = process.argv[2] || "arrival-bubble-results";
 fs.mkdirSync(out, { recursive: true });
 let failed = false;
 const fail = (m) => { failed = true; console.log("FAIL: " + m); };
+let step = "start";
+const at = (name) => { step = name; console.log("step: " + name); };
+setTimeout(() => { console.log(`FAIL: the check stalled at "${step}"`); process.exit(1); }, 6 * 60_000).unref();
 
 const SPOTS = {
   "16th & California": [39.7449, -104.9925],
@@ -75,6 +78,7 @@ async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName 
     ...(geolocation ? { geolocation: { latitude: centre[0], longitude: centre[1] }, permissions: ["geolocation"] } : {})
   });
   const page = await context.newPage();
+  page.setDefaultTimeout(20_000);
   page.on("pageerror", (e) => console.log("pageerror: " + String(e.message).slice(0, 200)));
   const seen = { cardAt: null };
   page.on("websocket", (ws) => { if (/for=card/.test(ws.url()) && seen.cardAt === null) seen.cardAt = Date.now(); });
@@ -114,7 +118,7 @@ async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName 
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
   await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 16, { animate: false }), centre);
-  return { page, context, state, centre, seen, shot: (name) => page.screenshot({ path: `${out}/${name}-${scheme}.png` }) };
+  return { page, context, state, centre, seen, shot: (name) => page.screenshot({ path: `${out}/${name}-${scheme}.png`, animations: "disabled", timeout: 20_000 }) };
 }
 
 for (const scheme of ["dark", "light"]) {
@@ -157,7 +161,9 @@ for (const scheme of ["dark", "light"]) {
         if (!(b.dotBox.r > b.badgeBox.r && b.dotBox.t < b.badgeBox.t + 4 && b.dotBox.b < b.badgeBox.b - 6)) fail(tag(`route ${label}: bubble not at the badge's top-right corner`));
       }
     }
+    at("screenshot");
     await s.shot("1-bubbles");
+    at("reduced motion");
     // The glow is off under reduced motion.
     await page.emulateMedia({ reducedMotion: "reduce" });
     const anim = await page.evaluate(() => { const e = document.querySelector(".arr-soon .vehicle-direction-bulge"); return e ? getComputedStyle(e).animationName : "none-found"; });
@@ -166,19 +172,20 @@ for (const scheme of ["dark", "light"]) {
     const anim2 = await page.evaluate(() => { const e = document.querySelector(".arr-soon .vehicle-direction-bulge"); return e ? getComputedStyle(e).animationName : "none-found"; });
     if (!/glow/.test(anim2)) fail(tag(`the soon tip does not glow (${anim2})`));
 
-    // Zoomed out: none.
+    at("zoom out");
     await page.evaluate(() => window.__leafletMap.setZoom(13, { animate: false }));
     await page.waitForTimeout(800);
     if ((await readBadges(page)).some((b) => b.dot)) fail(tag("bubbles are drawn at zoom 13"));
     await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 16, { animate: false }), s.centre);
     await page.waitForFunction(() => document.querySelectorAll(".arr-dot").length > 0, null, { timeout: 15_000 }).catch(() => fail(tag("bubbles did not come back at zoom 16")));
 
-    // A stale feed: every bubble goes.
+    at("stale");
     state.mode = "stale";
     await page.waitForFunction(() => document.querySelectorAll(".arr-dot").length === 0, null, { timeout: 15_000 }).catch(() => fail(tag("a stale feed still shows bubbles")));
     await s.context.close();
   }
 
+  at("no position");
   // No position: nothing is fetched, watched or drawn.
   {
     const s = await scenario({ scheme, spot: "16th & California", rows: caseRows(SPOTS["16th & California"]), geolocation: false });
@@ -192,6 +199,7 @@ for (const scheme of ["dark", "light"]) {
   // The crowded cases: every bus has a prediction; how it looks.
   for (const [spot, name] of [["Civic Center", "2-crowded-civic"], ["Union Station", "3-crowded-union"]]) {
     const centre = SPOTS[spot];
+    at(`crowded ${spot}`);
     const s = await scenario({ scheme, spot, rows: crowdRows(centre, 36) });
     s.state.fill = (stops, ids) => crowdRows(centre, 36).forEach((r, i) => { const id = ids[i % ids.length]; (stops[id] ??= { times: [] }).times.push([r[2], nowS() + 40 + 50 * (i % 11), r[1]]); });
     await s.page.waitForFunction(() => document.querySelectorAll(".arr-dot").length > 0, null, { timeout: 25_000 }).catch(() => fail(tag(`${spot}: no bubble appeared`)));

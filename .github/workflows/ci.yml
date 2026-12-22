@@ -311,7 +311,7 @@ jobs:
 
   # The arrival-minutes bubble on buses: right minutes on the right buses, none when unsure, nothing before the first vehicles.
   arrival-bubble:
-    timeout-minutes: 20
+    timeout-minutes: 12
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
