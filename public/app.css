@@ -1542,3 +1542,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+
+.map-find-chip-clear:active {
+  color: var(--text-bright);
+}

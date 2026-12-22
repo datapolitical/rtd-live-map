@@ -1097,6 +1097,7 @@ function showStops(tripKey, times) {
   renderStopsList();
   paintCardBar();
   drawTripStops();
+  keepSelectedInView(); // the stops made an open card taller; the bus must not end up behind it
 }
 
 function scrollStopRowIntoView(seq) {

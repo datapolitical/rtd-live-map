@@ -86,3 +86,7 @@ test("a pick closes the panel and keeps the 600 ms guard against the map click t
   assert.match(close, /setFindOpen\(false\)/);
   assert.match(close, /ignoreMapClicksUntil = performance\.now\(\) \+ 600/);
 });
+
+test("while the search or settings panel is open it sits above an open vehicle card", () => {
+  assert.match(css, /body:has\(\.map-find-panel:not\(\[hidden\]\)\) \.leaflet-bottom,\nbody:has\(\.map-options-panel:not\(\[hidden\]\)\) \.leaflet-bottom\s*\{\s*z-index:\s*1001;/);
+});

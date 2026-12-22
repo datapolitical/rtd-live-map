@@ -154,7 +154,11 @@ for (const width of WIDTHS) {
         if (open.h <= folded.h + 40) bad("one tap did not open it", open);
         if (open.h > open.vh * 0.45) bad("opened past 45% of the screen", open);
         if (Math.abs(open.b - folded.b) > 0.5) bad("the bottom edge moved when it opened", open);
-        await page.waitForTimeout(600);
+        const busClear = () => page.evaluate(() => { const m = document.querySelector(".vehicle-selected .vehicle-badge") || document.querySelector(".vehicle-selected"); return m ? document.getElementById("vehicle-card").getBoundingClientRect().top - m.getBoundingClientRect().bottom : null; });
+        if ((await busClear()) < 0) bad("the folded bar covers its bus", folded);
+        await page.waitForTimeout(800);
+        const gap = await busClear();
+        if (gap != null && gap < 0) bad(`the opened card covers its bus by ${Math.round(-gap)}px`, open);
         await page.screenshot({ path: path.join(outDir, `card-open-${width}.png`) });
         await page.click("#vehicle-card-bar");
         const again = await box();
@@ -750,30 +754,39 @@ async function findCheck(width) {
       // The keyboard covers the lower part of the screen without changing the page's height; the page limits the
       // panel to the visual viewport. A short window stands in for the keyboard here (WebKit on a computer has none):
       // its visual viewport shrinks the same way. A real phone's keyboard was not tried.
+      // A card is open beneath the panel on purpose: the results must stay above it.
+      if (await page.evaluate(() => document.getElementById("vehicle-card").hidden)) await tapUntilCard(await openVehicleTargets());
+      if (await page.evaluate(() => !document.getElementById("vehicle-card").hidden)) await page.click("#vehicle-card-bar");
       await openSearchAndType("1");
-      await page.setViewportSize({ width, height: 300 });
-      await page.waitForTimeout(600);
-      const short = await page.evaluate(() => {
-        const panel = document.getElementById("map-find-panel");
-        const results = document.getElementById("map-find-results");
-        const rows = [...panel.querySelectorAll(".map-find-row")];
-        results.scrollTop = results.scrollHeight;
-        const vv = window.visualViewport;
-        const bottom = vv ? vv.offsetTop + vv.height : innerHeight;
-        const box = panel.getBoundingClientRect();
-        const last = rows.at(-1)?.getBoundingClientRect();
-        const input = document.getElementById("map-find-input").getBoundingClientRect();
-        return { panelBottom: box.bottom, panelTop: box.top, bottom, innerHeight, scrolls: results.scrollHeight > results.clientHeight + 1, lastBottom: last ? last.bottom : null, rows: rows.length, inputTop: input.top, inputBottom: input.bottom, focused: document.activeElement?.id || "" };
-      });
-      if (short.panelBottom > short.bottom + 0.5) fail(`the panel runs below the visual viewport: ${JSON.stringify(short)}`);
-      if (short.rows >= 5 && !short.scrolls) fail(`the results do not scroll in a short window: ${JSON.stringify(short)}`);
-      if (short.lastBottom != null && short.lastBottom > short.bottom + 0.5) fail(`the last result cannot be scrolled above the bottom edge: ${JSON.stringify(short)}`);
-      if (short.inputTop < short.panelTop - 0.5 || short.inputBottom > short.panelBottom) fail(`the box scrolled out of the panel with the results: ${JSON.stringify(short)}`);
-      if (short.focused !== "map-find-input") fail("the box lost the cursor when the window shrank");
-      await shot("short");
+      for (const height of [420, 300]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(600);
+        const short = await page.evaluate(() => {
+          const panel = document.getElementById("map-find-panel");
+          const results = document.getElementById("map-find-results");
+          const rows = [...panel.querySelectorAll(".map-find-row")];
+          results.scrollTop = results.scrollHeight;
+          const vv = window.visualViewport;
+          const bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+          const box = panel.getBoundingClientRect();
+          const last = rows.at(-1)?.getBoundingClientRect();
+          const input = document.getElementById("map-find-input").getBoundingClientRect();
+          const topAt = (r) => (r && r.bottom > box.top && r.top < box.bottom ? document.elementFromPoint(r.left + r.width / 2, Math.min(Math.max(r.top + r.height / 2, box.top + 2), box.bottom - 2)) : null);
+          const coveredRows = [input, last].filter(Boolean).filter((r) => { const hit = topAt(r); return hit && !panel.contains(hit); }).length;
+          return { cardOpen: !document.getElementById("vehicle-card").hidden, coveredRows, panelBottom: box.bottom, panelTop: box.top, bottom, innerHeight, scrolls: results.scrollHeight > results.clientHeight + 1, lastBottom: last ? last.bottom : null, rows: rows.length, inputTop: input.top, inputBottom: input.bottom, focused: document.activeElement?.id || "" };
+        });
+        if (short.panelBottom > short.bottom + 0.5) fail(`the panel runs below the visual viewport: ${JSON.stringify(short)}`);
+        if (height === 300 && short.rows >= 5 && !short.scrolls) fail(`the results do not scroll in a short window: ${JSON.stringify(short)}`);
+        if (short.lastBottom != null && short.lastBottom > short.bottom + 0.5) fail(`the last result cannot be scrolled above the bottom edge: ${JSON.stringify(short)}`);
+        if (short.inputTop < short.panelTop - 0.5 || short.inputBottom > short.panelBottom) fail(`the box scrolled out of the panel with the results: ${JSON.stringify(short)}`);
+        if (short.coveredRows) fail(`something covers the box or the results (an open card: ${short.cardOpen}): ${JSON.stringify(short)}`);
+        if (short.focused !== "map-find-input") fail("the box lost the cursor when the window shrank");
+        await shot(`short-${height}`);
+      }
       await page.setViewportSize({ width, height: 800 });
       await page.waitForTimeout(500);
       await page.keyboard.press("Escape");
+      if (await page.evaluate(() => !document.getElementById("vehicle-card").hidden)) await page.click("#vehicle-card-close");
 
       // A short landscape window: the buttons and the bar must not collide.
       await page.setViewportSize({ width: 740, height: 360 });

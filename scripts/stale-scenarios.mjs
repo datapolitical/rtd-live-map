@@ -25,7 +25,8 @@ const tripReply = (tripId) => ({ type: "trip", tripId, at: Date.now(), stops: [{
 const browser = await webkit.launch();
 let failed = false;
 
-async function scenario(name, { byConn = {} } = {}, body) {
+async function scenario(name, { byConn = {}, tripsFail = false } = {}, body) {
+  let refuse = false; // the relay is out of reach: every new socket closes at once
   const context = await browser.newContext({ viewport: { width: 375, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   const conns = [];
@@ -36,9 +37,10 @@ async function scenario(name, { byConn = {} } = {}, body) {
   page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
   await page.routeWebSocket(/\/live\/stream/, (ws) => {
     conns.push(ws);
+    if (refuse) { ws.close(); return; }
     ws.onMessage((raw) => {
       const m = JSON.parse(String(raw));
-      if (m.type === "trip") { trips.push(m.tripId); ws.send(JSON.stringify(tripReply(m.tripId))); }
+      if (m.type === "trip") { trips.push(m.tripId); ws.send(JSON.stringify(tripsFail ? { type: "trip", tripId: m.tripId, error: "no stops" } : tripReply(m.tripId))); }
     });
     const script = byConn[conns.length];
     if (script) setTimeout(() => script(ws), 50);
@@ -46,6 +48,7 @@ async function scenario(name, { byConn = {} } = {}, body) {
   const ctx = {
     page, conns, trips, consoleErrors,
     push: (m) => conns.at(-1).send(JSON.stringify(m)),
+    disconnect: () => { refuse = true; return conns.at(-1).close(); },
     bar: () => page.locator("#map-status-text").innerText(),
     card: () => page.locator("#vehicle-card-body").innerText(),
     count: (sel) => page.locator(sel).count(),
@@ -174,6 +177,46 @@ await scenario("parks-at-garage", {}, async (c) => {
   await c.shot("parked");
   await page_close(c);
   await c.until((s) => document.querySelectorAll(s).length === 0, markers);
+});
+
+const searchFor = async (c, text) => {
+  await c.page.locator("#map-find-toggle").tap();
+  await c.until(() => window.__find !== undefined);
+  await c.page.keyboard.type(text, { delay: 40 });
+  await c.page.waitForSelector("#map-find-results .map-find-row", { timeout: 5000 });
+};
+const chipText = async (c) => (await c.page.locator("#map-find-chip").innerText()).replace(/\s+/g, " ").trim();
+
+// A route is shown and the relay cannot give its trips' stops: no line, everything else as usual.
+await scenario("route-no-stops", { tripsFail: true }, async (c) => {
+  c.push(snap(1, [row({ id: "1515", trip: "t1" })]));
+  await c.until((s) => document.querySelectorAll(s).length === 1, markers);
+  await searchFor(c, "15");
+  await c.page.keyboard.press("Enter");
+  await c.page.waitForSelector("#map-find-chip:not([hidden])", { timeout: 5000 });
+  await c.until(() => window.__find.asked > 0 && window.__find.pending === 0);
+  c.check((await c.count(".find-route-line")) === 0, "a line is drawn without stops");
+  c.check((await c.count(markers)) === 1, "the route's bus is not drawn");
+  c.check(/1 out now/.test(await chipText(c)), `the route's bar reads "${await chipText(c)}"`);
+  await c.shot("shown");
+  await c.page.locator("#map-find-chip-clear").tap();
+  c.check(await c.page.evaluate(() => document.getElementById("map-find-chip").hidden), "the route's bar stayed after clearing");
+});
+
+// The connection is gone: the search still works on what the page has, and does not say "now".
+await scenario("search-disconnected", {}, async (c) => {
+  c.push(snap(1, [row({ id: "1515", trip: "t1" })]));
+  await c.until((s) => document.querySelectorAll(s).length === 1, markers);
+  await c.disconnect();
+  await c.until(() => document.getElementById("map-status-text").textContent === "Retrying…");
+  await searchFor(c, "15");
+  await c.shot("results");
+  await c.page.keyboard.press("Enter");
+  await c.page.waitForSelector("#map-find-chip:not([hidden])", { timeout: 5000 });
+  const text = await chipText(c);
+  c.check(/1 out/.test(text) && !/now/.test(text), `disconnected, the route's bar reads "${text}"`);
+  c.check((await c.count(markers)) === 1, "the route's bus is not drawn");
+  await c.shot("shown");
 });
 
 const poison = { columns: ["id"], rows: [null] }; // passes the checks, then throws while the state is drawn
