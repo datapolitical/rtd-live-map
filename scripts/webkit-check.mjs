@@ -103,7 +103,7 @@ async function spacingCheck(width) {
       const a = st.getBoundingClientRect(); const r = { l: a.left, r: a.right, t: a.top, cut: st.scrollWidth > st.clientWidth };
       t.textContent = old; if (state) st.dataset.state = state; else delete st.dataset.state; return r;
     });
-    if (s?.bar && longest.t < s.bar.b + G - 1) fail(`the message at the top is not below the station boxes: ${JSON.stringify({ message: longest.t, boxes: s.bar.b })}`);
+    if (s?.bar && longest.t < s.bar.b + 7) fail(`the message at the top is not below the station boxes: ${JSON.stringify({ message: longest.t, boxes: s.bar.b })}`);
     if (longest.l < 7.5 || longest.r > width - 7.5 || longest.cut) fail(`the message at the top does not fit: ${JSON.stringify(longest)}`);
     spacing.longest = longest;
     await page.screenshot({ path: path.join(outDir, `edges-${width}.png`) });
@@ -595,7 +595,7 @@ async function findCheck(width) {
       const panel = document.getElementById("map-find-panel");
       const button = document.getElementById("map-find-toggle").getBoundingClientRect();
       const box = panel.getBoundingClientRect();
-      return { focused: document.activeElement === input, font: parseFloat(getComputedStyle(input).fontSize), label: input.getAttribute("aria-label"), visibleLabel: Boolean(document.querySelector('label[for="map-find-input"]')), placeholder: input.getAttribute("placeholder"), autocorrect: input.getAttribute("autocorrect"), autocomplete: input.getAttribute("autocomplete"), hint: input.getAttribute("enterkeyhint"), panelRight: box.right, panelLeft: box.left, panelTop: box.top, buttonRight: button.right, buttonTop: button.top, expanded: document.getElementById("map-find-toggle").getAttribute("aria-expanded"), gearHidden: document.getElementById("map-options-panel").hidden };
+      return { stripBottom: (() => { const e = document.getElementById("map-hub-strip"); const b = e.getBoundingClientRect(); return e.hidden || !b.height ? 0 : b.bottom; })(), focused: document.activeElement === input, font: parseFloat(getComputedStyle(input).fontSize), label: input.getAttribute("aria-label"), visibleLabel: Boolean(document.querySelector('label[for="map-find-input"]')), placeholder: input.getAttribute("placeholder"), autocorrect: input.getAttribute("autocorrect"), autocomplete: input.getAttribute("autocomplete"), hint: input.getAttribute("enterkeyhint"), panelRight: box.right, panelLeft: box.left, panelTop: box.top, buttonRight: button.right, buttonTop: button.top, expanded: document.getElementById("map-find-toggle").getAttribute("aria-expanded"), gearHidden: document.getElementById("map-options-panel").hidden };
     });
     if (!field.focused) fail("the box did not take the cursor on the tap that opened it");
     if (!(field.font >= 16)) fail(`the field's font is ${field.font}px, under 16`);
@@ -604,7 +604,7 @@ async function findCheck(width) {
     if (!/route/i.test(field.placeholder || "") || !/bus/i.test(field.placeholder || "") || !/name/i.test(field.placeholder || "")) fail(`the placeholder reads "${field.placeholder}"`);
     if (field.autocorrect !== "off" || field.autocomplete !== "off" || field.hint !== "search") fail(`field attributes ${JSON.stringify(field)}`);
     if (field.panelRight > width) fail(`the panel runs off the screen: right ${field.panelRight}`);
-    if (!near(field.panelTop, 8, 1) || !near(field.panelRight, width - 8, 1) || !near(field.panelLeft, Math.max(8, width - 428), 1)) fail(`the panel is not along the top of the screen: ${JSON.stringify(field)}`);
+    if (!near(field.panelTop, (field.stripBottom ? field.stripBottom + 8 : 8), 1) || !near(field.panelRight, width - 8, 1) || !near(field.panelLeft, Math.max(8, width - 428), 1)) fail(`the panel is not along the top of the screen, below the stations' line: ${JSON.stringify(field)}`);
     if (field.expanded !== "true") fail("aria-expanded did not become true");
     if (!field.gearHidden) fail("the gear panel stayed open when the search opened");
     // One panel at a time, both ways; the gear's own panel holds no search box and stays on the screen.
