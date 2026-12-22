@@ -22,7 +22,6 @@ window.__rtdTiles = function (L, map) {
   }
   var dark = window.matchMedia("(prefers-color-scheme: dark)");
   var look = function () { return dark.matches ? "dark" : "light"; };
-  var GROUND = { light: "#e9e8e5", dark: "#0d0e0f" };
   // The archives are read by range request, which Cloudflare's *.pages.dev addresses do not honour (they send the
   // whole file); there the map stops at zoom 15 and scales it up.
   var packed = !/\.pages\.dev$/.test(location.hostname);
@@ -146,9 +145,8 @@ window.__rtdTiles = function (L, map) {
   });
   layer.on("tileerror", heal);
   setTimeout(heal, 1200);
-  function ground() { map.getContainer().style.background = GROUND[look()]; }
-  ground();
-  var change = function () { ground(); layer.redraw(); };
+  // The ground behind the tiles is --map-ground in app.css, which follows light and dark by itself.
+  var change = function () { layer.redraw(); };
   if (dark.addEventListener) dark.addEventListener("change", change); else if (dark.addListener) dark.addListener(change);
   return layer.addTo(map);
 };

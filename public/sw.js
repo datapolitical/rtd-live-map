@@ -1,12 +1,15 @@
-// The offline helper. It makes the page open from the phone's own cache and keeps the next version
-// ready in the background.
+// The offline helper. The page itself always comes from the server, so every open shows the newest deploy;
+// the phone's saved copy is only for when the server cannot be reached. The page's files come from the cache.
 //
 //  - Install (a new sw.js appeared: the browser checks for one on every open): fetch the new index.html
 //    (network, no-cache) and only those fingerprinted files not already cached, all or nothing.
-//  - The new version waits. It takes over on the next open, once the page using the old one is gone;
-//    nothing reloads under a rider. (offline.mjs can ask it to take over at once for a build over 24 h old.)
-//  - Pages and fingerprinted files come from the cache. Map tiles (/tiles/img/) are cached too: stale while revalidate,
-//    the last 300 only, through the browser's normal HTTP cache so the tiles' cache headers are honoured.
+//  - The new version takes over as soon as it is installed, without waiting for old tabs to close. It never
+//    reloads a page. The old build's files stay until the next open, for a page that is still loading them.
+//  - Opening the page asks the server first. The saved copy answers when there is no connection, on a server
+//    error, or after PAGE_WAIT_MS without an answer.
+//  - Fingerprinted files come from the cache (their names change with their content). Map tiles (/tiles/img/) are
+//    cached too: stale while revalidate, the last 300 only, through the browser's normal HTTP cache so the tiles'
+//    cache headers are honoured.
 //  - ?cold=1 in the address: that page and everything it requests bypass this helper's caches (see goStraight).
 //  - It never touches /live/ (the relay: WebSocket and everything else), its own files, or any other request.
 //
@@ -16,12 +19,14 @@ const ASSETS = "assets";
 const TILES = "tiles";
 const PAGES = `pages-${BUILD.commit}`;
 const TILE_CAP = 300;
+const PAGE_WAIT_MS = 4000;
 const FINGERPRINTED = new Set(BUILD.files);
+const HASHED = /\.[0-9a-f]{8}\.(?:m?js|css)$/; // a fingerprinted name of any build
 const stats = { tileFromCache: 0, tileFromNetwork: 0, since: Date.now() }; // for the page's debug copy
 const TILE_PATH = "/tiles/img/"; // our own loose tiles (the zoom 16 archives are range requests: not ours)
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(prepare());
+  event.waitUntil(prepare().then(() => self.skipWaiting()));
 });
 
 async function prepare() {
@@ -42,13 +47,21 @@ async function prepare() {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    // Nothing is fetched on a page's behalf before the worker answers: its saved copy is served first.
+    // The worker asks for the page itself (see page), so the browser must not fetch it a second time.
     await self.registration?.navigationPreload?.disable?.();
     for (const name of await caches.keys()) if (name.startsWith("pages-") && name !== PAGES) await caches.delete(name);
-    const assets = await caches.open(ASSETS);
-    for (const request of await assets.keys()) if (!FINGERPRINTED.has(new URL(request.url).pathname)) await assets.delete(request);
   })());
 });
+
+// Older builds' files are dropped on the first open after this version took over, not when it takes over:
+// a page of the old build may still be loading them then, and the server no longer has them.
+let pruned = false;
+async function prune() {
+  if (pruned) return;
+  pruned = true;
+  const assets = await caches.open(ASSETS);
+  for (const request of await assets.keys()) if (!FINGERPRINTED.has(new URL(request.url).pathname)) await assets.delete(request);
+}
 
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "stats" && event.ports && event.ports[0]) { event.ports[0].postMessage(stats); return; }
@@ -107,17 +120,23 @@ self.addEventListener("fetch", (event) => {
       event.respondWith(goStraight(request));
       return;
     }
-    if (request.mode === "navigate" && url.pathname === "/") event.respondWith(page(request));
+    if (request.mode === "navigate" && url.pathname === "/") { event.respondWith(page(request)); event.waitUntil(prune()); }
     else if (url.pathname.startsWith(TILE_PATH)) event.respondWith(tile(event, request));
-    else if (FINGERPRINTED.has(url.pathname)) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : asset(request, url))));
+    else if (FINGERPRINTED.has(url.pathname) || HASHED.test(url.pathname)) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : asset(request, url))));
     else if (coldSeen) event.respondWith(fromColdPage(event).then((cold) => (cold ? goStraight(request) : fetch(request))));
     return;
   }
 });
 
 async function page(request) {
+  const fromServer = fetch(request.url, { cache: "no-cache" });
+  let timer;
+  const waited = new Promise((resolve) => { timer = setTimeout(resolve, PAGE_WAIT_MS, null); });
+  const res = await Promise.race([fromServer.catch(() => null), waited]);
+  clearTimeout(timer);
+  if (keepable(res)) return tag(res, "network");
   const hit = await (await caches.open(PAGES)).match("/");
-  return hit ? tag(hit, "cache") : tag(await fetch(request), "network");
+  return hit ? tag(hit, "cache") : tag(await fromServer, "network");
 }
 
 async function asset(request, url) {

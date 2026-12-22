@@ -62,6 +62,63 @@ for (const width of WIDTHS) {
       return { union: r(".map-hub-slot-union"), civic: r(".map-hub-slot-civic"), controls: r(".leaflet-top.leaflet-left") };
     });
 
+    // Edge spacing: park on the two stations, then measure every overlay's box. All gaps are 8px (+-1),
+    // the zoom, locate and gear share edges, the two boxes are equal, and the status strip and credit never touch.
+    await page.evaluate(() => window.__leafletMap.setView([39.7455, -104.9925], 15, { animate: false }));
+    await page.waitForFunction(() => document.querySelector(".map-hub-slot-union") && document.querySelector(".map-hub-slot-civic"), null, { timeout: 10_000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    entry.spacing = await page.evaluate(() => {
+      const box = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width }; };
+      const baseline = (sel) => { const e = document.querySelector(sel); if (!e) return null; const m = document.createElement("span"); m.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline"; e.append(m); const y = m.getBoundingClientRect().bottom; m.remove(); return y; };
+      return {
+        zoom: box(".leaflet-control-zoom"), locate: box(".map-location-control"), gear: box("#map-options"),
+        union: box(".map-hub-slot-union"), civic: box(".map-hub-slot-civic"),
+        status: box("#map-status"), credit: box(".leaflet-control-attribution"),
+        creditText: document.querySelector(".leaflet-control-attribution")?.textContent || "",
+        creditLink: !!document.querySelector(".leaflet-control-attribution a[href*='openstreetmap.org/copyright']"),
+        statusBase: baseline("#map-status"), creditBase: baseline(".leaflet-control-attribution"),
+        inner: innerWidth, innerH: innerHeight
+      };
+    });
+    {
+      const s = entry.spacing;
+      const fail = (m) => { failed = true; entry.notes.push(`FAIL spacing at ${width}px: ${m}`); };
+      const near = (a, b, what, tol = 1) => { if (a == null || b == null || Math.abs(a - b) > tol) fail(`${what} is ${a == null ? "missing" : a.toFixed(1)}, expected ${b}`); };
+      if (!s.zoom || !s.locate || !s.gear || !s.union || !s.civic) fail(`an overlay is missing ${JSON.stringify(Object.keys(s).filter((k) => s[k] === null))}`);
+      else {
+        const G = 8;
+        near(s.zoom.t, G, "zoom top"); near(s.union.t, G, "Union top"); near(s.civic.t, G, "Civic top");
+        near(s.zoom.l, G, "zoom left");
+        for (const [n, c] of [["locate", s.locate], ["gear", s.gear]]) { near(c.l, s.zoom.l, `${n} left`, 0.5); near(c.r, s.zoom.r, `${n} right`, 0.5); }
+        near(s.locate.t - s.zoom.b, G, "zoom to locate gap"); near(s.gear.t - s.locate.b, G, "locate to gear gap");
+        near(s.union.l - s.zoom.r, G, "zoom to Union gap");
+        if (width <= 520) {
+          near(s.civic.l - s.union.r, G, "Union to Civic gap"); near(s.inner - s.civic.r, G, "Civic to right edge");
+          near(s.union.w, s.civic.w, "box widths", 1);
+        } else near(s.inner - s.civic.r, G, "Civic to right edge");
+      }
+      if (s.status && s.credit) {
+        const overlap = s.status.l < s.credit.r && s.credit.l < s.status.r && s.status.t < s.credit.b && s.credit.t < s.status.b;
+        if (overlap) fail(`status ${JSON.stringify(s.status)} overlaps credit ${JSON.stringify(s.credit)}`);
+        if (s.credit.l - s.status.r < 8) fail(`only ${(s.credit.l - s.status.r).toFixed(1)}px between status and credit`);
+        near(s.status.l, 0, "status left"); near(s.credit.r, s.inner, "credit right"); near(s.status.b, s.credit.b, "status/credit bottom", 0.5);
+        near(s.status.t, s.credit.t, "status/credit top", 0.5); near(s.statusBase, s.creditBase, "status/credit baseline", 2);
+        if (!/OpenStreetMap/.test(s.creditText) || !s.creditLink) fail(`credit text "${s.creditText}" or its link is missing`);
+        if (s.credit.l < 0 || s.credit.r > s.inner + 0.5) fail("credit is cut off");
+      } else fail("status or credit missing");
+      // The longest status text the page can show must still not reach the credit.
+      const longest = await page.evaluate(() => {
+        const st = document.getElementById("map-status"); const t = document.getElementById("map-status-text"); const old = t.textContent;
+        t.textContent = "Last seen 59 minutes ago · connecting… (xx vehicles)";
+        const a = st.getBoundingClientRect(), c = document.querySelector(".leaflet-control-attribution").getBoundingClientRect();
+        const r = { statusRight: a.right, creditLeft: c.left };
+        t.textContent = old; return r;
+      });
+      if (longest.statusRight > longest.creditLeft - 8 + 0.5) fail(`longest status text reaches the credit: ${JSON.stringify(longest)}`);
+      entry.spacing.longest = longest;
+    }
+    await page.screenshot({ path: path.join(outDir, `edges-${width}.png`) });
+
     // Tap drawn vehicles that have a route, in the open part of the map, until one has a trip
     // whose stops load (a vehicle with no trip never gets stops; try the next one).
     const points = await page.evaluate(() => {
@@ -203,7 +260,8 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   }
 
   try {
-    // ?cold=1 against a normal repeat load: the cold load must fetch its assets from the network, the repeat must not.
+    // ?cold=1 against a normal repeat load: the cold load must fetch its assets from the network; the repeat
+    // must fetch only the page itself (always the newest from the server) and take its assets from the cache.
     const ctx = await browser.newContext({ viewport: { width: 402, height: 800 }, hasTouch: true, isMobile: true });
     const pg = await ctx.newPage();
     // The offline helper tags what it answers (x-rtd-source: cache or network), so this reads where the page's own files came from.
@@ -212,9 +270,9 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
       const u = new URL(r.url());
       if (u.origin !== new URL(url).origin) return;
       if (!(r.request().isNavigationRequest() || /\.[0-9a-f]{8}\.(m?js|css)$/.test(u.pathname))) return;
-      seen.push({ n: u.pathname, source: (r.headers()["x-rtd-source"]) || "none" });
+      seen.push({ page: r.request().isNavigationRequest(), n: u.pathname, source: (r.headers()["x-rtd-source"]) || "none" });
     });
-    const sources = () => { const by = {}; for (const x of seen) by[x.source] = (by[x.source] || 0) + 1; seen.length = 0; return by; };
+    const sources = () => { const by = {}; for (const x of seen) { const k = x.page ? `page-${x.source}` : x.source; by[k] = (by[k] || 0) + 1; } seen.length = 0; return by; };
     const open = async (query) => {
       seen.length = 0;
       await pg.goto(new URL(query, url).href, { waitUntil: "commit" });
@@ -235,7 +293,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     extras.coldCheck = { repeatControlled, repeat, cold, coldLabel };
     if (!repeatControlled) extras.notes.push("FAIL the offline helper did not control the repeat load");
     if (!cold.network || cold.cache) extras.notes.push(`?cold=1 files by source (expected all network; not confirmed in WebKit, the worker logic is unit tested): ${JSON.stringify(cold)}`);
-    if (!repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
+    if (!repeat["page-network"] || !repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
     if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
     pg.removeAllListeners("response");
     await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);

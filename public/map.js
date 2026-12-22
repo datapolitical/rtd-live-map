@@ -6,12 +6,12 @@ import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
-import { createFreeRideTracker } from "/freeride.mjs";
-import { startOffline, updateNow } from "/offline.mjs";
+import { createFreeRideTracker, targetFromDirectionName } from "/freeride.mjs";
+import { offlineOn, offlineSupported, setOffline, startOffline, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
-  badgeStyle, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, hubEscape, isRail, statusPill,
+  cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, isUnrouted, markerLook, statusPill,
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
@@ -243,6 +243,8 @@ const map = window.__earlyMap || L.map("map", {
   minZoom: 9
 }).setView(initialCenter, initialZoom);
 if (!window.__earlyMap) performance.mark("map-created");
+// The "Leaflet |" prefix is optional; dropping it leaves room for the status strip beside the OSM credit.
+map.attributionControl.setPrefix(false);
 
 // The zoom level, shown first in the bottom bar: z15, or z14.5 when the zoom is fractional.
 const zoomLabel = () => {
@@ -499,16 +501,6 @@ if (TOUCH_DEVICE) {
   }, { passive: true, capture: true });
 }
 
-// Pins the status bar's right edge to Leaflet's attribution so the two share the bottom row.
-function alignStatusToAttribution() {
-  const attribution = map.getContainer().querySelector(".leaflet-control-attribution");
-  if (!attribution) return;
-  const mapRect = map.getContainer().getBoundingClientRect();
-  const attributionRect = attribution.getBoundingClientRect();
-  statusEl.style.left = `${Math.max(0, Math.ceil(mapRect.left))}px`;
-  statusEl.style.right = `${Math.max(0, Math.ceil(mapRect.right - attributionRect.left))}px`;
-}
-
 // Dynamic browser bars can change a phone's visible viewport without a
 // conventional window resize. The CSS page uses `dvh` to follow that space;
 // Leaflet still needs to be told that its container changed so its tiles and
@@ -519,7 +511,6 @@ function syncMapViewport() {
   viewportSyncFrame = requestAnimationFrame(() => {
     viewportSyncFrame = null;
     map.invalidateSize();
-    alignStatusToAttribution();
     renderStatus();
   });
 }
@@ -551,8 +542,6 @@ function loadFonts() {
     if (performance.getEntriesByName("tiles-loaded").length || waited >= 12_000) { clearInterval(waitForTiles); loadFonts(); }
   }, 250);
 }
-
-requestAnimationFrame(alignStatusToAttribution);
 
 let routeNames = new Map(); // the relay's route table: names, mode, aliases
 const longNameOf = (routeId) => routeLongName(routeId, routeNames);
@@ -681,6 +670,9 @@ function hubIsVisible(hub, rows) {
 }
 
 function freeRideTarget(vehicle, preferredHub = null, preferredDirection = null) {
+  // A guessed FreeRide has only the end the relay is sure of (display.mjs, guessedFreeRideEnd): not the
+  // direction name, not the hub row, which are about buses RTD itself says are FreeRides.
+  if (!vehicle?.routeId) return guessedFreeRideEnd(vehicle) || "unknown";
   if (preferredHub?.id === "union" || preferredHub?.id === "civic") {
     // Once a vehicle has been assigned to a station row, use that row's
     // direction rather than re-inferring from a noisy/stale bearing. An
@@ -692,10 +684,8 @@ function freeRideTarget(vehicle, preferredHub = null, preferredDirection = null)
   // RTD supplies the FreeRide's actual service direction. It is more reliable
   // than a vehicle bearing on the downtown loop, where buses turn frequently
   // and the feed often reports a stale or zero bearing.
-  const directionName = typeof vehicle?.directionName === "string" ? vehicle.directionName.toLowerCase() : "";
-  if (directionName.includes("east")) return "union";
-  if (directionName.includes("west")) return "civic";
-  return "unknown";
+  // Eastbound trips end at Civic Center and westbound ones at Union Station (freeride.mjs).
+  return targetFromDirectionName(vehicle?.directionName) ?? "unknown";
 }
 
 // What the open card knows from the trip's stops once they have arrived: where the
@@ -840,7 +830,7 @@ const cardCloseEl = document.getElementById("vehicle-card-close");
 
 let selected = null; // { key, marker, vehicleId, seenAt, gone }: gone is true once the relay no longer lists the vehicle
 let selectedRoute = ""; // the tapped bus's route: its vehicles stay lit, the rest fade
-let markerSelectionCycle = null; // { entries: [{ key, marker }] }
+let markerSelectionCycle = null; // { entries: [{ key, marker }], latlng: where it was tapped }
 let lastMarkerTap = null; // { key, at }
 let suppressNextMarkerTapUntil = 0;
 const DOUBLE_TAP_WINDOW_MS = 350;
@@ -883,9 +873,9 @@ function keepSelectedInView() {
 
   // On screen but behind the card is the same as not on screen. The card
   // sits at the top, so this pushes the vehicle down clear of it rather than
-  // sideways.
+  // sideways. Less than the clearance below the card still hides part of the badge.
   const card = cardRect();
-  if (card && x > card.left && x < card.right && y > card.top && y < card.bottom) {
+  if (card && x > card.left && x < card.right && y > card.top && y < card.bottom + FOLLOW_CLEARANCE_PX - 1) {
     const below = card.bottom + FOLLOW_CLEARANCE_PX;
     y = below <= size.y - FOLLOW_MARGIN_PX ? below : card.top - FOLLOW_CLEARANCE_PX;
   }
@@ -1057,6 +1047,7 @@ function showStops(tripKey, times) {
   }
   renderStopsList();
   drawTripStops();
+  keepSelectedInView(); // the list made the card taller, and it may now cover the bus
 }
 
 function scrollStopRowIntoView(seq) {
@@ -1224,18 +1215,18 @@ function vehicleServiceDirection(vehicle) {
   return serviceDirection(vehicle?.directionName);
 }
 
-function markerIcon(color, textColor, bearing, label, positionUncertain, freeRide = false, freeTarget = "union", direction = null, inferred = false) {
+function markerIcon(color, textColor, bearing, label, positionUncertain, freeRide = false, freeTarget = "union", direction = null, guessed = false) {
   const rotation = Number.isFinite(bearing) ? bearing : 0;
   const html = freeRide
     ? `
-    <div class="vehicle-marker-wrap${positionUncertain ? " vehicle-uncertain" : ""}" style="--vehicle-color:${color}">
+    <div class="vehicle-marker-wrap${positionUncertain ? " vehicle-uncertain" : ""}${guessed ? " vehicle-inferred" : ""}" style="--vehicle-color:${color}">
       <div class="vehicle-freeride-bearing" style="transform:rotate(${rotation}deg)">
         <div class="vehicle-freeride-marker vehicle-freeride-${freeTarget}"></div>
       </div>
     </div>
   `
     : `
-    <div class="vehicle-marker-wrap${positionUncertain ? " vehicle-uncertain" : ""}${!label ? " vehicle-unassigned" : ""}${inferred ? " vehicle-inferred" : ""}${direction ? ` vehicle-direction-${direction}` : ""}" style="--vehicle-color:${color}">
+    <div class="vehicle-marker-wrap${positionUncertain ? " vehicle-uncertain" : ""}${!label ? " vehicle-unassigned" : ""}${guessed ? " vehicle-inferred" : ""}${direction ? ` vehicle-direction-${direction}` : ""}" style="--vehicle-color:${color}">
       <div class="vehicle-badge-shell">
         ${direction ? '<span class="vehicle-direction-bulge" aria-hidden="true"></span>' : ""}
         <div class="vehicle-badge" style="background:${color};color:${textColor}">${label || ""}</div>
@@ -1254,20 +1245,12 @@ function markerIcon(color, textColor, bearing, label, positionUncertain, freeRid
 // Color/label a vehicle's own badge gets, independent of any combining
 // below — factored out so the combine pass can regenerate a marker's TRUE
 // single-vehicle icon when it stops sharing a pixel with anything else.
-// An inferred bus wears its likely route's colour with a trailing "?" and a
-// dashed outline (.vehicle-inferred); with delay colouring on, the badge takes
-// the relay's delay band instead (display.mjs, badgeStyle).
+// A guessed vehicle (RTD gave no route) is drawn as what the relay thinks it is, ringed in orange
+// (.vehicle-inferred); with delay colouring on, the badge takes the relay's delay band instead
+// (display.mjs, markerLook). `inferred` is true for every guessed vehicle and only for them.
 function vehicleIconStyle(v, byDelay = options.colourByDelay) {
-  const { color, textColor, label, inferred } = badgeStyle(v, { byDelay });
-  return {
-    color,
-    textColor,
-    label,
-    inferred,
-    freeRide: v.routeId === "FREE",
-    freeTarget: v.routeId === "FREE" ? freeRideTarget(v) : "union",
-    direction: vehicleServiceDirection(v)
-  };
+  const { color, textColor, label, inferred, freeRide, freeTarget } = markerLook(v, { byDelay, freeTarget: freeRideTarget(v) });
+  return { color, textColor, label, inferred, guess: inferredRouteOf(v), freeRide, freeTarget, direction: vehicleServiceDirection(v) };
 }
 
 function pointInCatchment(vehicle, hub) {
@@ -1345,18 +1328,22 @@ function sortHubVehicles(vehicles) {
 function hubVehicleHtml(vehicle, hub, direction) {
   const key = hubEscape(vehicleKey(vehicle));
   const { color, textColor, label, freeRide, inferred } = vehicleIconStyle(vehicle);
+  const ring = inferred ? " map-hub-guessed" : "";
   if (freeRide) {
     const target = freeRideTarget(vehicle, hub, direction);
-    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="FreeRide vehicle to ${hub?.name || target}"><span class="map-hub-free vehicle-freeride-${target}"></span></span>`;
+    const aria = inferred ? `Likely route FREE to ${hub?.name || target}, from schedule match` : `FreeRide vehicle to ${hub?.name || target}`;
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="${aria}"><span class="map-hub-free vehicle-freeride-${target}${ring}"></span></span>`;
   }
   // No route to badge — a deadhead or layover sitting in the catchment. It
   // still gets an entry, as a plain dot, because the hub's count includes it
   // and a listing shorter than the number above it reads as a broken box.
+  // A guessed FreeRide with no end yet is one of these until the relay is sure.
   if (!label) {
-    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="Unassigned vehicle"><span class="map-hub-unassigned"></span></span>`;
+    const aria = inferred ? "Likely route FREE, from schedule match" : "Unassigned vehicle";
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="${aria}"><span class="map-hub-unassigned${ring}"></span></span>`;
   }
   if (inferred) {
-    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="Likely route ${hubEscape(label.replace(/\?$/, ""))}, from schedule match"><span class="map-hub-badge map-hub-badge-inferred" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
+    return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="Likely route ${hubEscape(label)}, from schedule match"><span class="map-hub-badge map-hub-guessed" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
   }
   return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="${hubEscape(label)}"><span class="map-hub-badge" style="background:${color};color:${textColor}">${hubEscape(label)}</span></span>`;
 }
@@ -1542,10 +1529,9 @@ function badgeBox(point, label, direction = null) {
 // Use that real footprint for optional collision folding instead of the much
 // wider box the hidden word "FREE" would have occupied.
 function vehicleMarkerBox(point, vehicle) {
-  if (vehicle.routeId !== "FREE") {
-    const { label, direction } = vehicleIconStyle(vehicle);
-    return badgeBox(point, label, direction);
-  }
+  const { label, direction, freeRide } = vehicleIconStyle(vehicle);
+  if (!freeRide) return badgeBox(point, label, direction);
+
   const half = 10 + BADGE_GAP_PX;
   return { left: point.x - half, right: point.x + half, top: point.y - half, bottom: point.y + half };
 }
@@ -1618,6 +1604,32 @@ function markerStackAtPoint(point, anchorMarker = null) {
   });
 }
 
+// Where the finger landed, in map pixels. Leaflet's own containerPoint for a marker click is the marker's centre, not
+// the tap, so going by it always opened whichever vehicle was on top. A tap that misses every badge but lands in a
+// marker's larger tap box counts as a tap on the nearest one; a combined badge is tapped as a whole.
+function markerTapPoint(marker, event) {
+  const original = event?.originalEvent;
+  if (!Number.isFinite(original?.clientX) || !Number.isFinite(original?.clientY)) return event?.containerPoint ?? null;
+  if (marker._combinedMembers?.length > 1) return map.latLngToContainerPoint(marker.getLatLng());
+  const tap = map.mouseEventToContainerPoint(original);
+  if (markerStackAtPoint(tap).length) return tap;
+  let nearest = map.latLngToContainerPoint(marker.getLatLng());
+  for (const other of markers.values()) {
+    if (!other._vehicle) continue;
+    const centre = map.latLngToContainerPoint(other.getLatLng());
+    if (centre.distanceTo(tap) < nearest.distanceTo(tap)) nearest = centre;
+  }
+  return nearest;
+}
+
+// Tapping the same spot again steps through the vehicles stacked there. Kept as a place on the map, since opening a
+// card can move the map under the finger.
+const SAME_SPOT_PX = 12;
+function isSameSpot(point) {
+  const last = markerSelectionCycle?.latlng;
+  return Boolean(point && last && map.latLngToContainerPoint(last).distanceTo(point) <= SAME_SPOT_PX);
+}
+
 function openClickedCard(key, marker, event) {
   const now = performance.now();
   if (now < suppressNextMarkerTapUntil) {
@@ -1631,13 +1643,15 @@ function openClickedCard(key, marker, event) {
 
   let targetKey = key;
   let targetMarker = marker;
-  const hitStack = markerStackAtPoint(event?.containerPoint, marker);
+  const point = markerTapPoint(marker, event);
+  const latlng = point ? map.containerPointToLatLng(point) : null;
+  const hitStack = markerStackAtPoint(point, marker);
   if (selected?.key === key) {
     // The enlarged Leaflet hit box can deliver a tap to a neighbouring
     // marker when zoomed out. If another badge is actually closer to the
     // tap, treat this as a new selection instead of advancing the old stack.
-    if (hitStack[0]?.key !== key) {
-      markerSelectionCycle = { entries: hitStack.length ? hitStack : [{ key, marker }] };
+    if (hitStack[0]?.key !== key && !isSameSpot(point)) {
+      markerSelectionCycle = { entries: hitStack.length ? hitStack : [{ key, marker }], latlng };
       if (hitStack[0]) {
         targetKey = hitStack[0].key;
         targetMarker = hitStack[0].marker;
@@ -1654,7 +1668,7 @@ function openClickedCard(key, marker, event) {
     }
   } else {
     const stack = hitStack;
-    markerSelectionCycle = { entries: stack.length ? stack : [{ key, marker }] };
+    markerSelectionCycle = { entries: stack.length ? stack : [{ key, marker }], latlng };
     if (stack[0]) {
       targetKey = stack[0].key;
       targetMarker = stack[0].marker;
@@ -1677,11 +1691,18 @@ function zoomOnMarkerDoubleClick(event) {
 function restoreOwnIcon(marker) {
   if (!marker._combinedLabel) return;
   const v = marker._vehicle;
-  const { color, textColor, label, freeRide, freeTarget, direction, inferred } = vehicleIconStyle(v);
+  const { color, textColor, label, freeRide, freeTarget, direction, inferred, guess } = vehicleIconStyle(v);
   marker.setIcon(markerIcon(color, textColor, v.bearing, label, v.positionUncertain, freeRide, freeTarget, direction, inferred));
-  marker._iconSignature = iconSignature(color, textColor, v.bearing, label, v.positionUncertain, freeRide, freeTarget, direction, inferred);
+  marker._iconSignature = iconSignature(color, textColor, v.bearing, label, v.positionUncertain, freeRide, freeTarget, direction, guess);
   marker._combinedLabel = null;
   marker._combinedMembers = null;
+}
+
+// Leaflet stacks markers by screen row (further south on top) plus this offset. A red pill (no route, known or
+// guessed) goes under every vehicle that has one, wherever they overlap: far enough below that no row can win.
+const UNROUTED_Z_OFFSET = -1_000_000;
+function baseZOffset(marker) {
+  return isUnrouted(marker._vehicle) ? UNROUTED_Z_OFFSET : 0;
 }
 
 function setMarkerZOffset(marker, offset) {
@@ -1713,7 +1734,7 @@ function layOutMarkerBadges() {
       marker._combinedMembers = null;
       // The selected vehicle's badge is how you find the vehicle whose card
       // you're reading, and with overlap allowed it can end up buried.
-      setMarkerZOffset(marker, key === selected?.key ? 1000 : 0);
+      setMarkerZOffset(marker, key === selected?.key ? 1000 : baseZOffset(marker));
       showMarkerWrap(marker);
     }
     return;
@@ -1793,12 +1814,15 @@ function layOutMarkerBadges() {
     if (slot.members.length === 1) {
       restoreOwnIcon(leader);
       leader._combinedMembers = null;
-      setMarkerZOffset(leader, 0);
+      setMarkerZOffset(leader, baseZOffset(leader));
     } else {
       const { color, textColor, label } = combinedIconStyle(slot.members.map((m) => m.marker._vehicle));
-      if (leader._combinedLabel !== label) {
-        leader.setIcon(markerIcon(color, textColor, leader._vehicle.bearing, label, false));
-        leader._combinedLabel = label;
+      // A folded badge stands for every vehicle in it, so it wears the orange ring when any of them is a guess.
+      const guessed = slot.members.some((m) => isGuessed(m.marker._vehicle));
+      const shown = guessed ? `${label}|guessed` : label;
+      if (leader._combinedLabel !== shown) {
+        leader.setIcon(markerIcon(color, textColor, leader._vehicle.bearing, label, false, false, "union", null, guessed));
+        leader._combinedLabel = shown;
       }
       leader._combinedMembers = slot.members.map(({ key, marker }) => ({ key, marker }));
       // Above the single badges: a combined one is wider and stands for more
@@ -1884,9 +1908,10 @@ function renderGarageMarkers(vehicles) {
 // Cheap signature of everything markerIcon() renders. Rebuilding an icon
 // replaces its DOM node, which is both wasteful and disruptive to an open
 // popup, so only do it when something visible actually changed.
-function iconSignature(color, textColor, bearing, label, uncertain, freeRide = false, freeTarget = "union", direction = null, inferred = false) {
+// `guess`: the route the relay guessed for the vehicle ("" when it is not a guess), so a marker redraws when a guess appears, changes or goes.
+function iconSignature(color, textColor, bearing, label, uncertain, freeRide = false, freeTarget = "union", direction = null, guess = "") {
   const bearingKey = freeRide ? Math.round(bearing ?? 0) : "";
-  return `${color}|${textColor}|${bearingKey}|${label}|${uncertain ? 1 : 0}|${freeRide ? 1 : 0}|${freeTarget}|${direction || ""}|${inferred ? 1 : 0}`;
+  return `${color}|${textColor}|${bearingKey}|${label}|${uncertain ? 1 : 0}|${freeRide ? 1 : 0}|${freeTarget}|${direction || ""}|${guess}`;
 }
 
 // Only ever called with the GraphQL-backed authoritative response — see the
@@ -1924,8 +1949,8 @@ function renderVehicles(allVehicles) {
       return markerIcon(color, textColor, vehicle.bearing, label, vehicle.positionUncertain, freeRide, freeTarget, direction, inferred);
     },
     signatureOf: (vehicle) => {
-      const { color, textColor, label, freeRide, freeTarget, direction, inferred } = vehicleIconStyle(vehicle);
-      return iconSignature(color, textColor, vehicle.bearing, label, vehicle.positionUncertain, freeRide, freeTarget, direction, inferred);
+      const { color, textColor, label, freeRide, freeTarget, direction, guess } = vehicleIconStyle(vehicle);
+      return iconSignature(color, textColor, vehicle.bearing, label, vehicle.positionUncertain, freeRide, freeTarget, direction, guess);
     },
     keepMarker: (_marker, key) => selected?.key === key,
     onCreate: (marker, _vehicle, key) => {
@@ -2122,9 +2147,15 @@ window.addEventListener("online", () => {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && snapshotAt === null) saveSnapshot(relay.state); });
 window.addEventListener("pagehide", () => { if (snapshotAt === null) saveSnapshot(relay.state); });
 
-// The offline helper (sw.js): opens the page from the phone's cache, fetches the next version in the
-// background and switches to it on the next open (at once if this build is over 24 hours old).
+// The offline helper (sw.js): opens the newest page from the server every time, its files from the phone's
+// cache, and the saved page only when the server cannot be reached.
 startOffline({ builtAt: Date.parse(BUILD_TIME), commit: BUILD_COMMIT });
+
+// The gear menu's switch for it (after startOffline, which reads ?sw=off and ?sw=on from the address).
+const saveMapInput = document.getElementById("opt-save-map");
+for (const id of ["opt-save-map-row", "opt-save-map-note"]) document.getElementById(id).hidden = !offlineSupported();
+saveMapInput.checked = offlineOn();
+saveMapInput.addEventListener("change", () => setOffline(saveMapInput.checked));
 
 // ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
 if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");

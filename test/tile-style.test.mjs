@@ -35,3 +35,15 @@ test("light: bus stops stay last, as approved", () => {
 test("without a stops file there is no bus-stops layer", () => {
   assert.ok(!ids(makeStyle("dark", { ...opts, stopsUrl: undefined })).includes("bus-stops"));
 });
+
+test("the ground behind the tiles follows light and dark in app.css, and dark ground can be told from the black land", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+  const grounds = [...css.matchAll(/--map-ground:\s*(#[0-9a-f]{6})/g)].map((m) => m[1]);
+  assert.equal(grounds.length, 2);
+  assert.equal(grounds[0], PALETTES.light.land);
+  assert.match(css, /@media \(prefers-color-scheme: dark\) \{\s*:root \{ --map-ground:/);
+  assert.ok(parseInt(grounds[1].slice(1, 3), 16) >= 0x1c, `dark ground ${grounds[1]} is too close to the land ${PALETTES.dark.land}`);
+  // Set by script it would arrive late: a beige screen, then a dark one.
+  assert.doesNotMatch(readFileSync(new URL("../public/early-map.js", import.meta.url), "utf8"), /style\.background/);
+});

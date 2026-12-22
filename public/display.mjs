@@ -126,6 +126,21 @@ export function displayRouteId(vehicle) {
   return vehicle?.routeId || inferredRouteOf(vehicle);
 }
 
+/** A vehicle the relay is guessing about: RTD sent no route and the relay named a likely one. Known trips carry RTD's route, so they are never guessed. */
+export function isGuessed(vehicle) {
+  return Boolean(inferredRouteOf(vehicle));
+}
+
+/** A vehicle drawn as the red pill: no route from RTD and none guessed by the relay. */
+export function isUnrouted(vehicle) {
+  return !vehicle?.routeId && !inferredRouteOf(vehicle);
+}
+
+/** The end of the downtown FreeRide the relay says a guessed FreeRide is heading for ("union" or "civic"), or "" while it is not sure. */
+export function guessedFreeRideEnd(vehicle) {
+  return inferredRouteOf(vehicle) === "FREE" && (vehicle.freeRideTarget === "union" || vehicle.freeRideTarget === "civic") ? vehicle.freeRideTarget : "";
+}
+
 /** The words under a "Likely Route" card: what the relay's evidence says, in plain terms. */
 export function inferenceEvidenceText(vehicle) {
   const route = hubEscape(inferredRouteOf(vehicle));
@@ -168,14 +183,35 @@ export function delayBand(minutes) {
 /**
  * What a vehicle's own badge shows. With `byDelay` the badge takes the delay band's
  * colour (grey when the relay has no delay for it); the label stays the route either way.
- * An inferred bus wears its likely route's colour, a trailing "?" and a dashed outline.
+ * A guessed bus wears its likely route's colour and is flagged `inferred`; the page rings
+ * every guessed marker in orange (app.css, .vehicle-inferred), and the label is the route alone.
  */
 export function badgeStyle(vehicle, { byDelay = false, colours = ROUTE_COLOURS } = {}) {
   const inferred = inferredRouteOf(vehicle);
   const route = vehicle.routeId || inferred;
   let paint = routeColours(route, colours);
   if (byDelay && route) paint = DELAY_COLOURS[delayBand(vehicle.delayMin)] ?? DIM_COLOUR;
-  return { ...paint, label: route ? `${route}${inferred ? "?" : ""}` : "", inferred: Boolean(inferred), delayBand: delayBand(vehicle.delayMin) };
+  return { ...paint, label: route || "", inferred: Boolean(inferred), delayBand: delayBand(vehicle.delayMin) };
+}
+
+/**
+ * How a vehicle is drawn on the map and in a hub's listing: a route badge, or the FreeRide circle.
+ * `freeTarget` is the end the page resolved for a FreeRide ("union", "civic" or "unknown").
+ * - RTD's own FREE route: the circle for that end.
+ * - A guessed FreeRide whose end the relay has named: the same circle, ringed (`inferred`).
+ * - A guessed FreeRide with no end yet: the plain unassigned marker, ringed, until the relay is sure.
+ * - Any other guessed route: its normal badge, ringed.
+ * `inferred` is true for every guessed vehicle and only for them.
+ */
+export function markerLook(vehicle, { byDelay = false, colours = ROUTE_COLOURS, freeTarget = "unknown" } = {}) {
+  const badge = badgeStyle(vehicle, { byDelay, colours });
+  if (vehicle.routeId === "FREE") return { ...badge, freeRide: true, freeTarget };
+  if (inferredRouteOf(vehicle) === "FREE") {
+    const known = freeTarget === "union" || freeTarget === "civic";
+    if (known) return { ...badge, freeRide: true, freeTarget };
+    return { ...routeColours("", colours), label: "", inferred: true, delayBand: badge.delayBand, freeRide: false, freeTarget: "union" };
+  }
+  return { ...badge, freeRide: false, freeTarget: "union" };
 }
 
 // --- Card --------------------------------------------------------------------
