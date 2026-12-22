@@ -857,7 +857,7 @@ cardBarEl.addEventListener("click", () => {
 
 let selected = null; // { key, marker, vehicleId, seenAt, gone }: gone is true once the relay no longer lists the vehicle
 let selectedRoute = ""; // the tapped bus's route: its vehicles stay lit, the rest fade
-let markerSelectionCycle = null; // { entries: [{ key, marker }] }
+let markerSelectionCycle = null; // { entries: [{ key, marker }], latlng: where it was tapped }
 let lastMarkerTap = null; // { key, at }
 let suppressNextMarkerTapUntil = 0;
 const DOUBLE_TAP_WINDOW_MS = 350;
@@ -1633,6 +1633,32 @@ function markerStackAtPoint(point, anchorMarker = null) {
   });
 }
 
+// Where the finger landed, in map pixels. Leaflet's own containerPoint for a marker click is the marker's centre, not
+// the tap, so going by it always opened whichever vehicle was on top. A tap that misses every badge but lands in a
+// marker's larger tap box counts as a tap on the nearest one; a combined badge is tapped as a whole.
+function markerTapPoint(marker, event) {
+  const original = event?.originalEvent;
+  if (!Number.isFinite(original?.clientX) || !Number.isFinite(original?.clientY)) return event?.containerPoint ?? null;
+  if (marker._combinedMembers?.length > 1) return map.latLngToContainerPoint(marker.getLatLng());
+  const tap = map.mouseEventToContainerPoint(original);
+  if (markerStackAtPoint(tap).length) return tap;
+  let nearest = map.latLngToContainerPoint(marker.getLatLng());
+  for (const other of markers.values()) {
+    if (!other._vehicle) continue;
+    const centre = map.latLngToContainerPoint(other.getLatLng());
+    if (centre.distanceTo(tap) < nearest.distanceTo(tap)) nearest = centre;
+  }
+  return nearest;
+}
+
+// Tapping the same spot again steps through the vehicles stacked there. Kept as a place on the map, since opening a
+// card can move the map under the finger.
+const SAME_SPOT_PX = 12;
+function isSameSpot(point) {
+  const last = markerSelectionCycle?.latlng;
+  return Boolean(point && last && map.latLngToContainerPoint(last).distanceTo(point) <= SAME_SPOT_PX);
+}
+
 function openClickedCard(key, marker, event) {
   const now = performance.now();
   if (now < suppressNextMarkerTapUntil) {
@@ -1646,13 +1672,15 @@ function openClickedCard(key, marker, event) {
 
   let targetKey = key;
   let targetMarker = marker;
-  const hitStack = markerStackAtPoint(event?.containerPoint, marker);
+  const point = markerTapPoint(marker, event);
+  const latlng = point ? map.containerPointToLatLng(point) : null;
+  const hitStack = markerStackAtPoint(point, marker);
   if (selected?.key === key) {
     // The enlarged Leaflet hit box can deliver a tap to a neighbouring
     // marker when zoomed out. If another badge is actually closer to the
     // tap, treat this as a new selection instead of advancing the old stack.
-    if (hitStack[0]?.key !== key) {
-      markerSelectionCycle = { entries: hitStack.length ? hitStack : [{ key, marker }] };
+    if (hitStack[0]?.key !== key && !isSameSpot(point)) {
+      markerSelectionCycle = { entries: hitStack.length ? hitStack : [{ key, marker }], latlng };
       if (hitStack[0]) {
         targetKey = hitStack[0].key;
         targetMarker = hitStack[0].marker;
@@ -1669,7 +1697,7 @@ function openClickedCard(key, marker, event) {
     }
   } else {
     const stack = hitStack;
-    markerSelectionCycle = { entries: stack.length ? stack : [{ key, marker }] };
+    markerSelectionCycle = { entries: stack.length ? stack : [{ key, marker }], latlng };
     if (stack[0]) {
       targetKey = stack[0].key;
       targetMarker = stack[0].marker;
