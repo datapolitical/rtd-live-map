@@ -186,7 +186,7 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette, smooth
       id: "buildings", type: "fill", source: "pm", "source-layer": "buildings", minzoom: z(c.buildingMin || 15), filter: ["==", ["geometry-type"], "Polygon"],
       paint: { "fill-color": c.building, "fill-outline-color": c.buildingLine, "fill-opacity": 0.75 }
     },
-    line("paths", ["all", ["==", ["get", "kind"], "path"], notTunnel, ["!=", kd, "pedestrian"]], c.path, ramp(1.5, [[15, 0.7], [16, 1.2], [18, 2.2]]), forZoom17 && (c.pathMin || 15) > 16 ? 99 : c.pathMin || 15, { paint: { "line-dasharray": [2, 1.6] } }),
+    line("paths", ["all", ["==", ["get", "kind"], "path"], notTunnel, ["!=", kd, "pedestrian"]], c.path, ramp(1.5, [[15, 0.7], [16, 1.2], [18, 2.2]]), forZoom17 && (c.pathMin || 15) > 16 ? 25 : c.pathMin || 15, { paint: { "line-dasharray": [2, 1.6] } }),
     // Heavy rail: gray with light cross ties, under the roads.
     line("rail", ["all", ["==", ["get", "kind"], "rail"], ["!", isLight], ["!", ["has", "service"]]], c.rail, ramp(1.5, [[10, 0.5], [14, 1.4], [16, 2.2]].map(([a, b]) => [a, b * (c.railScale || 1)])), 10),
     line("rail-ties", ["all", ["==", ["get", "kind"], "rail"], ["!", isLight], ["!", ["has", "service"]]], c.railTie, ramp(1.5, [[14, 0.6], [16, 1.2]]), 14, { paint: { "line-dasharray": [2, 3] } }),
