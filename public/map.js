@@ -1022,8 +1022,10 @@ function openCard(key, marker) {
   selectedRoute = displayRouteId(vehicle);
   followSelected = true;
   startCardTrip(vehicle);
+  const wasOpen = !cardEl.hidden;
   cardEl.hidden = false;
   cardEl.scrollTop = 0;
+  if (wasOpen) for (const glow of cardEl.getAnimations?.() ?? []) glow.cancel(), glow.play(); // another vehicle: glow again
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
@@ -1468,15 +1470,29 @@ function hubMapLabel(hub) {
   return hub.id === "union" ? "DUS" : hub.id === "civic" ? "Civic" : hub.id === "decatur" ? "Decatur" : hub.name;
 }
 
-// Tap a station (its marker or its half of the bar) to pick it: the bar shows its whole list and
-// the map draws its vehicles one by one. Tapping it again, or the bar's close button, folds both
+// The station boxes sit along the top. At rest every station on screen has its box open. While something else is
+// picked (a bus, a route, the search panel) they fold to one slim line of names, each a button; the bus or route card
+// stays at the bottom. A tap on a folded name, or on a station's marker, opens just that station and leaves the
+// others folded, whatever else is picked. When the other thing is closed they are all open again.
+let pickedHub = null; // at rest: the station whose whole list is open, the others folded; null when all are open
+let foldOpenHub = null; // while something else is picked: the one station opened from its folded name or marker
+const topOther = () => Boolean(selected) || !document.getElementById("map-find-panel")?.hidden || document.body.classList.contains("map-filtered");
+const shownHub = () => (topOther() ? foldOpenHub : pickedHub); // the station whose box is open alone, if any
+
+// Tap a station (its marker or its half of the box) to pick it: the box shows its whole list and
+// the map draws its vehicles one by one. Tapping it again, or the box's close button, folds both
 // back. Redraws from the payload already in hand, so nothing waits on the relay.
-let pickedHub = null; // the station the bar is showing; null when it shows them all
 function tapHub(hubId) {
-  const folding = pickedHub === hubId && !selected; // with one of its vehicles open, a tap goes back to the station
-  if (folding === expandedHubs.has(hubId)) toggleHub(expandedHubs, hubId);
-  pickedHub = folding ? null : hubId;
-  if (!folding) closeCard(); // the bar shows one thing: the last one picked
+  if (topOther()) {
+    const closing = foldOpenHub === hubId;
+    if (foldOpenHub) expandedHubs.delete(foldOpenHub);
+    foldOpenHub = closing ? null : hubId;
+    if (!closing) expandedHubs.add(hubId);
+  } else {
+    const folding = pickedHub === hubId;
+    if (folding === expandedHubs.has(hubId)) toggleHub(expandedHubs, hubId);
+    pickedHub = folding ? null : hubId;
+  }
   if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
 }
 
@@ -1500,8 +1516,10 @@ mapHubStrip.addEventListener("click", (event) => {
     openCardFromBadge(badge.dataset.vehicleKey);
     return;
   }
+  const fold = event.target.closest?.("[data-hub-fold]");
+  if (fold) { tapHub(fold.dataset.hubFold); return; }
   const section = event.target.closest?.("[data-hub-id]");
-  if (section && (section.dataset.hubId !== pickedHub || event.target.closest("[data-hub-heading]"))) tapHub(section.dataset.hubId);
+  if (section && (section.dataset.hubId !== shownHub() || event.target.closest("[data-hub-heading]"))) tapHub(section.dataset.hubId);
 });
 
 function renderHubMarkers(grouped, bounds) {
@@ -1556,38 +1574,46 @@ function renderHubStrip(vehicles, assignments) {
   const sections = [];
   const inView = [...grouped.values()].filter(({ hub, rows }) => bounds.contains([hub.lat, hub.lng]) && hubIsVisible(hub, rows));
   if (!inView.some(({ hub }) => hub.id === pickedHub)) pickedHub = null; // moved away from it
+  if (!inView.some(({ hub }) => hub.id === foldOpenHub)) foldOpenHub = null;
+  const other = topOther();
+  const open = shownHub();
   for (const { hub, rows } of inView) {
-    if (pickedHub && hub.id !== pickedHub) continue;
+    if ((other || open) && hub.id !== open) {
+      sections.push(`<button type="button" class="map-hub-fold" data-hub-fold="${hubEscape(hub.id)}" aria-expanded="false" aria-label="${hubEscape(hub.name)}: show vehicles"><span class="map-hub-fold-name">${hubEscape(hub.name)}</span><span class="map-hub-fold-arrow" aria-hidden="true">\u25BE</span></button>`);
+      continue;
+    }
     const counts = hubCounts(rows);
     const detailHtml = hubRowsHtml(rows, hub);
-    const close = pickedHub ? '<button type="button" class="vehicle-card-close" data-hub-heading aria-label="Close station">&times;</button>' : "";
-    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading" data-hub-heading><span class="map-hub-name">${hubEscape(hub.name)}</span><span class="map-hub-here">${counts.station}${pickedHub ? " here now" : ""}</span></div>${detailHtml}${close}</section>`);
+    const close = open ? '<button type="button" class="vehicle-card-close" data-hub-heading aria-label="Close station">&times;</button>' : "";
+    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading" data-hub-heading><span class="map-hub-name">${hubEscape(hub.name)}</span><span class="map-hub-here">${counts.station}${open ? " here now" : ""}</span></div>${detailHtml}${close}</section>`);
   }
   renderHubMarkers(grouped, bounds);
   const stripHtml = sections.join("");
   if (stripHtml !== hubStripHtml) mapHubStrip.innerHTML = hubStripHtml = stripHtml; // left alone when unchanged, so a tap is never swallowed
-  mapHubStrip.classList.toggle("map-hub-strip-picked", pickedHub !== null);
+  mapHubStrip.classList.toggle("map-hub-strip-picked", open !== null);
+  mapHubStrip.classList.toggle("map-hub-strip-folded", other && open === null);
   mapHubStrip.hidden = sections.length === 0;
-  syncBarExtra(); // same task as the redraw, before anything is painted: the buttons move with the box
+  syncTopExtra(); // same task as the redraw, before anything is painted: the status line and search panel follow the box
 }
 
 // The box at rest wraps each station's badges onto as many rows as they need, so every vehicle in the count is visible,
-// and is as tall as its tallest station needs (one row is the same height as always, --bar-height). What sits above the
-// bar's place (the buttons, the search panel) follows the measured height through --bar-extra. The height is read when the
+// and is as tall as its tallest station needs (one row is the same height as always, --bar-height). What hangs below it
+// (the "Connecting..." line, the search panel) follows the measured height through --top-extra. The height is read when the
 // box is redrawn (which only happens when what it shows changed) and when its size changes (rotation, resize, fonts), and
-// written only when it differs, so a data refresh that changes nothing moves nothing. No transition: the box, the buttons
-// and the search panel change in the same frame, and a jump never lags behind them.
-let barExtraPx = -1;
-function syncBarExtra() {
-  const baseline = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-height")) || 54;
-  const shown = !mapHubStrip.hidden && !mapHubStrip.classList.contains("map-hub-strip-picked") && getComputedStyle(mapHubStrip).display !== "none";
-  const extra = shown ? Math.max(0, Math.round(mapHubStrip.offsetHeight - baseline)) : 0;
-  if (extra === barExtraPx) return;
-  barExtraPx = extra;
-  document.documentElement.style.setProperty("--bar-extra", `${extra}px`);
+// written only when it differs, so a data refresh that changes nothing moves nothing. No transition: the box and what
+// follows it change in the same frame, and a jump never lags behind.
+let topExtraPx = -1;
+function syncTopExtra() {
+  const shown = !mapHubStrip.hidden && getComputedStyle(mapHubStrip).display !== "none";
+  const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--edge-gap")) || 8;
+  const extra = shown ? Math.round(mapHubStrip.offsetHeight + gap) : 0;
+  if (extra === topExtraPx) return;
+  topExtraPx = extra;
+  document.documentElement.style.setProperty("--top-extra", `${extra}px`);
+  try { fitFindPanel(); } catch { /* the search panel is not set up yet */ }
 }
-if (window.ResizeObserver) new ResizeObserver(syncBarExtra).observe(mapHubStrip);
-document.fonts?.ready.then(syncBarExtra);
+if (window.ResizeObserver) new ResizeObserver(syncTopExtra).observe(mapHubStrip);
+document.fonts?.ready.then(syncTopExtra);
 
 // Vehicles report their true position, always — nothing here nudges a badge
 // away from where it actually is. What it does instead is decide which
@@ -2370,6 +2396,20 @@ const findInput = document.getElementById("map-find-input");
   map.zoomControl?.setPosition("bottomright"); // last, so it sits on top of the column
 }
 document.getElementById("map-find-close").addEventListener("click", () => setFindOpen(false));
+
+// The station boxes fold when something else is picked and open again when it is closed.
+let hubsFolded = false;
+function syncHubFold() {
+  const now = topOther();
+  if (now === hubsFolded) return;
+  hubsFolded = now;
+  if (!now && foldOpenHub) { expandedHubs.delete(foldOpenHub); foldOpenHub = null; } // restored: all open again
+  if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
+}
+const foldWatcher = new MutationObserver(syncHubFold);
+foldWatcher.observe(findPanel, { attributes: true, attributeFilter: ["hidden"] });
+foldWatcher.observe(cardEl, { attributes: true, attributeFilter: ["hidden"] });
+foldWatcher.observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
 // The phone's keyboard covers the lower part of the screen without changing the page's height. The panel is
 // held to what the visual viewport shows below its top edge, so the results scroll above the keyboard.

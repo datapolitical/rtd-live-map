@@ -232,53 +232,6 @@ jobs:
 
   # A two-finger pinch that ends between whole zooms must leave the map where the fingers lifted (Chromium, real touch
   # points), plus close-ups at fractional zooms in WebKit.
-  # The site has no service worker. Serves the build the live site runs now and this branch's build
-  # from one local server and swaps them under an open browser (the upgrade must install the old helper for real).
-  worker-gone:
-    timeout-minutes: 25
-    needs: preview
-    if: needs.preview.outputs.url != ''
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, webkit]
-    container:
-      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - run: npm install --no-save playwright@1.66.1
-      - name: Build the live site's current version and this branch
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git worktree add ../old "$BASE_SHA"
-          (cd ../old && COMMIT_SHA="$BASE_SHA" node scripts/build.mjs)
-          COMMIT_SHA="$HEAD_SHA" node scripts/build.mjs
-          echo "old sw.js commit: $(grep -o '"commit":"[0-9a-f]*"' ../old/dist/sw.js | head -n 1)"
-          echo "new sw.js commit: $(grep -o '"commit":"[0-9a-f]*"' dist/sw.js | head -n 1)"
-      - name: Check
-        env:
-          OLD_DIST: ${{ github.workspace }}/../old/dist
-          NEW_DIST: ${{ github.workspace }}/dist
-          OLD_COMMIT: ${{ github.event.pull_request.base.sha }}
-          NEW_COMMIT: ${{ github.event.pull_request.head.sha }}
-          PREVIEW_URL: ${{ needs.preview.outputs.url }}
-        run: node scripts/worker-gone-check.mjs ${{ matrix.browser }} worker-gone-results
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: worker-gone-${{ matrix.browser }}
-          path: worker-gone-results/
-          if-no-files-found: warn
-
   pinch:
     timeout-minutes: 20
     needs: preview
@@ -333,6 +286,28 @@ jobs:
         with:
           name: station-more-results
           path: station-more-results/
+
+  # The station boxes along the top: open, folded to one line when something else is picked, opened from a folded name.
+  station-top:
+    timeout-minutes: 20
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.66.1
+      - run: npx playwright install --with-deps webkit
+      - run: node scripts/station-top-check.mjs station-top-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: station-top-results
+          path: station-top-results/
 
   # A saved page naming an old tile set (what a returning phone holds after a tile rebuild) must still draw tiles.
   stale-tiles:

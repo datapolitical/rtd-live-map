@@ -52,11 +52,23 @@ test("the box's font is 16px or more, so iOS does not zoom the page", () => {
   assert.ok(Number(/font-size:\s*(\d+)px/.exec(rule)[1]) >= 16);
 });
 
-test("the stations, a route and a vehicle share one place along the bottom, one at a time", () => {
+test("a route and a vehicle share one place along the bottom, one at a time; the stations sit along the top", () => {
   const shared = /(?:^|\n)\.vehicle-card,\n\.map-hub-strip,\n\.map-find-chip\s*\{([^}]*)\}/.exec(css)[1];
   assert.match(shared, /bottom:\s*calc\(env\(safe-area-inset-bottom\)/);
-  for (const [, rule] of css.matchAll(/(?:^|\n)\.(?:vehicle-card|map-hub-strip|map-find-chip)\s*\{([^}]*)\}/g)) if (rule !== shared) assert.doesNotMatch(rule, /(?:^|\n)\s*(?:top|bottom|left|right|width):/, "none of the three moves itself");
-  assert.match(css, /body:has\(\.vehicle-card:not\(\[hidden\]\)\) \.map-hub-strip,\nbody:has\(\.vehicle-card:not\(\[hidden\]\)\) \.map-find-chip,/);
+  for (const [, rule] of css.matchAll(/(?:^|\n)\.(?:vehicle-card|map-find-chip)\s*\{([^}]*)\}/g)) if (rule !== shared) assert.doesNotMatch(rule, /(?:^|\n)\s*(?:top|bottom|left|right|width):/, "neither moves itself");
+  const strip = /(?:^|\n)\.map-hub-strip\s*\{([^}]*)\}/g;
+  const own = [...css.matchAll(strip)].map((m) => m[1]).filter((r) => r !== shared).join("\n");
+  assert.match(own, /top:\s*calc\(env\(safe-area-inset-top\) \+ var\(--edge-gap\)\)/, "the station boxes clear the top safe area");
+  assert.match(own, /bottom:\s*auto/);
+  assert.match(css, /body:has\(\.vehicle-card:not\(\[hidden\]\)\) \.map-find-chip \{/);
+  // what hangs below the boxes follows them
+  assert.match(css, /\.map-status \{[^}]*top:\s*calc\(env\(safe-area-inset-top\) \+ var\(--edge-gap\) \+ var\(--top-extra, 0px\)\)/);
+  assert.match(css, /\.map-find-panel \{[^}]*top:\s*calc\(env\(safe-area-inset-top\) \+ var\(--edge-gap\) \+ var\(--top-extra, 0px\)\)/);
+});
+
+test("the folded station names are real buttons at least 44px tall", () => {
+  assert.match(mapJs, /<button type="button" class="map-hub-fold" data-hub-fold=[^>]*aria-expanded="false"/);
+  assert.match(css, /\.map-hub-fold \{[^}]*min-height:\s*44px/);
 });
 
 test("opening focuses the box inside the tap, before the search code is loaded, and puts the gear panel away", () => {

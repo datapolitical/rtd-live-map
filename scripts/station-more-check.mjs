@@ -1,4 +1,4 @@
-// The station box at the bottom wraps each station's badges onto as many rows as they need, so every vehicle in the count
+// The station box along the top wraps each station's badges onto as many rows as they need, so every vehicle in the count
 // is visible; one row is as tall as ever (54px) and several stations side by side are as tall as the tallest needs.
 // WebKit, scripted feed, at 375, 402 and 430 wide, one, two and three stations showing, and 0, 3, 7, 11 and 15 vehicles per
 // station: badges visible equal the count, none is clipped or overlaps another, the box clears the buttons, the credit and
@@ -72,7 +72,7 @@ const read = (page) => page.evaluate(() => {
   return {
     hidden: strip.hidden, picked: strip.classList.contains("map-hub-strip-picked"), strip: r(strip), height: strip.getBoundingClientRect().height,
     scroll: strip.scrollHeight, client: strip.clientHeight, mapHeight: document.getElementById("map").getBoundingClientRect().height,
-    extra: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-extra")) || 0, controls,
+    extra: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top-extra")) || 0, controls,
     sections: [...strip.querySelectorAll(".map-hub-section")].map((sec) => {
       const items = [...sec.querySelectorAll(".map-hub-vehicle")];
       return {
@@ -97,7 +97,8 @@ function judge(tag, d, n, { capped = false } = {}) {
   const rows = Math.max(...d.sections.map((s) => new Set(s.boxes.map((b) => Math.round(b.t))).size));
   if (rows === 1 && Math.abs(d.height - ONE_ROW_PX) > 0.5) fail(`${tag}: one row, but the box is ${d.height}px, not ${ONE_ROW_PX}`);
   if (rows > 1 && d.height <= ONE_ROW_PX) fail(`${tag}: ${rows} rows but the box is only ${d.height}px`);
-  if (!capped && Math.abs(d.extra - Math.max(0, d.height - ONE_ROW_PX)) > 1) fail(`${tag}: --bar-extra is ${d.extra}px, the box is ${d.height}px`);
+  if (Math.abs(d.extra - (d.height + 8)) > 1) fail(`${tag}: --top-extra is ${d.extra}px, the box is ${d.height}px`);
+  if (d.strip.t > 20) fail(`${tag}: the box is not along the top (it starts ${d.strip.t}px down)`);
   if (d.height > d.mapHeight * 0.44 + 1) fail(`${tag}: the box (${d.height}px) is over 44% of the map (${d.mapHeight}px)`);
   for (const c of d.controls) if (hit(c, d.strip)) fail(`${tag}: ${c.name} overlaps the box`);
   return rows;
@@ -114,7 +115,7 @@ for (const width of [375, 402, 430]) for (const stations of [1, 2, 3]) for (cons
   const want = n < 3 && stations === 3 ? 0 : stations; // Decatur-Federal appears from 3 vehicles
   if (d.sections.length !== want) fail(`${tag}: ${d.sections.length} station boxes, expected ${want}`);
   const rows = judge(tag, d, n);
-  console.log(`${tag}: ${rows} row(s), box ${d.height}px, buttons up ${d.extra}px`);
+  console.log(`${tag}: ${rows} row(s), box ${d.height}px, what hangs below starts ${d.extra}px down`);
   // A tap on the station (its heading) still opens its larger list, with every vehicle.
   await page.locator(".map-hub-section .map-hub-heading").first().tap();
   await page.waitForFunction(() => document.getElementById("map-hub-strip").classList.contains("map-hub-strip-picked"), null, { timeout: 5000 }).catch(() => fail(`${tag}: a tap on the station did not open its list`));
@@ -132,7 +133,7 @@ for (const width of [375, 402, 430]) for (const stations of [1, 2, 3]) for (cons
     const d = await read(page);
     judge(`7-5-7 at ${n}`, d, n);
     heights[`${n}#${Object.keys(heights).length}`] = d.height;
-    console.log(`7-5-7: ${n} vehicles -> box ${d.height}px, buttons up ${d.extra}px`);
+    console.log(`7-5-7: ${n} vehicles -> box ${d.height}px, what hangs below starts ${d.extra}px down`);
   }
   const [a, b, c] = Object.values(heights);
   if (a !== c) fail(`7-5-7: back at 7 the box is ${c}px, it was ${a}px`);
