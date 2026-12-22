@@ -22,7 +22,8 @@ const lon = (x, z) => (x / 2 ** z) * 360 - 180;
 const tx = (lo) => ((lo + 180) / 360) * 2 ** 17, ty = (la) => ((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * 2 ** 17;
 const ux = tx(-105.0), uy = ty(39.7527); // Union Station
 const mid = list.reduce((b, t) => (Math.hypot(t.x - ux, t.y - uy) < Math.hypot(b.x - ux, b.y - uy) ? t : b), list[0]);
-const edge = list.find((t) => t.x % 2 === 0 && !have.has((t.x + 1) * 131072 + t.y) && have.has((t.x - 1) * 131072 + t.y) && have.has(t.x * 131072 + t.y + 1) && have.has(t.x * 131072 + t.y - 1)) || list[0];
+const edgeOk = (t) => t.x % 2 === 0 && !have.has((t.x + 1) * 131072 + t.y) && have.has((t.x - 1) * 131072 + t.y) && have.has(t.x * 131072 + t.y + 1) && have.has(t.x * 131072 + t.y - 1);
+const edge = list.filter(edgeOk).reduce((b, t) => (Math.hypot(t.x - ux, t.y - uy) < Math.hypot(b.x - ux, b.y - uy) ? t : b)); // the one nearest Union Station, inside the map's bounds
 const MID = [lat(mid.y + 0.5, 17), lon(mid.x + 0.5, 17)];
 const EDGE = [lat(edge.y + 0.5, 17), lon(edge.x + 1, 17)]; // the line between the last covered tile and the missing one
 console.log("mid", MID, "edge", EDGE);
