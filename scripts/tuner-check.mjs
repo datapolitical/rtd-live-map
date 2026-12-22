@@ -57,6 +57,24 @@ const shot = (page, name) => page.screenshot({ path: path.join(outDir, name) });
     await page.click("#dt-toggle"); await settled(page); await shot(page, "best-z15-panel-collapsed.png");
     expect(await page.evaluate(() => document.getElementById("dt-panel").offsetHeight === 0), "the panel did not collapse");
     await page.click("#dt-toggle"); await settled(page);
+    // every vehicle in view is drawn, and drawn where it is, zoomed out as well as in
+    for (const z of [13, 14, 15, 16]) {
+      await page.evaluate((zoom) => { const m = window.__tuner.map; m.jumpTo({ zoom: m.getZoom() + zoom - window.__tuner.leafletZoom() }); }, z);
+      await settled(page);
+      const drawn = await page.evaluate(() => {
+        const t = window.__tuner, box = t.map.getContainer().getBoundingClientRect();
+        const inside = (x, y) => x >= 0 && y >= 0 && x <= box.width && y <= box.height;
+        const expected = t.vehicles.filter((v) => Number.isFinite(v.lat) && Number.isFinite(v.lng)).filter((v) => { const at = t.map.project([v.lng, v.lat]); return inside(at.x, at.y); }).length;
+        const shown = [...document.querySelectorAll(".maplibregl-marker")].filter((el) => { const r = el.getBoundingClientRect(); return inside(r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top); }).length;
+        return { zoom: t.leafletZoom(), expected, shown, worstOffset: Math.round(t.worstMarkerOffset * 10) / 10 };
+      });
+      console.log(`vehicles z${z}: ${JSON.stringify(drawn)}`);
+      expect(Math.abs(drawn.zoom - z) < 0.01, `asked for zoom ${z}, got ${drawn.zoom}`);
+      expect(Math.abs(drawn.shown - drawn.expected) <= 1, `zoom ${z}: ${drawn.shown} vehicles on screen, ${drawn.expected} expected`);
+      expect(drawn.worstOffset <= 2, `zoom ${z}: a vehicle is drawn ${drawn.worstOffset}px from its place`);
+      await shot(page, `vehicles-z${z}.png`);
+    }
+    await page.click('[data-zoom="15"]'); await settled(page);
     // places
     for (const id of ["colfax", "highland"]) { await page.click(`[data-place="${id}"]`); await settled(page); await shot(page, `best-z15-${id}.png`); }
     await page.click('[data-place="downtown"]'); await settled(page);

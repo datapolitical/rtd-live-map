@@ -283,7 +283,9 @@ function drawVehicles() {
     if (!Number.isFinite(v.lat) || !Number.isFinite(v.lng)) continue;
     if (v.lat < b.getSouth() - padLat || v.lat > b.getNorth() + padLat || v.lng < b.getWest() - padLng || v.lng > b.getEast() + padLng) continue;
     const el = document.createElement("div");
-    el.style.cssText = `width:${BOX}px;height:${BOX}px;position:relative`;
+    // No position here: MapLibre's own class makes the marker absolute. An inline "relative" beats it, and each marker is then
+    // pushed down by the height of all those before it.
+    el.style.cssText = `width:${BOX}px;height:${BOX}px`;
     el.innerHTML = badgeHtml(v);
     markers.push(new window.maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([v.lng, v.lat]).addTo(map));
   }
@@ -311,6 +313,14 @@ if (!clean) {
 }
 window.__tuner = Object.defineProperties(window.__tuner || {}, Object.getOwnPropertyDescriptors({
   get map() { return map; }, get settings() { return settings; }, get errors() { return errors; }, get timings() { return timings; }, get vehicles() { return vehicles; }, get markers() { return markers.length; },
+  // How far the worst-placed badge is from where its vehicle is on the map, in CSS px.
+  get worstMarkerOffset() {
+    const box = map.getContainer().getBoundingClientRect();
+    return markers.reduce((worst, m) => {
+      const at = map.project(m.getLngLat()), r = m.getElement().getBoundingClientRect();
+      return Math.max(worst, Math.hypot(r.left + r.width / 2 - box.left - at.x, r.top + r.height / 2 - box.top - at.y));
+    }, 0);
+  },
   get latest() { return latest; }, get held() { return held; }, set, link, text: currentText, leafletZoom,
   styleNow: () => map.getStyle()
 }));
