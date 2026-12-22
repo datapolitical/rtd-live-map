@@ -26,7 +26,9 @@ export function vehicleDestinationLabel(vehicle) {
 }
 
 export function freeRideMapPosition(vehicle, resolveTarget = (value) => value?.freeRideTarget) {
-  if (vehicle?.routeId !== "FREE" || !Number.isFinite(vehicle?.lat) || !Number.isFinite(vehicle?.lng)) {
+  // RTD's own FREE route, or a bus with no route the relay guesses is a FreeRide (the caller says whether it knows the end).
+  const freeRide = vehicle?.routeId === "FREE" || (!vehicle?.routeId && vehicle?.inferredRouteId === "FREE");
+  if (!freeRide || !Number.isFinite(vehicle?.lat) || !Number.isFinite(vehicle?.lng)) {
     return [vehicle?.lat, vehicle?.lng];
   }
 

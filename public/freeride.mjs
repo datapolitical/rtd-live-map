@@ -27,6 +27,18 @@ export function targetFromHeadsign(headsign) {
   return null;
 }
 
+/**
+ * The end a FreeRide is heading for from RTD's service direction name: eastbound trips end at Civic
+ * Center and westbound ones at Union Station (live rows: "Eastbound" with the headsign "Free MallRide
+ * Civic Center"). null when the name says neither.
+ */
+export function targetFromDirectionName(directionName) {
+  const text = typeof directionName === "string" ? directionName.toLowerCase() : "";
+  if (text.includes("east")) return "civic";
+  if (text.includes("west")) return "union";
+  return null;
+}
+
 /** Remembers each FREE vehicle's recent positions between relay updates. */
 export function createFreeRideTracker() {
   const history = new Map(); // vehicle id -> { samples, target }

@@ -11,6 +11,7 @@
   --soon: #d8a35c;
   --scheduled-bg: #250b09;
   --scheduled-line: rgba(211, 75, 54, 0.48);
+  --guess-ring: #ff8a1f; /* the ring around every vehicle the relay is guessing about */
 }
 
 /* Self-hosted so the map renders the same everywhere and needs no font host.
@@ -1063,14 +1064,45 @@ body.map-page {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
-/* A bus RTD's feed has no trip for, matched to a scheduled route by
-   src/trip-inference.mjs. Same route colour as a real assignment, but a dashed
-   outline (border width unchanged, so BADGE_CHROME_PX still predicts the box)
-   marks it as a likely match, not RTD's assignment. */
-.vehicle-inferred .vehicle-badge {
-  border-style: dashed;
-  border-color: #0b0a09;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+/* A vehicle RTD's feed has no route for, which the relay guesses about (inferredRouteId, no route): the
+   marker it would have anyway (the route's badge, the FreeRide circle, or the plain unassigned marker while the
+   FreeRide's end is not known) with an orange ring added outside its own border. Every guessed vehicle has the
+   ring and no other has it. The ring is its own element, so the uncertain look (faded, dashed badge) and the
+   fade for other routes leave it alone, and it sits outside the selection rings when the marker is selected.
+   It takes no room in the layout, so BADGE_CHROME_PX and the badge box are unchanged. */
+.vehicle-inferred .vehicle-badge-shell::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: -2px;
+  box-sizing: border-box;
+  border: 2px solid var(--guess-ring);
+  border-radius: 13px;
+  pointer-events: none;
+}
+
+.vehicle-inferred.vehicle-selected .vehicle-badge-shell::before {
+  inset: -6px;
+  border-radius: 17px;
+}
+
+.vehicle-inferred .vehicle-freeride-bearing::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  border: 2px solid var(--guess-ring);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.vehicle-inferred.vehicle-selected .vehicle-freeride-bearing::after {
+  width: 22px;
+  height: 22px;
 }
 
 .vehicle-card-inference {
@@ -1080,8 +1112,14 @@ body.map-page {
   color: var(--muted);
 }
 
-.map-hub-badge-inferred {
-  border-style: dashed;
+/* The hub listing's guessed vehicles: the same orange ring, outside the badge's or circle's own border. */
+.map-hub-guessed {
+  margin: 0 1px;
+  box-shadow: 0 0 0 2px var(--guess-ring);
+}
+
+.map-hub-badge.map-hub-guessed {
+  box-shadow: 0 0 0 2px var(--guess-ring), 0 1px 2px rgba(0, 0, 0, 0.55);
 }
 
 .vehicle-badge-shell {

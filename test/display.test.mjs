@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_COLOUR, DELAY_COLOURS, DIM_COLOUR, NO_ROUTE_COLOUR, badgeStyle, cardHeadHtml, delayBand, delayText, destinationLabel,
-  displayRouteId, inferenceEvidenceText, inferredRouteOf, isRail, lightState, routeColours, routeLineLatLngs, routeLongName, routeNamesFrom
+  displayRouteId, guessedFreeRideEnd, inferenceEvidenceText, inferredRouteOf, isGuessed, isRail, lightState, markerLook, routeColours, routeLineLatLngs, routeLongName, routeNamesFrom
 } from "../public/display.mjs";
 import { ROUTE_COLOURS } from "../public/routes.mjs";
 
@@ -34,12 +34,12 @@ test("route names come from the relay's table by id; the page's list is only a f
   assert.deepEqual(routeColours("ZZ9"), DEFAULT_COLOUR, "an unknown route: default colour (its name would still come from the relay)");
 });
 
-test("inferred display: the likely route with a question mark, outlined as a guess; a real route is never overwritten", () => {
+test("inferred display: the likely route as its own label, flagged as a guess; a real route is never overwritten", () => {
   const v = guessed();
   assert.equal(inferredRouteOf(v), "101E");
   assert.equal(displayRouteId(v), "101E");
   const style = badgeStyle(v);
-  assert.equal(style.label, "101E?");
+  assert.equal(style.label, "101E", "no trailing question mark: the page rings guesses in orange instead");
   assert.equal(style.inferred, true);
   assert.equal(badgeStyle(bus()).label, "15");
   assert.equal(badgeStyle(bus()).inferred, false);
@@ -103,7 +103,7 @@ test("delay colours: the option swaps the badge colour for the band's; the label
   assert.equal(badgeStyle(bus({ delayMin: 6 })).color, routeColours("15").color, "option off: the route colour");
   assert.equal(badgeStyle(bus({ routeId: "", delayMin: 6 }), { byDelay: true }).color, NO_ROUTE_COLOUR.color, "a bus with no route stays the no-route colour");
   const inferred = badgeStyle(guessed({ delayMin: 3 }), { byDelay: true });
-  assert.equal(inferred.label, "101E?");
+  assert.equal(inferred.label, "101E");
   assert.equal(inferred.color, DELAY_COLOURS.late.color);
 });
 
@@ -170,4 +170,50 @@ test("status bar words: age always, reconnecting when the socket is down, never 
   const down = statusPill({ ageSeconds: 2, socketDown: true, shown: 5, total: 5 });
   assert.equal(down.text, "Retrying…");
   assert.equal(down.state, "error");
+});
+
+// --- Guessed vehicles: the orange ring and the FreeRide circle ---------------------------------------------
+
+const guessedFree = (extra = {}) => guessed({ inferredRouteId: "FREE", inferredHeadsign: "Free MallRide Union Station", directionName: "Unknown", freeRideTarget: "", ...extra });
+
+test("a vehicle is guessed when RTD sent no route and the relay named one; a known trip or RTD's route never is", () => {
+  assert.equal(isGuessed(guessed()), true);
+  assert.equal(isGuessed(guessedFree()), true);
+  assert.equal(isGuessed(bus()), false);
+  assert.equal(isGuessed(bus({ routeId: "", inferredRouteId: "" })), false, "an unassigned vehicle is not a guess");
+  assert.equal(isGuessed(bus({ inferredRouteId: "20" })), false, "the feed's route wins over a leftover guess");
+  assert.equal(isGuessed({ ...bus({ routeId: "E", tripId: "E1" }), knownTrip: true }), false, "a trip the relay knows from another feed carries RTD's route");
+  assert.equal(markerLook(bus({ routeId: "FREE" }), { freeTarget: "union" }).inferred, false);
+});
+
+test("marker look: RTD's FREE is the circle for its end, never ringed", () => {
+  const look = markerLook(bus({ routeId: "FREE" }), { freeTarget: "civic" });
+  assert.deepEqual([look.freeRide, look.freeTarget, look.inferred], [true, "civic", false]);
+});
+
+test("marker look: a guessed FreeRide whose end the relay named is the same circle, ringed", () => {
+  const v = guessedFree({ freeRideTarget: "union" });
+  assert.equal(guessedFreeRideEnd(v), "union");
+  const look = markerLook(v, { freeTarget: guessedFreeRideEnd(v) });
+  assert.deepEqual([look.freeRide, look.freeTarget, look.inferred], [true, "union", true]);
+  const civic = guessedFree({ freeRideTarget: "civic" });
+  assert.deepEqual([markerLook(civic, { freeTarget: guessedFreeRideEnd(civic) }).freeTarget, markerLook(civic, { freeTarget: "civic" }).inferred], ["civic", true]);
+});
+
+test("marker look: a guessed FreeRide with no end yet is the plain unassigned marker, still ringed (works with a relay that sends no end)", () => {
+  for (const target of [{ freeRideTarget: "" }, { freeRideTarget: undefined }, { freeRideTarget: "elsewhere" }]) {
+    const v = guessedFree(target);
+    assert.equal(guessedFreeRideEnd(v), "");
+    const look = markerLook(v, { freeTarget: "unknown" });
+    assert.deepEqual([look.freeRide, look.label, look.inferred, look.color], [false, "", true, NO_ROUTE_COLOUR.color]);
+    assert.equal(markerLook(v, { freeTarget: "unknown", byDelay: true }).label, "");
+  }
+  assert.equal(guessedFreeRideEnd(guessed({ freeRideTarget: "union" })), "", "an end on a guess for another route means nothing");
+});
+
+test("marker look: any other guessed route keeps its badge and colour, ringed; delay colouring still applies", () => {
+  const look = markerLook(guessed());
+  assert.deepEqual([look.freeRide, look.label, look.inferred, look.color], [false, "101E", true, routeColours("101E").color]);
+  assert.equal(markerLook(guessed({ delayMin: 8 }), { byDelay: true }).color, DELAY_COLOURS.late.color);
+  assert.equal(markerLook(bus()).inferred, false);
 });
