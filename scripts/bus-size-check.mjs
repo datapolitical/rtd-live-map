@@ -34,7 +34,8 @@ async function open(scheme) {
   await useFixedFeed(context, page, rows);
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
-  await page.evaluate(([c]) => window.__leafletMap.setView(c, 16, { animate: false }), [LONE]);
+  // Fractional zooms as a finger leaves them (the page switches to this on the first touch).
+  await page.evaluate(([c]) => { window.__leafletMap.options.zoomSnap = 0; window.__leafletMap.setView(c, 16, { animate: false }); }, [LONE]);
   await page.waitForFunction(() => document.querySelectorAll(".vehicle-marker-wrap .vehicle-badge").length >= 5, null, { timeout: 30_000 });
   return { context, page };
 }
