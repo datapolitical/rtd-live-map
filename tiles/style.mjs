@@ -6,7 +6,7 @@
 const z = (n) => n - 1;
 const ramp = (base, stops) => ["interpolate", ["exponential", base], ["zoom"], ...stops.flatMap(([zoom, v]) => [z(zoom), v])];
 
-const PALETTES = {
+export const PALETTES = {
   // Light follows OpenStreetMap's standard style: motorway pink-red, trunk salmon, primary orange, secondary yellow,
   // tertiary and residential white with gray casings, each class with a darker casing.
   light: {
@@ -37,12 +37,12 @@ const PALETTES = {
     rail: "#3d3a45", railTie: "#000000", lightRail: "#7a5fb0", lightRailTie: "#000000", railScale: 0.65,
     labelRoad: "#ffffff", labelHighway: "#ffffff", halo: "#000000", haloSoft: "#000000", haloW: 1.1, haloBlur: 0, streetFontLocal: "Noto Sans Medium", labelBoost: 1.75,
     place: "#9a9a9a", neighbourhood: "#8a8a8a", poi: "#8a8a8a", waterLabel: "#5f8db8", parkLabel: "#5e8a68", stationLabel: "#7a5fb0", station: "#7a5fb0",
-    stop: "#6b6b6b", stopLine: "#000000", stopScale: 0.8, dimStation: true
+    stop: "#6b6b6b", stopLine: "#ffffff", stopScale: 0.8, dimStation: true, stopsUnderNames: true
   }
 };
 
-export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
-  const c = PALETTES[name];
+export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette }) {
+  const c = palette || PALETTES[name];
   const notTunnel = ["!", ["has", "is_tunnel"]];
   const minZoomOk = ["<=", ["get", "min_zoom"], ["+", ["zoom"], 0.5]];
   const kd = ["coalesce", ["get", "kind_detail"], ""];
@@ -119,6 +119,15 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
     };
   });
 
+  // Bus stops: small round dots from the GTFS feed at zoom 15 and 16 only. A circle layer takes no part in label
+  // collision. The dark palette draws them under every name (stopsUnderNames), so a dot never covers a letter.
+  const busStops = {
+    id: "bus-stops", type: "circle", source: "stops", minzoom: z(15), filter: ["==", ["get", "kind"], "bus"],
+    paint: {
+      "circle-radius": ramp(1.5, [[15, 1.7 * (c.stopScale || 1)], [16, 2.8 * (c.stopScale || 1)], [18, 4 * (c.stopScale || 1)]]), "circle-color": c.stop,
+      "circle-stroke-color": c.stopLine, "circle-stroke-width": ramp(1.5, [[15, 0.5], [16, 0.9]])
+    }
+  };
   const layers = [
     { id: "background", type: "background", paint: { "background-color": c.land } },
     { id: "urban", type: "fill", source: "pm", "source-layer": "landcover", filter: ["==", ["get", "kind"], "urban_area"], paint: { "fill-color": c.urban } },
@@ -161,6 +170,7 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
     ...roads,
     line("light-rail", ["all", ["==", ["get", "kind"], "rail"], isLight], c.lightRail, ramp(1.4, [[9, 0.8], [12, 1.4], [14, 2.2], [16, 3.4], [18, 6]].map(([a, b]) => [a, b * (c.railScale || 1)])), 9),
     line("light-rail-ties", ["all", ["==", ["get", "kind"], "rail"], isLight], c.lightRailTie, ramp(1.4, [[13, 0], [14, 0.7], [16, 1.2], [18, 2]]), 13, { paint: { "line-dasharray": [2, 3] } }),
+    ...(stopsUrl && c.stopsUnderNames ? [busStops] : []),
     // Names. The layers placed later win collisions: area and place names first, then street names, then stations.
     {
       id: "places", type: "symbol", source: "pm", "source-layer": "places", maxzoom: z(14),
@@ -209,20 +219,14 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl }) {
       layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-letter-spacing": 0.05, "symbol-spacing": 300, "text-padding": 1, "text-max-angle": 45 },
       paint: { "text-color": c.waterLabel, "text-halo-color": c.haloSoft, "text-halo-width": 1.3 }
     },
-    // Stops: rail stations are squares (drawn by the renderer's styleimagemissing hook), no names; bus stops are small
-    // round dots from the GTFS feed at zoom 15 and 16 only. Placed last.
+    // Stops: rail stations are squares (drawn by the renderer's styleimagemissing hook), no names. Placed last; the bus
+    // stop dots come last too, except where the palette puts them under the names.
     {
       id: "station-squares", type: "symbol", source: "pm", "source-layer": "pois", minzoom: z(13),
       filter: ["any", stopPlatform, ["all", ["==", ["get", "kind"], "station"], hasName]],
       layout: { "icon-image": `square:${c.station}${c.dimStation ? ":dim" : ""}`, "icon-size": 1, "icon-allow-overlap": true, "icon-ignore-placement": true }
     },
-    ...(stopsUrl ? [{
-      id: "bus-stops", type: "circle", source: "stops", minzoom: z(15), filter: ["==", ["get", "kind"], "bus"],
-      paint: {
-        "circle-radius": ramp(1.5, [[15, 1.7 * (c.stopScale || 1)], [16, 2.8 * (c.stopScale || 1)], [18, 4 * (c.stopScale || 1)]]), "circle-color": c.stop,
-        "circle-stroke-color": c.stopLine, "circle-stroke-width": ramp(1.5, [[15, 0.5], [16, 0.9]])
-      }
-    }] : [])
+    ...(stopsUrl && !c.stopsUnderNames ? [busStops] : [])
   ];
 
   return {

@@ -13,6 +13,7 @@ import { chromium } from "playwright";
 import sharp from "sharp";
 import { PMTiles } from "pmtiles";
 import { makeStyle } from "./style.mjs";
+import { variantPalette } from "./variants.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const coverageText = fs.readFileSync(path.join(here, "../public/tile-coverage.js"), "utf8");
@@ -129,7 +130,9 @@ async function renderCombo(styleName, dpr = DPR) {
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror", e.message));
   await page.goto(origin + "/");
-  const style = makeStyle(styleName, { tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json` });
+  // "var-<id>" is a dark-map variant (tiles/variants.mjs): the dark style with a changed palette.
+  const variant = styleName.startsWith("var-") ? variantPalette(styleName.slice(4)) : null;
+  const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json` });
   await page.evaluate(([s, n]) => window.setup(s, n), [style, size]);
   let done = 0;
   for (const meta of metas.values()) {

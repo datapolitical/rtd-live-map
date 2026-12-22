@@ -157,6 +157,39 @@ jobs:
           path: stale-z*.png
           if-no-files-found: ignore
 
+  # The dark map options page (/dark-options): every panel draws its variant's tiles and the live vehicles, panels build
+  # lazily; screenshots of a few panels for a human to look at.
+  dark-options:
+    timeout-minutes: 20
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1
+      - run: npx playwright install --with-deps webkit
+      - name: Wait for the preview domain to serve this deploy
+        run: |
+          for i in $(seq 1 30); do
+            curl -s "https://preview-live.chrisfnicholson.com/" | grep -q "$EXPECTED_COMMIT" && exit 0
+            sleep 10
+          done
+          echo "::error::the preview domain does not serve this commit"
+          exit 1
+        env:
+          EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha }}
+      - run: node scripts/dark-options-shots.mjs dark-options-shots
+        env:
+          PREVIEW_URL: https://preview-live.chrisfnicholson.com
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dark-options-shots
+          path: dark-options-shots/
+
   # Measurement only: the base map options page (/styles.html) in WebKit on the custom preview domain, where
   # range requests work, at three spots and zoom 13-16: first screen ms, KB and tiles for OSM and ours.
   styles:
