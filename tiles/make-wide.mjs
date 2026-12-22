@@ -22,14 +22,15 @@ export const DESKTOP = { w: 1920, h: 1080 };
 export const DOWNTOWN = { lat: 39.7455, lng: -104.9926 }; // where the map opens (public/early-map.js)
 export const WIDE_ZOOMS = [9, 10];
 
-// The dark wide tiles (zoom 9 and 10 only) are drawn on gray land, the page's own ground (--map-ground, #222326), so the
-// map does not end in black blocks on gray where tiles stop. Nothing else in the dark palette changes, and PALETTES.dark
-// itself is not touched: zoom 11 and up, and the light style, are drawn exactly as before.
-// "soft" is the alternative: a darker gray, nearer the black land of zoom 11 and up.
-export const WIDE_DARK_LAND = { gray: "#222326", soft: "#131416" };
+// The dark wide tiles (zoom 9 and 10 only) are drawn on a dark gray land, #131416, so the map does not end in black blocks
+// on the page's lighter ground (--map-ground, #222326) where tiles stop, and without the jump to black land at zoom 11.
+// Nothing else in the dark palette changes, and PALETTES.dark itself is not touched: zoom 11 and up, and the light style,
+// are drawn exactly as before. "gray" (#222326, the page ground itself) was tried and is kept only for comparison.
+export const WIDE_DARK_LAND = { soft: "#131416", gray: "#222326" };
+export const WIDE_DARK_DEFAULT = "soft";
 export const WIDE_DARK_MAXZOOM = 10;
-/** The dark palette for the wide tiles: PALETTES.dark with the land colour of the named variant (gray | soft). */
-export function wideDarkPalette(variant = "gray", zooms = WIDE_ZOOMS) {
+/** The dark palette for the wide tiles: PALETTES.dark with the land colour of the named variant (soft, the default | gray). */
+export function wideDarkPalette(variant = WIDE_DARK_DEFAULT, zooms = WIDE_ZOOMS) {
   if (!WIDE_DARK_LAND[variant]) throw new Error(`unknown wide dark variant ${variant}`);
   if (zooms.some((zoom) => zoom > WIDE_DARK_MAXZOOM)) throw new Error(`the wide dark land colour is for zoom ${WIDE_DARK_MAXZOOM} and below only`);
   return { ...PALETTES.dark, land: WIDE_DARK_LAND[variant] };

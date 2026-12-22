@@ -14,7 +14,7 @@ import sharp from "sharp";
 import { PMTiles } from "pmtiles";
 import { makeStyle } from "./style.mjs";
 import { variantPalette } from "./variants.mjs";
-import { wideDarkPalette } from "./make-wide.mjs";
+import { wideDarkPalette, WIDE_DARK_LAND as WIDE_VARIANTS } from "./make-wide.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const coverageText = fs.readFileSync(path.join(here, "../public/tile-coverage.js"), "utf8");
@@ -43,8 +43,8 @@ for (const t of wanted) {
   if (!metas.has(key)) metas.set(key, { z: t.z, mx: Math.floor(t.x / META), my: Math.floor(t.y / META), tiles: [] });
   metas.get(key).tiles.push(t);
 }
-// WIDE_DARK=gray|soft: the dark style is drawn on the wide set's land colour (tiles/make-wide.mjs); only for zoom 10 and below.
-const wideDark = process.env.WIDE_DARK ? wideDarkPalette(process.env.WIDE_DARK, [...new Set(wanted.map((t) => t.z))]) : null;
+// WIDE_DARK=1 (or a variant name): the dark style is drawn on the wide set's land colour, #131416 (tiles/make-wide.mjs); only for zoom 10 and below.
+const wideDark = process.env.WIDE_DARK ? wideDarkPalette(WIDE_VARIANTS[process.env.WIDE_DARK] ? process.env.WIDE_DARK : undefined, [...new Set(wanted.map((t) => t.z))]) : null;
 for (const [i, key] of [...metas.keys()].sort().entries()) if (i % shardCount !== shardIndex) metas.delete(key);
 console.log(`tiles in coverage: ${wanted.length}, meta renders in this shard (${shardIndex}/${shardCount}): ${metas.size}`);
 
