@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark; /* both are drawn here, so the browser must not recolour the page (Safari Adaptive Dark Mode) */
   --bg: #030303;
   --surface: #0b0a09;
   --surface-raised: #11100e;

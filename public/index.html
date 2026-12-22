@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <!-- The page has its own light and dark versions. Without this, Safari 27.3's Adaptive Dark Mode may recolour the badges. -->
+    <meta name="color-scheme" content="light dark" />
     <!-- Opens the relay socket now, before anything else loads; map.js adopts it (relay.mjs, createRelay).
          Its sha256 is in _headers; test/page.test.mjs fails when the two drift apart.
          It sits first in <head>, above every stylesheet, so a stylesheet never delays it. -->

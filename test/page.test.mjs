@@ -63,3 +63,11 @@ test("nothing private is in the tree", () => {
     }
   }
 });
+
+test("the page declares its own light and dark versions, so Safari's Adaptive Dark Mode leaves its colours alone", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const css = await readFile(new URL("../public/app.css", import.meta.url), "utf8");
+  if (!/<meta name="color-scheme" content="light dark"/.test(html)) throw new Error("index.html has no color-scheme meta tag");
+  if (!/^:root \{\s*color-scheme: light dark;/.test(css)) throw new Error("app.css does not set color-scheme on :root");
+});
