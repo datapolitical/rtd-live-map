@@ -515,8 +515,8 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   padding: 0 6px;
   border: 0;
   border-radius: 4px;
-  background: rgba(11, 10, 9, 0.75);
-  color: var(--muted);
+  background: rgba(11, 10, 9, 0.85);
+  color: var(--text);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
   font-size: 11px;
   line-height: var(--credit-height);

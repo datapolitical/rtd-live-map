@@ -182,6 +182,7 @@ jobs:
       - if: steps.gate.outputs.deploy == 'true'
         run: node scripts/deploy-gate.mjs verify-live https://live.chrisfnicholson.com "$GITHUB_SHA" 300
 
+  # The steps that wait for preview-live.chrisfnicholson.com run only for the branch that domain follows (tiles-prod).
   # Opens the preview in WebKit at phone widths and times the first vehicle and the tap to stops.
   # Skips when there is no preview (no secrets, so nothing was deployed).
   webkit:
@@ -200,6 +201,7 @@ jobs:
           commit: ${{ github.event.pull_request.head.sha }}
       - name: Wait for the preview domain to serve this deploy
         id: shots-wait
+        if: github.head_ref == 'tiles-prod'
         continue-on-error: true
         run: |
           for i in $(seq 1 30); do
@@ -215,7 +217,7 @@ jobs:
         env:
           PREVIEW_URL: https://preview-live.chrisfnicholson.com
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.head_ref == 'tiles-prod'
         with:
           name: map-shots
           path: map-shots/
@@ -263,7 +265,7 @@ jobs:
   stale-tiles:
     timeout-minutes: 15
     needs: preview
-    if: needs.preview.outputs.url != ''
+    if: needs.preview.outputs.url != '' && github.head_ref == 'tiles-prod'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -297,7 +299,7 @@ jobs:
   dark-options:
     timeout-minutes: 20
     needs: preview
-    if: needs.preview.outputs.url != ''
+    if: needs.preview.outputs.url != '' && github.head_ref == 'tiles-prod'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -331,7 +333,7 @@ jobs:
   tuner:
     timeout-minutes: 25
     needs: preview
-    if: needs.preview.outputs.url != ''
+    if: needs.preview.outputs.url != '' && github.head_ref == 'tiles-prod'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -370,7 +372,7 @@ jobs:
   styles:
     timeout-minutes: 30
     needs: preview
-    if: needs.preview.outputs.url != ''
+    if: needs.preview.outputs.url != '' && github.head_ref == 'tiles-prod'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -409,7 +411,7 @@ jobs:
   tilebench:
     timeout-minutes: 60
     needs: preview
-    if: needs.preview.outputs.url != ''
+    if: needs.preview.outputs.url != '' && github.head_ref == 'tiles-prod'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
