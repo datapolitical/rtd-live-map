@@ -80,38 +80,43 @@ const openPage = async (context, target = url) => {
 };
 
 // ---- 2. Chromium --------------------------------------------------------------------------------
-const browser = await chromium.launch();
+// Chromium may start a worker in parallel with a static-routed navigation (a warm-up it does on its own, before any
+// page script runs). The second pass turns that warm-up off, to tell it apart from the page starting the worker.
+const WARMUP_OFF = "--disable-features=ServiceWorkerStaticRouterStartServiceWorker,ServiceWorkerAutoPreload";
+async function chromiumPass(label, args, strict) {
+const browser = await chromium.launch({ args });
 report.chromium.version = browser.version();
+const R = (report.chromium[label] = {});
 try {
   const context = await browser.newContext({ viewport: { width: 402, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const swRequests = [];
   context.on("request", (r) => { if (/\/sw\.js(\?|$)/.test(r.url())) swRequests.push(Date.now()); });
   const first = await openPage(context);
   const mode = await first.evaluate(() => window.__openTest);
-  report.chromium.mode = mode;
+  R.mode = mode; report.chromium.mode = mode;
   const bar = await first.evaluate(() => document.getElementById("map-status").innerText.replace(/\s+/g, " "));
-  report.chromium.bar = bar;
+  R.bar = bar;
   if (!/^z\d+(\.\d)?[AB] · /.test(bar)) fail(`status bar does not start with the zoom and the A/B label: "${bar}"`);
 
   if (mode === "direct") {
     await sleep(3000);
     const regs = await first.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
     const controlled = await first.evaluate(() => !!navigator.serviceWorker.controller);
-    report.chromium.registrations = regs;
+    R.registrations = regs;
     if (regs !== 0 || controlled) fail(`A registered or is controlled by a service worker (registrations ${regs}, controlled ${controlled})`);
-    report.chromium.runs = [];
+    R.runs = [];
     for (let i = 0; i < 3; i++) {
       const p = await openPage(context);
-      report.chromium.runs.push(await p.evaluate(NAV));
+      R.runs.push(await p.evaluate(NAV));
       await p.close();
     }
   } else if (mode === "routes") {
     // Let the worker install and fill its caches: it registers after the first vehicles are drawn.
     await until(first, async () => { const r = await navigator.serviceWorker.getRegistration(); return !!(r && r.active); }, 40_000);
     await until(first, async () => (await caches.keys()).some((k) => k.startsWith("pages-")) && !!(await (await caches.open("route-status")).match("/route-status")), 20_000);
-    report.chromium.routeStatus = await first.evaluate(async () => (await (await (await caches.open("route-status")).match("/route-status")).text()));
-    console.log("route status", report.chromium.routeStatus);
-    if (!/"registered":true/.test(report.chromium.routeStatus)) fail(`the worker did not register its routes: ${report.chromium.routeStatus}`);
+    R.routeStatus = await first.evaluate(async () => (await (await (await caches.open("route-status")).match("/route-status")).text()));
+    console.log("route status", R.routeStatus);
+    if (!/"registered":true/.test(R.routeStatus)) fail(`the worker did not register its routes: ${R.routeStatus}`);
     await sleep(1500);
     await first.close();
 
@@ -122,7 +127,7 @@ try {
     cdp.on("ServiceWorker.workerVersionUpdated", (e) => { for (const v of e.versions) events.push({ at: Date.now(), status: v.runningStatus, version: v.versionId, script: v.scriptURL }); });
     await cdp.send("ServiceWorker.enable");
     await sleep(500);
-    report.chromium.runs = [];
+    R.runs = [];
     for (let i = 0; i < 3; i++) {
       await cdp.send("ServiceWorker.stopAllWorkers");
       for (let t = 0; t < 40; t++) { // wait until the last report for every version says stopped
@@ -138,16 +143,16 @@ try {
       await sleep(3000); // does the worker start later (after the vehicles), and when
       const started = events.filter((e) => e.status === "starting" || e.status === "running");
       const run = { ...nav, versionsStopped: stoppedSeen, workerStartedAt: started.length ? started[0].at - nav.firstVehicleWall : null, pageErrors: page.errors };
-      report.chromium.runs.push(run);
-      console.log(`run ${i + 1}`, JSON.stringify(run));
-      if (nav.workerFinalRouterSource !== "cache") fail(`run ${i + 1}: the page was not answered by the cache route (workerFinalRouterSource ${nav.workerFinalRouterSource}, matched ${nav.workerMatchedRouterSource})`);
+      R.runs.push(run);
+      console.log(`[${label}] run ${i + 1}`, JSON.stringify(run));
+      if (nav.workerFinalRouterSource !== "cache") fail(`[${label}] run ${i + 1}: the page was not answered by the cache route (workerFinalRouterSource ${nav.workerFinalRouterSource}, matched ${nav.workerMatchedRouterSource})`);
       if (!nav.controlled) fail(`run ${i + 1}: the page was not controlled by the worker`);
       if (nav.assetCount === 0 || (nav.assetsByRouterSource.cache || 0) < nav.assetCount) note(`run ${i + 1}: fingerprinted files by router source ${JSON.stringify(nav.assetsByRouterSource)}`);
-      if (started.length && started[0].at < nav.firstVehicleWall) fail(`run ${i + 1}: the worker started ${Math.round(nav.firstVehicleWall - started[0].at)} ms BEFORE the vehicles were drawn`);
+      if (started.length && started[0].at < nav.firstVehicleWall) (strict ? fail : note)(`[${label}] run ${i + 1}: the worker started ${Math.round(nav.firstVehicleWall - started[0].at)} ms before the vehicles were drawn (${started.map((e) => e.status).join(",")})`);
       if (!started.length && !events.length) note(`run ${i + 1}: the worker never started in the 3 s after the vehicles were drawn`);
       await page.close();
     }
-    report.chromium.updateRequestsForSwJs = swRequests.length;
+    R.updateRequestsForSwJs = swRequests.length;
 
     // Network off: the page, its files and its code must still come up from the caches.
     await context.setOffline(true);
@@ -156,8 +161,8 @@ try {
       await page.goto(url, { waitUntil: "commit" });
       await page.waitForFunction(() => window.__perf !== undefined && /^[0-9a-f]{7}$/.test((document.getElementById("map-build") || {}).textContent || ""), null, { timeout: 15_000 });
       const nav = await page.evaluate(NAV);
-      report.chromium.offline = { ...nav, title: await page.title() };
-      console.log("offline", JSON.stringify(report.chromium.offline));
+      R.offline = { ...nav, title: await page.title() };
+      console.log("offline", JSON.stringify(R.offline));
       if (nav.workerFinalRouterSource !== "cache") fail(`offline: workerFinalRouterSource is ${nav.workerFinalRouterSource}`);
       await page.close();
     } catch (error) {
@@ -167,9 +172,13 @@ try {
   } else fail(`unknown open test "${mode}"`);
   await context.close();
 } catch (error) {
-  fail(`Chromium check: ${error.message.split("\n")[0]}`);
+  fail(`Chromium check (${label}): ${error.message.split("\n")[0]}`);
 }
 await browser.close();
+}
+await chromiumPass("default", [], false);
+await chromiumPass("warmup-off", [WARMUP_OFF], true);
+
 
 // ---- 3. WebKit ----------------------------------------------------------------------------------
 {
@@ -204,6 +213,6 @@ await browser.close();
 await writeFile(path.join(outDir, "results.json"), JSON.stringify(report, null, 2));
 const lines = [`### Open test ${report.chromium.mode === "routes" ? "B (routes)" : "A (direct)"} - ${url}`, "", "```json", JSON.stringify({ headers: report.headers, chromium: report.chromium, webkit: report.webkit }, null, 1), "```", ""];
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
-console.log(JSON.stringify(report.chromium.runs || [], null, 1));
+
 if (report.failures.length) { console.log(`FAILED:\n${report.failures.join("\n")}`); process.exit(1); }
 console.log("open check passed");
