@@ -304,12 +304,21 @@ for (const mode of ["light", "dark"]) {
     await page.screenshot({ path: c.out("overlap"), clip: { x: 0, y: 140, width: WIDTH, height: 300 } });
     await page.evaluate(() => document.querySelectorAll(".guess-label").forEach((n) => n.remove()));
     // A red pill nothing covers can still be tapped, and the selected one comes to the front, then drops back.
-    const red = await page.evaluate(() => { let r = null; window.__leafletMap.eachLayer((l) => { if (l._vehicle?.id === "3108") { const b = l.getElement().querySelector(".vehicle-badge").getBoundingClientRect(); r = { x: b.left + b.width / 2, y: b.bottom - 3 }; } }); return r; });
+    const redPoint = () => page.evaluate(() => { let r = null; window.__leafletMap.eachLayer((l) => { if (l._vehicle?.id === "3108") { const b = l.getElement().querySelector(".vehicle-badge").getBoundingClientRect(); r = { x: b.left + b.width / 2, y: b.bottom - 3 }; } }); return r; });
+    const red = await redPoint();
     await page.mouse.click(red.x, red.y);
     await c.until(() => !document.getElementById("vehicle-card").hidden);
     await page.waitForTimeout(400);
     c.check(/3108/.test(await page.locator("#vehicle-card-body").innerText()) || /3108/.test(await page.locator("#vehicle-card").innerText()), "tapping the uncovered part of the red pill did not open its card");
     c.check((await topAt("3107", "3108")) === "3108", "the selected red pill did not come to the front");
+    // The same spot again steps to the vehicle under it, and once more back to the red one.
+    for (const id of ["3107", "3108"]) {
+      const again = await redPoint();
+      await page.mouse.click(again.x, again.y);
+      await page.waitForTimeout(500);
+      const card = await page.locator("#vehicle-card").innerText();
+      c.check(card.includes(id), `tapping the same spot again did not step to vehicle ${id}: ${card.slice(0, 60)}`);
+    }
     await page.click("#vehicle-card-close");
     await page.waitForTimeout(400);
     c.check((await topAt("3107", "3108")) === "3107", "the red pill did not drop back under the routed vehicle after it was deselected");
