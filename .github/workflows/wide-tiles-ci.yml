@@ -1,0 +1,78 @@
+name: wide-tiles-ci
+
+# BRANCH ONLY: runs on pushes to the branch wide-tiles and nowhere else; delete this file and .github/wide-tiles/ at merge.
+# Draws the wide tiles (tiles-wide.yml), builds the site into dist/ with them overlaid on the release's tiles (read only),
+# serves it inside the runner, runs the changed spacing check and takes screenshots. No deploy, no upload to the release.
+
+on:
+  push:
+    branches: [wide-tiles]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wide-tiles-ci
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test
+
+  tiles:
+    uses: ./.github/workflows/tiles-wide.yml
+
+  check:
+    needs: [test, tiles]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: tiles-wide
+          path: wide-artifact
+      - run: npm install --no-save playwright@1.66.1
+      - run: npx playwright install --with-deps webkit
+      - name: Build the sites
+        shell: bash
+        run: |
+          export COMMIT_SHA="$GITHUB_SHA"
+          node scripts/build.mjs public dist-lite
+          # today's site: the release's tiles only
+          node scripts/build.mjs public dist-base
+          sh scripts/fetch-tiles.sh dist-base
+          node scripts/inject-tile-index.mjs dist-base
+          # the same with the wide tiles overlaid
+          node scripts/build.mjs public dist
+          WIDE_TAR="$PWD/wide-artifact/tiles-wide.tar" sh scripts/fetch-tiles.sh dist
+          node scripts/inject-tile-index.mjs dist
+          grep -o '<meta name="tile-[a-z]*"' dist/index.html
+      - name: Numbers
+        shell: bash
+        run: node .github/wide-tiles/stats.mjs dist-base dist wide-artifact/wide-report.json wide-artifact/wide-out/wide-plan.json stats.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Checks and screenshots
+        shell: bash
+        run: .github/wide-tiles/run-checks.sh
+      - run: |
+          { echo '### Checks'; echo '```'; cat checks.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wide-tiles-results
+          path: |
+            out/
+            checks.txt
+            stats.json
