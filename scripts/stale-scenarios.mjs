@@ -4,6 +4,7 @@
 // Usage: PREVIEW_URL=https://... node scripts/stale-scenarios.mjs [outDir]
 // Exits non-zero when any assertion fails (the screenshots are for a human to look at as well).
 import { mkdir } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import path from "node:path";
 import { webkit } from "playwright";
 
@@ -25,8 +26,17 @@ const tripReply = (tripId) => ({ type: "trip", tripId, at: Date.now(), stops: [{
 const browser = await webkit.launch();
 let failed = false;
 
-async function scenario(name, { byConn = {} } = {}, body) {
+// `snapshot`: { message, delayMs } is what /live/snapshot answers (the early HTTP snapshot); the default is a 404, so the scenarios
+// that script the socket are not mixed with whatever the real relay holds.
+async function scenario(name, { byConn = {}, snapshot = null } = {}, body) {
   const context = await browser.newContext({ viewport: { width: 375, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  await context.route("**/live/snapshot*", async (route) => {
+    if (!snapshot) { await route.fulfill({ status: 404, contentType: "application/json", body: "{}" }); return; }
+    if (snapshot.delayMs) await new Promise((resolve) => setTimeout(resolve, snapshot.delayMs));
+    const text = Buffer.from(JSON.stringify(snapshot.message));
+    const gz = new URL(route.request().url()).searchParams.get("gz") === "1";
+    await route.fulfill({ status: 200, contentType: gz ? "application/octet-stream" : "application/json", headers: { "cache-control": "no-store" }, body: gz ? gzipSync(text) : text });
+  });
   const page = await context.newPage();
   const conns = [];
   const trips = [];
@@ -215,6 +225,32 @@ await scenario("unsupported-schema", {}, async (c) => {
   c.check(c.conns.length === 1, `the page kept reconnecting (${c.conns.length} sockets)`);
   c.check((await c.bar()) === "Reload page", "the bar changed back");
   await c.shot("reload");
+});
+
+// The early snapshot over HTTP goes through the same guards as the socket's frames.
+await scenario("http-snapshot-old", { snapshot: { message: snap(1, [row({ id: "1515", trip: "t1" })], { vehiclesAt: nowS() - 600 }) } }, async (c) => {
+  await c.page.waitForTimeout(3000);
+  c.check((await c.count(markers)) === 0, "a ten-minute-old HTTP snapshot was drawn");
+  c.check(!/^now$|updated just now/.test(await c.bar()), `the bar says live: ${await c.bar()}`);
+  c.push(snap(1, [row({ id: "2000", trip: "tx", at: nowS() - 5 })]));
+  await c.until((m) => document.querySelectorAll(m).length === 1 && document.getElementById("map-status-text").textContent === "now", markers);
+  await c.shot("socket-after-old-http");
+});
+
+await scenario("http-snapshot-fresh", { snapshot: { message: snap(1, [row({ id: "1515", trip: "t1", at: nowS() - 5 })]) } }, async (c) => {
+  await c.until((m) => document.querySelectorAll(m).length === 1, markers, 10_000);
+  const bar = await c.bar();
+  c.check(!/min old|Retrying|Reload/.test(bar), `a fresh HTTP snapshot reads as a problem: ${bar}`);
+  await c.shot("http-drawn");
+  c.push(snap(2, [row({ id: "1515", trip: "t1", at: nowS() - 3 }), row({ id: "2000", trip: "tx", lat: P.lat + 0.004, at: nowS() - 3 })]));
+  await c.until((m) => document.querySelectorAll(m).length === 2 && document.getElementById("map-status-text").textContent === "now", markers);
+});
+
+await scenario("http-snapshot-late", { snapshot: { message: snap(1, [row({ id: "9999", trip: "tz", at: nowS() - 5 })]), delayMs: 1800 }, byConn: { 1: (ws) => ws.send(JSON.stringify(snap(7, [row({ id: "1515", trip: "t1", at: nowS() - 3 }), row({ id: "2000", trip: "tx", lat: P.lat + 0.004, at: nowS() - 3 })]))) } }, async (c) => {
+  await c.until((m) => document.querySelectorAll(m).length === 2, markers);
+  await c.page.waitForTimeout(3000);
+  c.check((await c.count(markers)) === 2, `a late HTTP snapshot changed the markers: ${await c.count(markers)}`);
+  c.check(await c.page.evaluate(() => performance.getEntriesByName("snapshot-http-done").length === 1), "the HTTP snapshot never arrived, so nothing was tested");
 });
 
 await browser.close();

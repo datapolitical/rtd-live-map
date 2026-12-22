@@ -55,6 +55,7 @@ let socketDown = false;
 let needsReload = false; // the relay speaks a schema this page cannot read
 let lastVehiclesAtS = null; // `vehicles.at` of the newest relay state: epoch seconds of the newest vehicle data
 let lastDrawnCount = 0;
+let httpSnapshotAt = null; // performance.now() when the snapshot fetched over HTTP was drawn (null: the socket was first, or it failed)
 let firstMessageAt = null; // performance.now() of the first relay message this page saw
 let socketOpenAt = null; // performance.now() when the socket opened, when this page saw it open
 const PAGE_LOADED_AT = new Date();
@@ -2047,6 +2048,13 @@ const relay = createRelay({
     return message;
   },
   onTrip: onTripReply,
+  // The state just drawn came from the HTTP snapshot (relay.mjs offerSnapshot: readable, no socket state seen yet, vehicle data
+  // not old). It is dated by its own `vehicles.at` like every state, so the bar's data age is true; it is not the socket
+  // being alive, so the "updated" age and the watchdog wait for the socket's own first message.
+  onHttpSnapshot: () => {
+    if (httpSnapshotAt === null) httpSnapshotAt = performance.now();
+    renderStatus();
+  },
   // Called after the state (if any) was applied and drawn, so a frame that failed never reads as live.
   onAlive: () => {
     lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now();
@@ -2182,6 +2190,7 @@ function debugInfo(helper = null) {
     `page loaded: ${PAGE_LOADED_AT.toISOString()}`,
     `socket open: ${ms(socketOpenAt)} after navigation start${socketOpenAt == null ? " (already open when the page script ran, or never)" : ""}`,
     `first message: ${ms(firstMessageAt)} after navigation start`,
+    `http snapshot: ${httpSnapshotAt === null ? (early?.snap != null ? "arrived but the socket was first (dropped)" : "none (not arrived, or the relay has no endpoint yet)") : `drawn at ${ms(httpSnapshotAt)}`}, fetch ${ms(performance.getEntriesByName("snapshot-http-start", "mark")[0]?.startTime)} to ${ms(performance.getEntriesByName("snapshot-http-done", "mark")[0]?.startTime)}`,
     `first vehicles drawn: ${ms(perf.firstVehicle)} after navigation start`,
     `load: ${COLD_LOAD ? "COLD (no helper, no snapshot)" : "normal"}`,
     `snapshot on screen: ${snapshotAt === null ? "no" : `yes, saved ${new Date(snapshotAt).toISOString()}`}`,
