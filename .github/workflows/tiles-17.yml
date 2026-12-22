@@ -63,7 +63,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Zoom 17 tile list: the children of every zoom 16 tile
+      - name: Zoom 17 tile list, the children of every zoom 16 tile
         run: |
           node tiles/make-list17.mjs list17.json
           ls -l list17.json

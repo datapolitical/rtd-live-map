@@ -93,9 +93,7 @@ test("the zoom 17 style differs from the ordinary one only where the zoom 16 loo
 });
 
 import { execFileSync } from "node:child_process";
-import fs from "node:fs";
 import os from "node:os";
-import path from "node:path";
 test("the zoom 17 list is the four children of every zoom 16 tile", () => {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "l17-")), "list.json");
   execFileSync("node", ["tiles/make-list17.mjs", out]);
