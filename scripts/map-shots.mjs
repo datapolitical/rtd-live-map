@@ -14,7 +14,7 @@ const CENTER = [39.7502, -104.9962];
 const browser = await webkit.launch();
 for (const [scheme, zooms] of [["dark", [9, 10, 13, 14, 15, 16]], ["light", [9, 15]]]) {
   for (const zoom of zooms) {
-    const context = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, colorScheme: scheme });
+    const context = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, colorScheme: scheme, timezoneId: "America/Denver" });
     const page = await context.newPage();
     try {
       await page.addInitScript((c) => localStorage.setItem("rtd-map-last-place", JSON.stringify(c)), CENTER);
@@ -38,7 +38,7 @@ for (const [scheme, zooms] of [["dark", [9, 10, 13, 14, 15, 16]], ["light", [9, 
 for (const scheme of ["light", "dark"]) {
   for (const width of [375, 402, 430]) {
     const name = `ui-${scheme}-${width}`;
-    const context = await browser.newContext({ viewport: { width, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, colorScheme: scheme });
+    const context = await browser.newContext({ viewport: { width, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, colorScheme: scheme, timezoneId: "America/Denver" });
     const page = await context.newPage();
     try {
       await page.addInitScript((c) => localStorage.setItem("rtd-map-last-place", JSON.stringify(c)), CENTER);

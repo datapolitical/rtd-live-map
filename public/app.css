@@ -1048,6 +1048,14 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   cursor: pointer;
 }
 
+/* The dark map's land is black, so the stops' near-black fill (set in drawTripStops) would vanish into it: fill them
+   light and keep the route-colour ring. The picked stop is already filled in the route colour. */
+@media (prefers-color-scheme: dark) {
+  .trip-stop-dot:not(.trip-stop-dot-picked) {
+    fill: var(--text-bright);
+  }
+}
+
 .leaflet-tooltip.trip-stop-tooltip {
   padding: 3px 7px;
   border: 1px solid var(--line-strong);
