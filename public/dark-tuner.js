@@ -309,8 +309,8 @@ if (!clean) {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") relay.reopen(); });
   window.__tuner = { relay };
 }
-window.__tuner = Object.assign(window.__tuner || {}, {
+window.__tuner = Object.defineProperties(window.__tuner || {}, Object.getOwnPropertyDescriptors({
   get map() { return map; }, get settings() { return settings; }, get errors() { return errors; }, get timings() { return timings; }, get vehicles() { return vehicles; }, get markers() { return markers.length; },
   get latest() { return latest; }, get held() { return held; }, set, link, text: currentText, leafletZoom,
   styleNow: () => map.getStyle()
-});
+}));

@@ -182,6 +182,7 @@ function KEYS_OTHER(key) { return SLIDERS.map((s) => s.key).filter((k) => k !== 
       await settled(page, { vehicles: false });
       const png = await page.screenshot({ clip: { x: 201 - 128, y: 437 - 128, width: 256, height: 256 } });
       await writeFile(path.join(outDir, "fidelity", `tuner-current-${z}-${x}-${y}.png`), png);
+      if (z >= 16) continue; // zoom 16 is served from the packed archives (range requests), not as loose tiles; the real page's z16 shot is the reference
       const res = await context.request.get(`${base}/tiles/img/${version}/dark/${z}/${x}/${y}.webp`);
       expect(res.status() === 200, `deployed dark tile ${z}/${x}/${y}: HTTP ${res.status()}`);
       await writeFile(path.join(outDir, "fidelity", `deployed-dark-${z}-${x}-${y}.webp`), await res.body());
