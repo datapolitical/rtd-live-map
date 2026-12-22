@@ -95,11 +95,13 @@ for (const scheme of ["dark", "light"]) {
     for (const z of ZS) {
       if (name && ![16.6, 17, 17.5].includes(z)) continue;
       await view(s.page, center, z); await settle(s.page);
+      const n17 = () => s.page.evaluate(() => { const l = Object.values(window.__leafletMap._layers).find((x) => x.options && x.options.minZoom === 17); return l ? { tileZoom: l._tileZoom, tiles: Object.keys(l._tiles).length, withSrc: Object.values(l._tiles).filter((t) => t.el.getAttribute("src")).length, opacity: l.getContainer().style.opacity } : null; });
+      if (!name) { let d = await n17(); console.log("layer17", scheme, label, z, JSON.stringify(d)); if (d && d.tiles && !d.withSrc) { await s.page.waitForTimeout(6000); d = await n17(); console.log("layer17 after a longer wait", JSON.stringify(d)); } }
       const buf = await s.page.screenshot({ path: path.join(outDir, `${scheme}-${label}${name}-z${z}.png`) });
       shots[`${scheme}-${label}${name}-z${z}`] = buf;
       if (!name && label === "mid" && z === 17) {
-        const st = await s.page.evaluate(() => [...document.querySelectorAll(".leaflet-layer")].map((l) => ({ z: Number(l.style.zIndex) || 0, imgs: l.querySelectorAll("img").length, z17: [...l.querySelectorAll("img")].some((i) => (i.getAttribute("src") || "").startsWith("blob:") && i.naturalWidth === 512) })));
-        const l17 = st.find((l) => l.z17), l16 = st.find((l) => !l.z17 && l.imgs);
+        const st = await s.page.evaluate(() => Object.values(window.__leafletMap._layers).filter((l) => l.getContainer && l.options && "minNativeZoom" in l.options).map((l) => ({ is17: l.options.minZoom === 17, z: Number(l.getContainer().style.zIndex) || 0 })));
+        const l17 = st.find((l) => l.is17), l16 = st.find((l) => !l.is17);
         check(`${scheme}: the zoom 17 layer stacks above the zoom 16 layer`, !!l17 && !!l16 && l17.z > l16.z, JSON.stringify(st));
         const broken = await s.page.evaluate(() => [...document.querySelectorAll(".leaflet-layer img")].filter((i) => i.getAttribute("src") && (!i.complete || i.naturalWidth === 0)).length);
         check(`${scheme}: no tile picture is broken in WebKit`, broken === 0, `${broken} broken`);
@@ -119,14 +121,17 @@ for (const scheme of ["dark", "light"]) for (const label of ["mid", "edge"]) for
   const d = await diff(shots[`${scheme}-${label}-z${z}`], shots[`${scheme}-${label}-no17-z${z}`]);
   check(`${scheme} ${label} z${z}: the view with zoom 17 differs clearly from the view without`, d.mean > 1 && d.big > 0.005, `mean ${d.mean.toFixed(2)}, share of pixels changed a lot ${(d.big * 100).toFixed(2)}%`);
 }
-// crossing 16.5 in either direction: the picture changes in detail, not in layout (mean difference stays small)
+// crossing 16.5 in either direction: any raster pyramid jumps in text size at a half zoom; the jump must be no bigger than
+// the one the map already has at 15.5 (zoom 15 to 16 tiles)
 for (const scheme of ["dark", "light"]) {
   const s = await open(webkit, full.origin, scheme, MID);
+  const shotAt = async (z) => { await view(s.page, MID, z); await settle(s.page); return s.page.screenshot(); };
+  const base = [await shotAt(15.49), await shotAt(15.51)];
   const seq = [16.4, 16.49, 16.51, 16.6, 16.51, 16.49], got = [];
-  for (const z of seq) { await view(s.page, MID, z); await settle(s.page); got.push(await s.page.screenshot()); }
+  for (const z of seq) got.push(await shotAt(z));
   await s.browser.close();
-  const up = await diff(got[1], got[2]), down = await diff(got[4], got[5]);
-  check(`${scheme}: crossing 16.5 upward and downward changes detail, not layout`, up.mean < 14 && down.mean < 14, `up ${up.mean.toFixed(2)} (${(up.big * 100).toFixed(2)}% changed a lot), down ${down.mean.toFixed(2)} (${(down.big * 100).toFixed(2)}%)`);
+  const b = await diff(base[0], base[1]), up = await diff(got[1], got[2]), down = await diff(got[4], got[5]);
+  check(`${scheme}: crossing 16.5 jumps no more than the map already does at 15.5`, up.mean <= b.mean * 1.5 + 2 && down.mean <= b.mean * 1.5 + 2, `at 15.5 ${b.mean.toFixed(2)}; at 16.5 up ${up.mean.toFixed(2)}, down ${down.mean.toFixed(2)}`);
 }
 await full.close(); await none.close();
 fs.writeFileSync(path.join(outDir, "results.json"), JSON.stringify(results, null, 1));
