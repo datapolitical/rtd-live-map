@@ -40,13 +40,15 @@
 
     <div class="map-hub-strip" id="map-hub-strip" hidden aria-label="Station vehicle listings"></div>
 
-    <div class="map-status" id="map-status">
-      <span id="map-zoom" class="map-zoom"></span><span class="map-build-sep" aria-hidden="true"> · </span><button type="button" id="map-build" class="map-build" aria-label="Copy debug info">dev</button><span class="map-build-sep" aria-hidden="true"> · </span><span id="map-status-text">Loading vehicles…</span>
-    </div>
+    <!-- Shown only while something is wrong or still loading (app.css); the version and zoom are in the gear's panel. -->
+    <div class="map-status" id="map-status" data-state="loading"><span id="map-status-text">Loading vehicles…</span></div>
 
     <div class="map-find-chip" id="map-find-chip" role="group" hidden>
       <span class="map-find-badge" id="map-find-chip-badge"></span>
-      <span class="map-find-chip-count" id="map-find-chip-count"></span>
+      <span class="vehicle-card-bar-text">
+        <span class="vehicle-card-title" id="map-find-chip-name"></span>
+        <span class="vehicle-card-line" id="map-find-chip-count"></span>
+      </span>
       <button type="button" class="map-find-chip-clear" id="map-find-chip-clear" aria-label="Show all routes">&times;</button>
     </div>
 
@@ -59,7 +61,7 @@
         aria-controls="map-options-panel"
         aria-label="Map options"
       >
-        &#9881;
+        &#9881;&#xFE0E;
       </button>
       <div class="map-options-panel" id="map-options-panel" hidden>
         <label class="map-options-row">
@@ -77,6 +79,11 @@
           <span>Combine overlapping badges</span>
         </label>
         <p class="map-options-note">Off draws every vehicle separately, overlaps and all.</p>
+        <label class="map-options-row">
+          <input type="checkbox" id="opt-zoom-buttons" />
+          <span>Zoom buttons</span>
+        </label>
+        <p class="map-options-version"><span id="map-zoom"></span> &middot; version <button type="button" id="map-build" class="map-build" aria-label="Copy debug info">dev</button></p>
       </div>
     </div>
 
@@ -92,6 +99,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.25"></circle><path d="M15.2 15.2L21 21"></path></svg>
       </button>
       <div class="map-find-panel" id="map-find-panel" hidden>
+        <div class="map-find-field">
         <input
           type="text"
           id="map-find-input"
@@ -105,6 +113,8 @@
           spellcheck="false"
           aria-controls="map-find-results"
         />
+        <button type="button" class="map-find-close" id="map-find-close" aria-label="Close search">&times;</button>
+        </div>
         <div class="map-find-results" id="map-find-results" aria-live="polite"></div>
       </div>
     </div>

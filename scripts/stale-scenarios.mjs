@@ -58,7 +58,7 @@ async function scenario(name, { byConn = {} } = {}, body) {
         const a = document.querySelector(".leaflet-control-attribution");
         const rb = b.getBoundingClientRect();
         const ra = a?.getBoundingClientRect();
-        return { text: b.innerText, fits: b.scrollWidth <= b.clientWidth && rb.right <= window.innerWidth, overlaps: !!ra && ra.width > 0 && rb.right > ra.left && rb.left < ra.right && rb.bottom > ra.top && rb.top < ra.bottom };
+        return { text: b.innerText, fits: b.scrollWidth <= b.clientWidth && rb.left >= 0 && rb.right <= window.innerWidth, overlaps: !!ra && ra.width > 0 && rb.right > ra.left && rb.left < ra.right && rb.bottom > ra.top && rb.top < ra.bottom };
       });
       if (!bar.fits) problems.push(`${step}: the bar does not fit at 375 px (${bar.text})`);
       if (bar.overlaps) problems.push(`${step}: the bar overlaps the attribution (${bar.text})`);

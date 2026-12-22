@@ -23,9 +23,9 @@ default colour and still shows the relay's name for it.
 Tapping a bus sends its trip id over the same socket and the relay answers with the
 stops, from a 15-second shared cache or one call to RTD.
 
-A magnifying-glass button under the gear opens a search box. Type a route (`15`, `bond`, `colfax`) to show only that
-route: the map fits to its buses, its line is drawn in both directions, and a small chip
-above the status line says how many are out and clears the filter. Type a fleet number
+A magnifying-glass button in the lower right opens a search box. Type a route (`15`, `bond`, `colfax`) to show only that
+route: the map fits to its buses, its line is drawn in both directions, and the bar
+along the bottom says how many are out and clears the filter. Type a fleet number
 (`6142`, two digits or more) to jump to that bus, wherever it is, and open its card. The
 search works on what the page already has, makes no request of its own, and is never
 remembered: a fresh open always shows everything. It is loaded after the first vehicles

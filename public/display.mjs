@@ -21,7 +21,7 @@ export function hubEscape(value) {
 // --- Connection status --------------------------------------------------------
 
 /**
- * The bottom bar's words: how long ago the relay last updated, or "Retrying…" while the
+ * The status message's words: how long ago the relay last updated, or "Retrying…" while the
  * socket is down. The vehicle count is never drawn; `title` carries the full text, with the
  * count, for hover and screen readers.
  */
@@ -64,7 +64,7 @@ export function toggleHub(expanded, hubId) {
  * Which vehicles are drawn individually: every one not collapsed into a hub marker, plus the
  * ones whose hub is expanded. `assignments` maps vehicle key to { hub }; the hub marker's count
  * is unaffected (it always counts all assigned vehicles). `pinnedKey` is a vehicle whose card is
- * open (or being opened from a station box): it keeps its marker even inside a collapsed hub.
+ * open (or being opened from a station list): it keeps its marker even inside a collapsed hub.
  */
 export function drawnVehicles(vehicles, assignments, expanded, keyOf, pinnedKey = null) {
   return vehicles.filter((vehicle) => {
@@ -231,7 +231,7 @@ const BAR_OLD_MS = 120_000;
 export function cardHeadHtml(vehicle, { details = {}, now = Date.now(), gone = null } = {}) {
   // `gone`: { seenAt } when the relay has stopped listing this vehicle; its last known place stays on the map.
   const freshness = gone ? `No longer reporting &middot; last seen ${ageLabel(gone.seenAt, now)}` : vehicle.positionUncertain ? "position age unknown" : ageLabel(vehicle.timestamp, now);
-  const facts = [`Vehicle ${hubEscape(vehicle.label || vehicle.id || "unknown")}`, vehicle.occupancyLabel ? hubEscape(vehicle.occupancyLabel) : "", freshness].filter(Boolean).join(" &middot; ");
+  const facts = [`<span class="vehicle-card-number">Vehicle ${hubEscape(vehicle.label || vehicle.id || "unknown")}</span>`, vehicle.occupancyLabel ? hubEscape(vehicle.occupancyLabel) : "", freshness].filter(Boolean).join(" &middot; ");
   return `
     <div class="vehicle-card-meta">
       ${facts}${details.near ? `<br />near ${hubEscape(details.near)}` : ""}

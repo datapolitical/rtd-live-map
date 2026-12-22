@@ -74,7 +74,7 @@ test("the bar says when a position is old or the vehicle has gone, and leaves a 
 
 test("the opened card: vehicle, occupancy, age, near which stop", () => {
   const html = cardHeadHtml(bus({ delayMin: 4 }), { details: { near: "Colfax & Broadway" }, now: 130_000 });
-  assert.match(html, /Vehicle 1515 &middot; Few seats available &middot; 30s ago/);
+  assert.match(html, /Vehicle 1515<\/span> &middot; Few seats available &middot; 30s ago/);
   assert.match(html, /near Colfax &amp; Broadway/);
   assert.match(cardHeadHtml(bus({ positionUncertain: true }), { now: 999_999 }), /position age unknown/);
   assert.doesNotMatch(cardHeadHtml(bus({ label: "<b>x</b>" }), {}), /<b>x/, "relay text is escaped");

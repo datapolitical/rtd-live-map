@@ -183,7 +183,7 @@ export function outWords(count, live) {
 }
 
 /**
- * Whether the page is showing live data, decided the way the status strip decides (statusPill in
+ * Whether the page is showing live data, decided the way the status message decides (statusPill in
  * display.mjs and renderStatus in map.js): not a saved snapshot, not waiting for a page reload, the socket
  * up, a message drawn since it came up, and the vehicle data not old. Anything else must not say "now".
  */

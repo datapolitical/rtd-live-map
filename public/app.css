@@ -13,7 +13,10 @@
   --scheduled-line: rgba(211, 75, 54, 0.48);
   /* The one gap between every map overlay and the screen edge or its neighbour. */
   --edge-gap: 8px;
-  --control-size: 34px;
+  --control-size: 44px;
+  /* The one bar along the bottom: stations, a route or a vehicle. The credit line is under it. */
+  --bar-height: 54px;
+  --credit-height: 20px;
   /* What shows where a map tile has not arrived yet (zooming out, fast pans): OpenStreetMap's land beige. */
   --map-ground: #f2efe9;
 }
@@ -71,15 +74,39 @@ body.map-page {
   background: var(--map-ground);
 }
 
-/* Station vehicles collapse into compact screen-edge summaries while their
-   station is in view; the map carries one aggregate marker for each hub. */
-.map-hub-strip {
+/* The bar: one place along the bottom that describes whatever is picked. Three elements share it and
+   one shows at a time: a vehicle (.vehicle-card), a picked station or the stations in view
+   (.map-hub-strip), or the one route being shown (.map-find-chip). */
+.vehicle-card,
+.map-hub-strip,
+.map-find-chip {
   position: absolute;
-  inset: 0;
-  z-index: 950;
-  display: block;
-  pointer-events: none;
+  bottom: calc(env(safe-area-inset-bottom) + var(--credit-height) + var(--edge-gap));
+  left: calc(env(safe-area-inset-left) + var(--edge-gap));
+  width: min(420px, calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
+  z-index: 1000;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgba(11, 10, 9, 0.94);
+  color: var(--text-bright);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+body:has(.vehicle-card:not([hidden])) .map-hub-strip,
+body:has(.vehicle-card:not([hidden])) .map-find-chip,
+body:has(.map-hub-strip-picked:not([hidden])) .map-find-chip,
+body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
+  display: none;
+}
+
+/* At rest: the stations in view side by side, each its name, how many are there, and as many
+   badges as fit. A tap on one opens its whole list. */
+.map-hub-strip {
+  display: flex;
+  height: var(--bar-height);
+  overflow: hidden;
 }
 
 .map-hub-strip[hidden] {
@@ -87,57 +114,99 @@ body.map-page {
 }
 
 .map-hub-section {
-  position: absolute;
-  width: fit-content;
-  min-width: 150px;
-  max-width: clamp(150px, 30vw, 300px);
-  box-sizing: border-box;
-  padding: 6px 8px 7px;
-  border: 1px solid var(--line-strong, #55452f);
-  border-radius: 9px;
-  background: #0b0a09;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.42);
-  color: var(--text-bright, #f5efe6);
-  pointer-events: auto;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 0 0 10px;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* Stable edge slots keep the station lists readable without chasing map
-   movement or covering the downtown vehicle field. The two boxes share the
-   top line with Leaflet's controls, one --edge-gap below the safe area, beside
-   the left control column. */
-.map-hub-slot-union {
-  top: calc(env(safe-area-inset-top) + var(--edge-gap));
-  left: calc(env(safe-area-inset-left) + var(--control-size) + 2 * var(--edge-gap));
-}
-
-.map-hub-slot-civic {
-  top: calc(env(safe-area-inset-top) + var(--edge-gap));
-  right: calc(env(safe-area-inset-right) + var(--edge-gap));
-  min-width: 160px;
-}
-
-.map-hub-slot-decatur {
-  bottom: calc(env(safe-area-inset-bottom) + 20px + var(--edge-gap));
-  left: calc(env(safe-area-inset-left) + var(--control-size) + 2 * var(--edge-gap));
+.map-hub-section + .map-hub-section {
+  border-left: 1px solid var(--line-strong);
 }
 
 .map-hub-heading {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+  height: 20px;
+  padding-right: 8px;
 }
 
 .map-hub-name {
   overflow: hidden;
-  color: var(--text-bright, #f5efe6);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.map-hub-here {
+  flex: none;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.map-hub-vehicles {
+  display: flex;
+  gap: 3px;
+  height: 24px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+/* One station picked: its whole list, badges large enough to tap. */
+.map-hub-strip-picked {
+  height: auto;
+  max-height: 44%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.map-hub-strip-picked .map-hub-section {
+  padding: 0 12px 10px;
+  cursor: default;
+}
+
+.map-hub-strip-picked .map-hub-heading {
+  align-items: center;
+  height: var(--bar-height);
+  padding-right: 40px;
+  cursor: pointer;
+}
+
+.map-hub-strip-picked .map-hub-name {
+  font-size: 15px;
+}
+
+.map-hub-strip-picked .map-hub-vehicles {
+  flex-wrap: wrap;
+  gap: 4px;
+  height: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.map-hub-strip-picked .map-hub-vehicle {
+  min-width: 44px;
+  height: 40px;
+}
+
+.map-hub-strip-picked .map-hub-badge {
+  min-width: 34px;
+  height: 26px;
+  border-radius: 13px;
+  font-size: 13px;
+  line-height: 24px;
+}
+
+.map-hub-strip-picked .map-hub-free,
+.map-hub-strip-picked .map-hub-unassigned {
+  width: 20px;
+  height: 20px;
 }
 
 .map-hub-summary-badge {
@@ -210,10 +279,6 @@ body.map-page {
 .map-hub-map-marker-open {
   border-color: #f5efe6;
   box-shadow: 0 0 0 2px rgba(245, 239, 230, 0.35), 0 1px 4px rgba(0, 0, 0, 0.7);
-}
-
-.map-hub-section-open {
-  border-color: #e1bc86;
 }
 
 .map-hub-map-badge {
@@ -295,31 +360,6 @@ body.map-page {
   background: #e1bc86;
 }
 
-.map-hub-row {
-  display: grid;
-  grid-template-columns: 37px minmax(0, 1fr);
-  align-items: center;
-  gap: 5px;
-  min-height: 20px;
-  border-top: 2px solid rgba(124, 96, 57, 0.55);
-}
-
-.map-hub-row-label {
-  color: #f0cf9c;
-  font-size: 10px;
-  font-weight: 850;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.map-hub-vehicles {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 3px;
-  min-width: 0;
-}
-
 .map-hub-empty {
   color: var(--muted, #b99a73);
   font-size: 12px;
@@ -331,8 +371,8 @@ body.map-page {
   position: relative;
   display: inline-flex;
   width: max-content;
-  min-width: 25px;
-  height: 19px;
+  min-width: 26px;
+  height: 24px;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
@@ -341,15 +381,16 @@ body.map-page {
 .map-hub-badge {
   position: relative;
   z-index: 1;
-  min-width: 17px;
-  height: 15px;
-  padding: 0 4px;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 5px;
   border: 1px solid #0b0a09;
   border-radius: 9px;
+  box-sizing: border-box;
   color: #0b0a09;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
-  line-height: 15px;
+  line-height: 16px;
   text-align: center;
   white-space: nowrap;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
@@ -398,88 +439,47 @@ body.map-page {
   background: #c1392b;
 }
 
-.map-hub-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 5px;
-}
-
-@media (max-width: 520px) {
-  .map-hub-strip {
-    gap: 4px;
-  }
-
-  .map-hub-slot-union,
-  .map-hub-slot-civic {
-    /* The desktop minimums cannot both fit beside the 54px left control
-       gutter on a narrow phone. Share the remaining width instead, letting
-       the vehicle row wrap inside the card rather than making the cards
-       collide or run off the right edge. */
-    width: calc((100% - env(safe-area-inset-left) - env(safe-area-inset-right) - var(--control-size) - 4 * var(--edge-gap)) / 2);
-    min-width: 0;
-    max-width: none;
-    padding-inline: 5px;
-  }
-
-  .map-hub-count {
-    display: none;
-  }
-
-  .map-hub-row {
-    grid-template-columns: 31px minmax(0, 1fr);
-    gap: 2px;
-  }
-
-  .map-hub-vehicle {
-    width: 22px;
-  }
-
-  /* Leave a little more of the live status visible beside the required map
-     credit on phones. The credit remains readable, but does not consume
-     nearly two-thirds of the narrow bottom edge. */
-  .leaflet-control-attribution {
-    font-size: 9px;
-    padding-inline: 4px;
-  }
-}
-
-/* Hugs the true bottom edge beside Leaflet's attribution rather than floating
-   over the vehicle field. `env(safe-area-inset-*)` matches the convention
-   already used in styles.css/mobile.css, including the notch/home-indicator
-   case when this runs installed as a standalone app. */
+/* Words at the top of the screen only while something is wrong: loading, reconnecting, or old data.
+   While the map is live there is nothing to say and nothing is drawn. */
 .map-status {
   position: absolute;
-  top: auto;
-  bottom: env(safe-area-inset-bottom);
-  left: env(safe-area-inset-left);
+  top: calc(env(safe-area-inset-top) + var(--edge-gap));
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 1000;
-  height: 20px;
   box-sizing: border-box;
-  padding: 0 6px;
-  border-radius: 3px 3px 0 0;
-  background: rgba(11, 10, 9, 0.85);
+  max-width: calc(100% - 2 * var(--edge-gap));
+  padding: 0 12px;
   border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: rgba(11, 10, 9, 0.94);
   color: var(--text-bright);
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
-  font-size: 12px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 26px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  backdrop-filter: blur(4px);
   pointer-events: none;
-  /* A compact strip as wide as its text, in the bottom-left corner. The credit
-     (bottom right) is under 160px wide, so this cap keeps them apart. */
-  width: fit-content;
-  max-width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 170px);
+}
+
+.map-status:not([data-state]) {
+  display: none;
+}
+
+.map-options-version {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-strong);
+  color: var(--text);
+  font-size: 12px;
 }
 
 /* The short commit; tapping it copies the debug text (see copyDebugInfo in map.js). */
-.map-status .map-build {
+.map-build {
   display: inline;
-  margin: 0;
-  padding: 0;
+  margin: -8px;
+  padding: 8px;
   border: 0;
   background: none;
   color: inherit;
@@ -495,8 +495,7 @@ body.map-page {
   border-color: var(--urgent);
 }
 
-/* The settings gear: a Leaflet control in the left column under the locate button
-   (see map.js), the same 34px square as it. The panel opens to its right. */
+/* The settings gear: the lowest button of the lower-right column (see map.js). Its panel opens to its left. */
 .map-options {
   position: relative;
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
@@ -504,16 +503,16 @@ body.map-page {
 
 .map-options-toggle {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: var(--control-size);
+  height: var(--control-size);
   box-sizing: border-box;
   padding: 0;
   place-items: center;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border-radius: 10px;
   background: var(--surface, #11100e);
   color: var(--text-bright);
-  font-size: 19px;
+  font-size: 24px;
   line-height: 1;
   cursor: pointer;
 }
@@ -525,8 +524,10 @@ body.map-page {
 
 .map-options-panel {
   position: absolute;
-  top: 0;
-  left: calc(100% + 8px);
+  right: calc(100% + 8px);
+  bottom: 0;
+  max-height: calc(100dvh - env(safe-area-inset-bottom) - var(--credit-height) - var(--bar-height) - 4 * var(--edge-gap));
+  overflow-y: auto;
   width: 210px;
   padding: 10px 12px;
   border-radius: 8px;
@@ -574,20 +575,29 @@ body.map-page {
 /* Keep Leaflet's own controls in the same safe-area coordinate system as the
    sibling map overlays. Every control sits --edge-gap from the edge and from the
    control above it. */
-.leaflet-top .leaflet-control {
-  margin-top: var(--edge-gap);
+.leaflet-bottom .leaflet-control {
+  margin: 0 var(--edge-gap) var(--edge-gap) 0;
 }
 
-.leaflet-left .leaflet-control {
-  margin-left: var(--edge-gap);
+.leaflet-bottom .leaflet-control-attribution {
+  margin: 0;
 }
 
-.leaflet-top {
-  top: env(safe-area-inset-top);
+/* The lowest button clears the bar's place whether or not the bar is up, so the buttons never move. */
+.leaflet-bottom .map-options {
+  margin-bottom: calc(var(--bar-height) + 2 * var(--edge-gap));
 }
 
-.leaflet-left {
-  left: env(safe-area-inset-left);
+/* A panel opened from a button goes over the bar. */
+body:has(.map-find-panel:not([hidden])) .leaflet-bottom,
+body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
+  z-index: 1001;
+}
+
+/* Leaflet draws its zoom buttons in the top left before map.js moves them. */
+.map-zoom-off .leaflet-control-zoom,
+.leaflet-top .leaflet-control-zoom {
+  display: none;
 }
 
 .leaflet-right {
@@ -602,10 +612,11 @@ body.map-page {
 }
 
 /* Leaflet's touch style puts a faint 2px border around its buttons, which makes them look 2px out of
-   line with the station boxes. One solid 1px frame instead, --control-size wide like the locate and gear. */
+   line with the other buttons. One solid 1px frame instead, --control-size wide like the locate and gear. */
 .leaflet-container .leaflet-bar {
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border-radius: 10px;
+  overflow: hidden;
   background-clip: border-box;
 }
 
@@ -629,13 +640,13 @@ body.map-page {
 
 .map-location-button {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: var(--control-size);
+  height: var(--control-size);
   box-sizing: border-box;
-  padding: 6px;
+  padding: 10px;
   place-items: center;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border-radius: 10px;
   background: var(--surface, #11100e);
   color: var(--text-bright);
   cursor: pointer;
@@ -745,7 +756,7 @@ body.map-page {
 }
 
 /* Leaflet's bottom chrome otherwise sits under an iPhone home indicator while
-   the sibling status bar already honors the safe-area inset. */
+   the sibling bar already honors the safe-area inset. */
 .leaflet-bottom {
   bottom: env(safe-area-inset-bottom);
 }
@@ -755,22 +766,12 @@ body.map-page {
 }
 
 /* The picked vehicle: one slim bar along the bottom, always the same size in
-   the same place, just above the status strip and the map credit. A tap opens
+   the same place, just above the map credit. A tap opens
    the details upward from it (.vehicle-card-open), up to 44% of the screen.
    It is a plain element outside the Leaflet map, so it never moves with the
    map. See the info-card section in map.js. */
 .vehicle-card {
-  position: absolute;
-  bottom: calc(env(safe-area-inset-bottom) + 20px + var(--edge-gap));
-  left: calc(env(safe-area-inset-left) + var(--edge-gap));
-  width: min(420px, calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
   max-height: 44%;
-  z-index: 1000;
-  border-radius: 10px;
-  border: 1px solid var(--line-strong);
-  background: rgba(11, 10, 9, 0.94);
-  color: var(--text-bright);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -782,7 +783,7 @@ body.map-page {
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 54px;
+  height: calc(var(--bar-height) - 2px);
   padding: 0 48px 0 10px; /* the close button's own 44px, clear of the bar */
   border: 0;
   background: none;
@@ -1258,10 +1259,10 @@ body.map-page {
 }
 
 /* --- Find a route or a bus ----------------------------------------------------
-   The search button under the gear, its panel, and the chip that says one route is shown (find-ui.mjs). */
+   The search button, its panel, and the bar while one route is shown (find-ui.mjs). */
 
-/* The search button: a Leaflet control in the left column under the gear (see map.js), the same 34px square
-   with the locate button's frame and line weight. Its panel opens to the right, like the gear's. */
+/* The search button: the top of the lower-right column (see map.js), with the locate button's frame and
+   line weight. Its panel opens along the top of the screen, clear of the phone's keyboard. */
 .map-find-control {
   position: relative;
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
@@ -1269,13 +1270,13 @@ body.map-page {
 
 .map-find-toggle {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: var(--control-size);
+  height: var(--control-size);
   box-sizing: border-box;
-  padding: 6px;
+  padding: 10px;
   place-items: center;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border-radius: 10px;
   background: var(--surface, #11100e);
   color: var(--text-bright);
   cursor: pointer;
@@ -1309,10 +1310,10 @@ body.map-page {
 /* Wide enough for results, never past the screen. map.js sets max-height from the visual viewport while it is
    open, so the results scroll above the phone's keyboard; this is the fallback. */
 .map-find-panel {
-  position: absolute;
-  top: 0;
-  left: calc(100% + var(--edge-gap));
-  width: min(300px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - var(--control-size) - 3 * var(--edge-gap)));
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + var(--edge-gap));
+  right: calc(env(safe-area-inset-right) + var(--edge-gap));
+  width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
   max-height: calc(100dvh - 190px);
   display: flex;
   flex-direction: column;
@@ -1323,18 +1324,35 @@ body.map-page {
   border-radius: 8px;
   background: rgba(11, 10, 9, 0.94);
   color: var(--text-bright);
-  backdrop-filter: blur(4px);
 }
 
 .map-find-panel[hidden] {
   display: none;
 }
 
+.map-find-field {
+  display: flex;
+  flex: none;
+}
+
+.map-find-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 22px;
+  cursor: pointer;
+}
+
 /* 16px or more, so iOS does not zoom the page when the field is focused. */
 .map-find-input {
   display: block;
-  flex: none;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 44px;
   margin: 0;
   padding: 0 12px;
@@ -1489,64 +1507,36 @@ body.map-page {
   font-size: 12px;
 }
 
-/* One route is shown: bottom centre, just above the status strip and the safe area. */
+/* One route is shown: the bar names it, with how many are out and how they are running. */
 .map-find-chip {
-  position: absolute;
-  left: 50%;
-  bottom: calc(env(safe-area-inset-bottom) + 20px + var(--edge-gap));
-  z-index: 1000;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  max-width: calc(100% - 2 * (var(--control-size) + 2 * var(--edge-gap)));
-  box-sizing: border-box;
+  gap: 10px;
+  height: var(--bar-height);
   padding: 0 0 0 10px;
-  transform: translateX(-50%);
-  border: 1px solid var(--line-strong);
-  border-radius: 18px;
-  background: rgba(11, 10, 9, 0.94);
-  color: var(--text-bright);
-  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
-  font-size: 13px;
-  white-space: nowrap;
-  backdrop-filter: blur(4px);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
 }
 
 .map-find-chip[hidden] {
   display: none;
 }
 
-/* The tap target is 44px square; the chip around it is slimmer. */
+.map-find-chip .map-find-badge {
+  min-width: 34px;
+  height: 26px;
+  border-radius: 13px;
+  font-size: 14px;
+}
+
 .map-find-chip-clear {
   flex: none;
   width: 44px;
-  height: 44px;
-  margin: -4px 0;
+  height: 100%;
   padding: 0;
   border: 0;
-  border-radius: 22px;
   background: transparent;
-  color: var(--text-bright);
-  font-size: 22px;
+  color: var(--text);
+  font-size: 20px;
   line-height: 1;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-}
-
-.map-find-chip-clear:active {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-/* Decatur's box sits at the bottom too: while the chip is up it rests above it. */
-body.map-filtered .map-hub-slot-decatur {
-  bottom: calc(env(safe-area-inset-bottom) + 20px + 2 * var(--edge-gap) + 36px);
-}
-
-/* The search button makes the left column one button longer: the vehicle card starts below it, one --edge-gap
-   clear, and in a short window is cut to what is left above the status strip. */
-.vehicle-card {
-  top: calc(env(safe-area-inset-top) + 210px);
-  max-height: min(46vh, calc(100dvh - env(safe-area-inset-top) - 210px - env(safe-area-inset-bottom) - 20px - 2 * var(--edge-gap)));
 }

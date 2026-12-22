@@ -107,7 +107,7 @@ function renderStatus() {
     shown: lastVehicleCount,
     total: lastVehicleCount + lastHiddenCount
   });
-  setStatus(pill.text, pill.state || undefined, pill.title);
+  setStatus(pill.text, pill.state || (pill.text === "Waiting…" ? "loading" : undefined), pill.title); // no state, nothing drawn
 }
 // The open card's age text counts too, between frames and while the socket is down. (Defined with the card, below.)
 setInterval(() => { renderStatus(); refreshOpenCardAge(); findUi?.tick(); }, 1000);
@@ -134,7 +134,8 @@ const OPTIONS_STORAGE_KEY = "rtd-map-options";
 // and a combined badge can't be tapped through to the ones it stands for.
 // Crowded and complete beats tidy and missing, so the default shows everything
 // and this switch turns the folding back on.
-const options = { showGarageVehicles: false, combineBadges: false, colourByDelay: false };
+// showZoomButtons: off on phones and tablets, where people pinch; on with a mouse.
+const options = { showGarageVehicles: false, combineBadges: false, colourByDelay: false, showZoomButtons: !(innerWidth <= 520 || matchMedia("(pointer: coarse)").matches) };
 try {
   const stored = JSON.parse(localStorage.getItem(OPTIONS_STORAGE_KEY) || "{}");
   // Only known keys, so a setting renamed in a later version doesn't linger
@@ -160,7 +161,7 @@ const shownByOptions = (v) => v.garageName !== "Platte" && (options.showGarageVe
 
 // The route picked in the search panel (find-ui.mjs), while one route is shown on its own:
 // { ids, ... } where ids holds every id the route goes by. Held for this page session only, never saved.
-// This is the one place the page filters vehicles, so the station boxes, combined badges and counts all agree.
+// This is the one place the page filters vehicles, so the station lists, combined badges and counts all agree.
 let routeFilter = null;
 let findUi = null; // the search box's code, loaded after the first vehicles are drawn (see loadFind)
 let findLoading = null;
@@ -185,6 +186,15 @@ const delayInput = document.getElementById("opt-colour-by-delay");
 garageInput.checked = options.showGarageVehicles;
 combineInput.checked = options.combineBadges;
 delayInput.checked = options.colourByDelay;
+const zoomInput = document.getElementById("opt-zoom-buttons");
+zoomInput.checked = options.showZoomButtons;
+const showZoomButtons = () => document.body.classList.toggle("map-zoom-off", !options.showZoomButtons);
+showZoomButtons();
+zoomInput.addEventListener("change", () => {
+  options.showZoomButtons = zoomInput.checked;
+  persistOptions();
+  showZoomButtons();
+});
 
 optionsToggle.addEventListener("click", () => {
   const opening = optionsPanel.hidden;
@@ -252,10 +262,10 @@ const map = window.__earlyMap || L.map("map", {
   minZoom: 9
 }).setView(initialCenter, initialZoom);
 if (!window.__earlyMap) performance.mark("map-created");
-// The "Leaflet |" prefix is optional; dropping it leaves room for the status strip beside the OSM credit.
+// The "Leaflet |" prefix is optional; the credit is only OpenStreetMap's.
 map.attributionControl.setPrefix(false);
 
-// The zoom level, shown first in the bottom bar: z15, or z14.5 when the zoom is fractional.
+// The zoom level, shown in the settings panel: z15, or z14.5 when the zoom is fractional.
 const zoomLabel = () => {
   const z = Math.round(map.getZoom() * 10) / 10;
   return `z${Number.isInteger(z) ? z : z.toFixed(1)}`;
@@ -415,8 +425,22 @@ function recenterOnCurrentLocation(button) {
   );
 }
 
+// The buttons sit in the lower right, just above the bar, where a thumb reaches: search, locate,
+// settings from the top. Leaflet stacks a bottom corner upward, so they are added in reverse.
+// The gear's element stays the one in index.html (its panel and checkboxes are wired by id).
 {
-  const locationControl = L.control({ position: "topleft" });
+  const gearControl = L.control({ position: "bottomright" });
+  gearControl.onAdd = () => {
+    const container = document.getElementById("map-options");
+    L.DomEvent.disableClickPropagation(container);
+    L.DomEvent.disableScrollPropagation(container);
+    return container;
+  };
+  gearControl.addTo(map);
+}
+
+{
+  const locationControl = L.control({ position: "bottomright" });
   locationControl.onAdd = () => {
     const container = L.DomUtil.create("div", "leaflet-bar leaflet-control map-location-control");
     const button = L.DomUtil.create("button", "map-location-button", container);
@@ -430,20 +454,6 @@ function recenterOnCurrentLocation(button) {
     return container;
   };
   locationControl.addTo(map);
-}
-
-// The settings gear sits in the left column, directly below the locate button. The element
-// stays the one in index.html (its panel and checkboxes are wired by id below); Leaflet only
-// places it, so it stacks under the other controls and shares their spacing.
-{
-  const gearControl = L.control({ position: "topleft" });
-  gearControl.onAdd = () => {
-    const container = document.getElementById("map-options");
-    L.DomEvent.disableClickPropagation(container);
-    L.DomEvent.disableScrollPropagation(container);
-    return container;
-  };
-  gearControl.addTo(map);
 }
 
 // iOS Safari does not reliably synthesize Leaflet's `dblclick` event for a
@@ -810,7 +820,7 @@ function stopsListHtml(upcoming) {
 // --- Info card -------------------------------------------------------------
 //
 // One slim bar, always in the same place: along the bottom of the screen just
-// above the status strip, whichever vehicle you tap, so the map stays in view.
+// above the map credit, whichever vehicle you tap, so the map stays in view.
 // Tapping the bar opens the rest (vehicle, how full, every stop) upward from
 // it; tapping it again folds it. It's a plain element outside the Leaflet map
 // (see `.vehicle-card` in app.css), not a Leaflet popup.
@@ -1099,7 +1109,7 @@ function scrollStopRowIntoView(seq) {
   else if (rowBottom > list.scrollTop + list.clientHeight) list.scrollTop = rowBottom - list.clientHeight;
 }
 
-// Brings a stop into the open part of the map — between the station boxes and the card — and zooms
+// Brings a stop into the open part of the map — above the card — and zooms
 // in to street level if the map is further out than that. Leaves the map
 // alone when the stop is already in plain view.
 const STOP_FOCUS_MIN_ZOOM = 15;
@@ -1107,15 +1117,13 @@ function focusStopOnMap(stop) {
   if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
   const size = map.getSize();
   const card = cardRect();
-  const hubs = document.getElementById("map-hub-strip");
-  const openTop = hubs.hidden ? 0 : Math.min(hubs.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top, size.y * 0.3);
-  const openBottom = card ? Math.max(card.top, openTop + 120) : size.y;
+  const openBottom = card ? Math.max(card.top, 120) : size.y;
   const at = map.latLngToContainerPoint([stop.lat, stop.lng]);
   const margin = FOLLOW_MARGIN_PX;
-  const inView = at.x > margin && at.x < size.x - margin && at.y > openTop + margin / 2 && at.y < openBottom - margin / 2;
+  const inView = at.x > margin && at.x < size.x - margin && at.y > margin / 2 && at.y < openBottom - margin / 2;
   if (inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
   const zoom = Math.max(map.getZoom(), STOP_FOCUS_MIN_ZOOM);
-  const target = L.point(size.x / 2, (openTop + openBottom) / 2);
+  const target = L.point(size.x / 2, openBottom / 2);
   const offset = target.subtract(size.divideBy(2));
   const center = map.unproject(map.project([stop.lat, stop.lng], zoom).subtract(offset), zoom);
   map.flyTo(center, zoom, { duration: 0.6 });
@@ -1396,7 +1404,7 @@ function hubVehicleHtml(vehicle, hub, direction) {
 function hubRowsHtml(rows, hub) {
   const vehicles = sortHubVehicles(rows.get("station") || []);
   const badges = vehicles.map((vehicle) => hubVehicleHtml(vehicle, hub, "station")).join("");
-  return `<div class="map-hub-row"><span class="map-hub-row-label">AT</span><span class="map-hub-vehicles">${badges || '<span class="map-hub-empty">—</span>'}</span></div>`;
+  return `<div class="map-hub-vehicles">${badges || '<span class="map-hub-empty">—</span>'}</div>`;
 }
 
 function hubCounts(rows) {
@@ -1416,14 +1424,19 @@ function hubMapLabel(hub) {
   return hub.id === "union" ? "DUS" : hub.id === "civic" ? "Civic" : hub.id === "decatur" ? "Decatur" : hub.name;
 }
 
-// Tap a hub marker (or its strip section) to draw its vehicles one by one; tap again to fold
-// them back. Redraws from the payload already in hand, so nothing waits on the relay.
-function toggleHubExpansion(hubId) {
-  toggleHub(expandedHubs, hubId);
+// Tap a station (its marker or its half of the bar) to pick it: the bar shows its whole list and
+// the map draws its vehicles one by one. Tapping it again, or the bar's close button, folds both
+// back. Redraws from the payload already in hand, so nothing waits on the relay.
+let pickedHub = null; // the station the bar is showing; null when it shows them all
+function tapHub(hubId) {
+  const folding = pickedHub === hubId && !selected; // with one of its vehicles open, a tap goes back to the station
+  if (folding === expandedHubs.has(hubId)) toggleHub(expandedHubs, hubId);
+  pickedHub = folding ? null : hubId;
+  if (!folding) closeCard(); // the bar shows one thing: the last one picked
   if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
 }
 
-// A vehicle badge in a station box opens that vehicle's card, the same one a tap on the map
+// A vehicle badge in the station bar opens that vehicle's card, the same one a tap on the map
 // opens. Inside a collapsed hub the vehicle has no marker yet, so it is drawn for the tap.
 function openCardFromBadge(key) {
   pendingPinKey = key;
@@ -1444,7 +1457,7 @@ mapHubStrip.addEventListener("click", (event) => {
     return;
   }
   const section = event.target.closest?.("[data-hub-id]");
-  if (section) toggleHubExpansion(section.dataset.hubId);
+  if (section && (section.dataset.hubId !== pickedHub || event.target.closest("[data-hub-heading]"))) tapHub(section.dataset.hubId);
 });
 
 function renderHubMarkers(grouped, bounds) {
@@ -1464,7 +1477,7 @@ function renderHubMarkers(grouped, bounds) {
         keyboard: false,
         zIndexOffset: 1000
       }).addTo(map);
-      marker.on("click", () => toggleHubExpansion(hub.id));
+      marker.on("click", () => tapHub(hub.id));
       marker._hubSignature = signature;
       hubMarkers.set(hub.id, marker);
     } else {
@@ -1483,6 +1496,7 @@ function renderHubMarkers(grouped, bounds) {
   }
 }
 
+let hubStripHtml = "";
 function renderHubStrip(vehicles, assignments) {
   const grouped = new Map(HUBS.map((hub) => [hub.id, { hub, rows: new Map() }]));
   const bounds = map.getBounds();
@@ -1496,14 +1510,19 @@ function renderHubStrip(vehicles, assignments) {
   }
 
   const sections = [];
-  for (const { hub, rows } of grouped.values()) {
-    if (!bounds.contains([hub.lat, hub.lng]) || !hubIsVisible(hub, rows)) continue;
+  const inView = [...grouped.values()].filter(({ hub, rows }) => bounds.contains([hub.lat, hub.lng]) && hubIsVisible(hub, rows));
+  if (!inView.some(({ hub }) => hub.id === pickedHub)) pickedHub = null; // moved away from it
+  for (const { hub, rows } of inView) {
+    if (pickedHub && hub.id !== pickedHub) continue;
     const counts = hubCounts(rows);
-    const detailHtml = `<div class="map-hub-list">${hubRowsHtml(rows, hub)}</div>`;
-    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading"><span class="map-hub-name">${hubEscape(hub.name)}</span></div>${detailHtml}</section>`);
+    const detailHtml = hubRowsHtml(rows, hub);
+    const close = pickedHub ? '<button type="button" class="vehicle-card-close" data-hub-heading aria-label="Close station">&times;</button>' : "";
+    sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading" data-hub-heading><span class="map-hub-name">${hubEscape(hub.name)}</span><span class="map-hub-here">${counts.station}${pickedHub ? " here now" : ""}</span></div>${detailHtml}${close}</section>`);
   }
   renderHubMarkers(grouped, bounds);
-  mapHubStrip.innerHTML = sections.join("");
+  const stripHtml = sections.join("");
+  if (stripHtml !== hubStripHtml) mapHubStrip.innerHTML = hubStripHtml = stripHtml; // left alone when unchanged, so a tap is never swallowed
+  mapHubStrip.classList.toggle("map-hub-strip-picked", pickedHub !== null);
   mapHubStrip.hidden = sections.length === 0;
 }
 
@@ -2123,7 +2142,7 @@ const relay = createRelay({
   onConnection: (up) => {
     socketDown = !up;
     if (up) { renderStatus(); return; }
-    if (lastVehicleCount === null) setStatus("Connecting…");
+    if (lastVehicleCount === null) setStatus("Connecting…", "loading");
     else renderStatus();
   }
 });
@@ -2182,7 +2201,7 @@ if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");
 
 // --- Find a route or a bus -----------------------------------------------------
 //
-// The search button under the gear and its panel are in index.html; its code (find.mjs matches, find-ui.mjs
+// The search button and its panel are in index.html; its code (find.mjs matches, find-ui.mjs
 // runs it) is fetched after the first vehicles are drawn, or when the search button is first tapped, whichever is
 // first, so it never delays them. The filter and the vehicle card are this file's; find-ui asks for them here.
 
@@ -2203,11 +2222,14 @@ function openVehicleFromFind(vehicle) {
   else selected = null;
 }
 
-// Showing one route (or all again). A card open on a bus of another route closes: its marker would stay.
+// Showing one route (or all again). The bar then shows the route, so an open bus or station gives way.
 function setRouteFilter(next) {
   routeFilter = next;
-  const open = selected && markers.get(selected.key)?._vehicle;
-  if (next && open && !next.ids.has(displayRouteId(open))) closeCard();
+  if (next) {
+    closeCard();
+    if (pickedHub) expandedHubs.delete(pickedHub);
+    pickedHub = null;
+  }
   paintVehicles();
 }
 
@@ -2217,7 +2239,7 @@ const findHost = {
   vehicles: () => lastVehiclePayload || [], // everything the relay lists, before any option or filter
   counted: shownByOptions,
   routeNames: () => routeNames,
-  // What the status strip decides "live" from (find.mjs, dataIsLive).
+  // What the status message decides "live" from (find.mjs, dataIsLive).
   status: () => ({
     needsReload,
     snapshot: snapshotAt !== null,
@@ -2252,21 +2274,23 @@ function loadFind() {
 
 // --- The search button and its panel ---------------------------------------------
 //
-// A magnifying-glass button in the left column under the gear; it opens its own panel to the right with the box
-// and the results. The element stays the one in index.html; Leaflet only places it, after the gear.
+// A magnifying-glass button at the top of the lower-right column; it opens its panel along the top of the
+// screen, clear of the phone's keyboard. The element stays the one in index.html; Leaflet only places it.
 const findRoot = document.getElementById("map-find-control");
 const findToggle = document.getElementById("map-find-toggle");
 const findPanel = document.getElementById("map-find-panel");
 const findInput = document.getElementById("map-find-input");
 {
-  const findControl = L.control({ position: "topleft" });
+  const findControl = L.control({ position: "bottomright" });
   findControl.onAdd = () => {
     L.DomEvent.disableClickPropagation(findRoot);
     L.DomEvent.disableScrollPropagation(findRoot);
     return findRoot;
   };
   findControl.addTo(map);
+  map.zoomControl?.setPosition("bottomright"); // last, so it sits on top of the column
 }
+document.getElementById("map-find-close").addEventListener("click", () => setFindOpen(false));
 
 // The phone's keyboard covers the lower part of the screen without changing the page's height. The panel is
 // held to what the visual viewport shows below its top edge, so the results scroll above the keyboard.
@@ -2313,7 +2337,7 @@ findRoot.addEventListener("keydown", (e) => {
 
 // --- Debug copy ---------------------------------------------------------------
 //
-// Tapping the commit in the status bar copies a plain-text snapshot, for pasting into a bug report.
+// Tapping the version in the settings panel copies a plain-text snapshot, for pasting into a bug report.
 
 if (window.__early?.ws) {
   const ws = window.__early.ws;

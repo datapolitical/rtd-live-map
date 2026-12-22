@@ -18,18 +18,20 @@ the page works without it and has a TODO at the spot).
 | Vehicles with no route drawn as small dim dots | kept |
 | Position-age-unknown vehicles marked and worded plainly | kept |
 | Buses RTD gives no trip, with a guessed route: "15?" badge, dashed outline, same badge in station listings | kept (the guess comes from the relay) |
-| Tap a route badge in a station box (Union Station, Civic Center, Decatur): opens the same vehicle card as tapping the vehicle on the map, without folding or opening the box | new |
-| Settings gear in the left column under the locate button, same size and style | moved (was top right) |
-| Station boxes (Union Station, Civic Center): compact rounded boxes flush with the top edge (under the iPhone safe area), side by side to the right of the left control column | moved (was 52px down, with map showing above them) |
-| Bottom status line | kept, without the vehicle count: "updated just now" / "updated 45s ago" always shown, "Reconnecting…" while the socket is down; the full text with the count is in the title |
+| One bar along the bottom, always in the same place: the stations in view, or the station, route or vehicle that was picked; its close button goes back one step | new |
+| Tap a route badge in the stations' bar (Union Station, Civic Center, Decatur): opens the same vehicle card as tapping the vehicle on the map | new |
+| Search, locate and settings: 44px buttons in the lower right, just above the bar | moved (were in the left column) |
+| Zoom buttons: hidden on phones and tablets (pinch), shown with a mouse; a switch in the settings | changed |
+| Zoom level and version (tap to copy debug info) | moved to the settings panel (were in the bottom status line) |
+| Stations (Union Station, Civic Center, Decatur): side by side in the bar with a count and the first few routes; a tap, there or on the map marker, shows the whole list | moved (were boxes at the top) |
+| Status message | changed: shown at the top only while loading, reconnecting or showing old data; nothing is drawn while live |
 | Map opens at once at the last view, or downtown the first time | kept |
 | Blue location dot with accuracy circle, live while the page is visible; locate button | kept (nothing waits on location) |
 | Pan, zoom, double-tap zoom on touch, tap through a stack of overlapping badges | kept |
 | Only vehicles near the view are drawn (the relay sends the whole network) | kept |
-| "237 of 271 vehicles - updated 4s ago" status strip, reconnecting note | kept |
 | Closes the socket after a minute hidden, reopens on return | kept |
 | Map moves to keep a followed bus in view | kept |
-| Magnifying-glass button under the gear, opening a search box: type a route to show only that route (buses fitted, its line drawn in both directions, a chip with the count and a clear button), or a fleet number to jump to that bus and open its card; never remembered | new |
+| Magnifying-glass button, opening a search box along the top of the screen: type a route to show only that route (buses fitted, its line drawn in both directions, the bar showing the route, how many are out and how they are running, and a clear button), or a fleet number to jump to that bus and open its card; never remembered | new |
 
 ## The card and the stops
 

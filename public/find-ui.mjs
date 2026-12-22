@@ -3,16 +3,14 @@
 // the panel is first opened, so it never delays them.
 //
 // The route filter itself lives in map.js (visibleVehicles is the one place the page filters vehicles),
-// so the station boxes, combined badges and counts all agree. This file asks map.js to set it and keeps
+// so the station lists, combined badges and counts all agree. This file asks map.js to set it and keeps
 // what belongs to the search: the results, the chip, the route's line and the view to go back to.
-import { displayRouteId, routeLineLatLngs } from "./display.mjs";
+import { delayBand, displayRouteId, routeLineLatLngs, routeLongName } from "./display.mjs";
 import { MAX_TRIPS, buildCatalog, countOut, dataIsLive, findResults, firstPickable, outWords, resultsHtml, routeFilterFor, tripGroupKey, tripsToRequest } from "./find.mjs";
 
-// What the fit leaves clear, in pixels: the left column of map controls, the station boxes along the top,
-// and (measured) the chip and status strip along the bottom.
-const FIT_PAD_TOP_LEFT = [56, 96];
-const FIT_PAD_RIGHT = 16;
-const FIT_PAD_BOTTOM_MIN = 56;
+// What the fit leaves clear, in pixels: the button column on the right, the bar and credit along the bottom.
+const FIT_PAD_TOP_LEFT = [24, 24];
+const FIT_PAD_BOTTOM_RIGHT = [64, 98];
 const FIT_MAX_ZOOM = 14; // a single bus must not zoom in to street level
 
 export function createFindUi(host) {
@@ -23,6 +21,7 @@ export function createFindUi(host) {
   const chip = $("map-find-chip");
   const chipBadge = $("map-find-chip-badge");
   const chipCount = $("map-find-chip-count");
+  const chipName = $("map-find-chip-name");
   const chipClear = $("map-find-chip-clear");
 
   const lineLayer = L.layerGroup().addTo(map); // the route's line: its own layer, so a bus card opening or closing leaves it alone
@@ -104,12 +103,9 @@ export function createFindUi(host) {
 
   // Fits the map to the route's vehicles, once per pick: later updates never refit.
   function fit(vehicles) {
-    const mapRect = map.getContainer().getBoundingClientRect();
-    const chipTop = chip.hidden ? mapRect.bottom - 56 : chip.getBoundingClientRect().top;
-    const bottom = Math.max(FIT_PAD_BOTTOM_MIN, mapRect.bottom - chipTop + 12);
     fitting = true; // our own zoom is not the rider's
     try {
-      map.fitBounds(L.latLngBounds(vehicles.map((v) => [v.lat, v.lng])), { paddingTopLeft: FIT_PAD_TOP_LEFT, paddingBottomRight: [FIT_PAD_RIGHT, bottom], maxZoom: FIT_MAX_ZOOM, animate: false });
+      map.fitBounds(L.latLngBounds(vehicles.map((v) => [v.lat, v.lng])), { paddingTopLeft: FIT_PAD_TOP_LEFT, paddingBottomRight: FIT_PAD_BOTTOM_RIGHT, maxZoom: FIT_MAX_ZOOM, animate: false });
     } finally {
       fitting = false;
     }
@@ -132,20 +128,27 @@ export function createFindUi(host) {
   }
   chipClear.addEventListener("click", () => clearFilter());
 
-  // --- The chip ------------------------------------------------------------------------
+  // --- The bar while a route is shown ------------------------------------------------------------------------
 
   function renderChip() {
     const filter = host.filter();
     chip.hidden = !filter;
     document.body.classList.toggle("map-filtered", Boolean(filter));
     if (!filter) { chipSig = ""; return; }
-    const text = outWords(countOut(host.vehicles(), counted, filter.ids), live());
-    const sig = `${filter.label}|${text}`;
+    const bands = { ontime: 0, late: 0, early: 0 };
+    for (const v of host.vehicles()) if (counted(v) && filter.ids.has(displayRouteId(v)) && delayBand(v.delayMin)) bands[delayBand(v.delayMin)] += 1;
+    const text = [
+      outWords(countOut(host.vehicles(), counted, filter.ids), live()),
+      bands.ontime && `${bands.ontime} on time`, bands.late && `${bands.late} late`, bands.early && `${bands.early} early`
+    ].filter(Boolean).join(" · ");
+    const name = [...filter.ids].map((id) => routeLongName(id, host.routeNames())).find(Boolean) || `Route ${filter.label}`;
+    const sig = `${filter.label}|${name}|${text}`;
     if (sig === chipSig) return;
     chipSig = sig;
     chipBadge.textContent = filter.label;
     chipBadge.style.background = filter.color;
     chipBadge.style.color = filter.textColor;
+    chipName.textContent = name;
     chipCount.textContent = text;
     chip.setAttribute("aria-label", `Showing route ${filter.label} only, ${text}`);
   }
@@ -231,7 +234,7 @@ export function createFindUi(host) {
     if (!host.panelOpen()) return;
     renderResults();
   }
-  // Every second, like the status strip: "now" goes when the page stops showing live data.
+  // Every second, like the status message: "now" goes when the page stops showing live data.
   function tick() {
     renderChip();
     if (host.panelOpen()) renderResults();

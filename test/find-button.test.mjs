@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-// The search button under the gear and its panel. The page checks (scripts/webkit-check.mjs) measure it in a
+// The search button and its panel. The page checks (scripts/webkit-check.mjs) measure it in a
 // browser; these guard the markup and the wiring a browser check cannot see (iOS raises the keyboard only for a
 // focus() made inside the tap).
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -39,10 +39,12 @@ test("the box lives in the search panel, not the gear panel, and is labelled wit
   assert.doesNotMatch(html, /<label[^>]*for="map-find-input"/);
 });
 
-test("the gear panel is what it was: no width, height or scroll override on it", () => {
-  const rules = [...css.matchAll(/(^|\n)\.map-options-panel\s*\{([^}]*)\}/g)];
-  assert.equal(rules.length, 1);
-  assert.doesNotMatch(rules[0][2], /max-height|overflow/);
+test("the search panel opens along the top of the screen, clear of the keyboard, with its own close button", () => {
+  const rule = /(?:^|\n)\.map-find-panel\s*\{([^}]*)\}/.exec(css)[1];
+  assert.match(rule, /position:\s*fixed/);
+  assert.match(rule, /top:\s*calc\(env\(safe-area-inset-top\)/);
+  assert.match(html, /id="map-find-close" aria-label="Close search"/);
+  assert.match(mapJs, /"map-find-close"\)\.addEventListener\("click", \(\) => setFindOpen\(false\)\)/);
 });
 
 test("the box's font is 16px or more, so iOS does not zoom the page", () => {
@@ -50,10 +52,11 @@ test("the box's font is 16px or more, so iOS does not zoom the page", () => {
   assert.ok(Number(/font-size:\s*(\d+)px/.exec(rule)[1]) >= 16);
 });
 
-test("the card starts one edge gap below the button, whose bottom is about 200px", () => {
-  const last = [...css.matchAll(/(^|\n)\.vehicle-card\s*\{([^}]*)\}/g)].at(-1)[2];
-  assert.match(last, /top:\s*calc\(env\(safe-area-inset-top\)\s*\+\s*210px\)/);
-  assert.match(last, /max-height:\s*min\(46vh,/);
+test("the stations, a route and a vehicle share one place along the bottom, one at a time", () => {
+  const shared = /(?:^|\n)\.vehicle-card,\n\.map-hub-strip,\n\.map-find-chip\s*\{([^}]*)\}/.exec(css)[1];
+  assert.match(shared, /bottom:\s*calc\(env\(safe-area-inset-bottom\)/);
+  for (const [, rule] of css.matchAll(/(?:^|\n)\.(?:vehicle-card|map-hub-strip|map-find-chip)\s*\{([^}]*)\}/g)) if (rule !== shared) assert.doesNotMatch(rule, /(?:^|\n)\s*(?:top|bottom|left|right|width):/, "none of the three moves itself");
+  assert.match(css, /body:has\(\.vehicle-card:not\(\[hidden\]\)\) \.map-hub-strip,\nbody:has\(\.vehicle-card:not\(\[hidden\]\)\) \.map-find-chip,/);
 });
 
 test("opening focuses the box inside the tap, before the search code is loaded, and puts the gear panel away", () => {
