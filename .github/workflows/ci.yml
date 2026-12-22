@@ -65,7 +65,7 @@ jobs:
   # Main path: test -> build -> deploy that build to a staging alias -> browser checks on it -> production.
   # Production deploys the same dist/ that was checked (uploaded here, downloaded there).
   build:
-    if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || github.event_name == 'pull_request' # TEMPORARY
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -83,7 +83,7 @@ jobs:
 
   # Not production: a preview deployment on the "gate-main" branch alias. Its own address is what gets checked.
   stage:
-    if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skip_checks))) || github.event_name == 'pull_request' # TEMPORARY
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skip_checks))
     needs: build
     runs-on: ubuntu-latest
     outputs:
