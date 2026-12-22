@@ -95,12 +95,12 @@ for (const scheme of ["dark", "light"]) {
     for (const z of ZS) {
       if (name && ![16.6, 17, 17.5].includes(z)) continue;
       await view(s.page, center, z); await settle(s.page);
-      const n17 = () => s.page.evaluate(() => { const l = Object.values(window.__leafletMap._layers).find((x) => x.options && x.options.minZoom === 17); return l ? { tileZoom: l._tileZoom, tiles: Object.keys(l._tiles).length, withSrc: Object.values(l._tiles).filter((t) => t.el.getAttribute("src")).length, opacity: l.getContainer().style.opacity } : null; });
+      const n17 = () => s.page.evaluate(() => { const l = Object.values(window.__leafletMap._layers).find((x) => x.options && x.options && x.options.minNativeZoom === 17); return l ? { tileZoom: l._tileZoom, tiles: Object.keys(l._tiles).length, withSrc: Object.values(l._tiles).filter((t) => t.el.getAttribute("src")).length, opacity: l.getContainer().style.opacity } : null; });
       if (!name) { let d = await n17(); console.log("layer17", scheme, label, z, JSON.stringify(d)); if (d && d.tiles && !d.withSrc) { await s.page.waitForTimeout(6000); d = await n17(); console.log("layer17 after a longer wait", JSON.stringify(d)); } }
       const buf = await s.page.screenshot({ path: path.join(outDir, `${scheme}-${label}${name}-z${z}.png`) });
       shots[`${scheme}-${label}${name}-z${z}`] = buf;
       if (!name && label === "mid" && z === 17) {
-        const st = await s.page.evaluate(() => Object.values(window.__leafletMap._layers).filter((l) => l.getContainer && l.options && "minNativeZoom" in l.options).map((l) => ({ is17: l.options.minZoom === 17, z: Number(l.getContainer().style.zIndex) || 0 })));
+        const st = await s.page.evaluate(() => Object.values(window.__leafletMap._layers).filter((l) => l.getContainer && l.options && "minNativeZoom" in l.options).map((l) => ({ is17: l.options.minNativeZoom === 17, z: Number(l.getContainer().style.zIndex) || 0 })));
         const l17 = st.find((l) => l.is17), l16 = st.find((l) => !l.is17);
         check(`${scheme}: the zoom 17 layer stacks above the zoom 16 layer`, !!l17 && !!l16 && l17.z > l16.z, JSON.stringify(st));
         const broken = await s.page.evaluate(() => [...document.querySelectorAll(".leaflet-layer img")].filter((i) => i.getAttribute("src") && (!i.complete || i.naturalWidth === 0)).length);

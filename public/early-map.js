@@ -207,8 +207,9 @@ window.__rtdTiles = function (L, map) {
         this._pruneTiles();
       }
     });
+    // minZoom 16.5, not 17: Leaflet compares the map's own zoom with it when it prunes tiles (so 17 would remove them all below 17) and the rounded zoom when it picks the level.
     // zIndex 2: both layers are added to the map in this order, and with the same z-index the later one (zoom 16) would paint over this.
-    layer17 = new Layer17("", { minZoom: 17, minNativeZoom: 17, maxNativeZoom: 17, maxZoom: 19, zIndex: 2 }).addTo(map);
+    layer17 = new Layer17("", { minZoom: 16.5, minNativeZoom: 17, maxNativeZoom: 17, maxZoom: 19, zIndex: 2 }).addTo(map);
     var change17 = function () { layer17.redraw(); };
     if (dark.addEventListener) dark.addEventListener("change", change17); else if (dark.addListener) dark.addListener(change17);
   }

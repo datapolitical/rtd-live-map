@@ -39,7 +39,7 @@ test("there is a zoom 17 layer above the main one, from zoom 17 (shown from 16.5
   const { layers } = page("live.example");
   assert.equal(layers.length, 2);
   assert.equal(layers[0].options.maxNativeZoom, 16);
-  assert.equal(layers[1].options.minZoom, 17);
+  assert.equal(layers[1].options.minZoom, 16.5);
   assert.equal(layers[1].options.minNativeZoom, 17);
   assert.equal(layers[1].options.maxNativeZoom, 17);
 });
