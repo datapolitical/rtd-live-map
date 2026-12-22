@@ -11,6 +11,9 @@
   --soon: #d8a35c;
   --scheduled-bg: #250b09;
   --scheduled-line: rgba(211, 75, 54, 0.48);
+  /* The one gap between every map overlay and the screen edge or its neighbour. */
+  --edge-gap: 8px;
+  --control-size: 34px;
 }
 
 /* Self-hosted so the map renders the same everywhere and needs no font host.
@@ -98,22 +101,23 @@ body.map-page {
 }
 
 /* Stable edge slots keep the station lists readable without chasing map
-   movement or covering the downtown vehicle field. The two boxes sit flush
-   with the top edge (under the safe area), beside the left control column. */
+   movement or covering the downtown vehicle field. The two boxes share the
+   top line with Leaflet's controls, one --edge-gap below the safe area, beside
+   the left control column. */
 .map-hub-slot-union {
-  top: env(safe-area-inset-top);
-  left: calc(env(safe-area-inset-left) + 54px);
+  top: calc(env(safe-area-inset-top) + var(--edge-gap));
+  left: calc(env(safe-area-inset-left) + var(--control-size) + 2 * var(--edge-gap));
 }
 
 .map-hub-slot-civic {
-  top: env(safe-area-inset-top);
-  right: calc(env(safe-area-inset-right) + 8px);
+  top: calc(env(safe-area-inset-top) + var(--edge-gap));
+  right: calc(env(safe-area-inset-right) + var(--edge-gap));
   min-width: 160px;
 }
 
 .map-hub-slot-decatur {
-  bottom: calc(env(safe-area-inset-bottom) + 28px);
-  left: calc(env(safe-area-inset-left) + 54px);
+  bottom: calc(env(safe-area-inset-bottom) + 20px + var(--edge-gap));
+  left: calc(env(safe-area-inset-left) + var(--control-size) + 2 * var(--edge-gap));
 }
 
 .map-hub-heading {
@@ -410,7 +414,7 @@ body.map-page {
        gutter on a narrow phone. Share the remaining width instead, letting
        the vehicle row wrap inside the card rather than making the cards
        collide or run off the right edge. */
-    width: calc(50% - 34px);
+    width: calc((100% - env(safe-area-inset-left) - env(safe-area-inset-right) - var(--control-size) - 4 * var(--edge-gap)) / 2);
     min-width: 0;
     max-width: none;
     padding-inline: 5px;
@@ -446,7 +450,7 @@ body.map-page {
   position: absolute;
   top: auto;
   bottom: env(safe-area-inset-bottom);
-  left: calc(env(safe-area-inset-left) + 54px);
+  left: env(safe-area-inset-left);
   z-index: 1000;
   height: 20px;
   box-sizing: border-box;
@@ -463,9 +467,10 @@ body.map-page {
   text-overflow: ellipsis;
   backdrop-filter: blur(4px);
   pointer-events: none;
-  /* Keep a bounded fallback width even before the attribution alignment pass
-     runs, or when a browser does not expose a Leaflet attribution element. */
-  max-width: calc(100% - 104px);
+  /* A compact strip as wide as its text, in the bottom-left corner. The credit
+     (bottom right) is under 160px wide, so this cap keeps them apart. */
+  width: fit-content;
+  max-width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 170px);
 }
 
 /* The short commit; tapping it copies the debug text (see copyDebugInfo in map.js). */
@@ -565,7 +570,16 @@ body.map-page {
 }
 
 /* Keep Leaflet's own controls in the same safe-area coordinate system as the
-   sibling map overlays. */
+   sibling map overlays. Every control sits --edge-gap from the edge and from the
+   control above it. */
+.leaflet-top .leaflet-control {
+  margin-top: var(--edge-gap);
+}
+
+.leaflet-left .leaflet-control {
+  margin-left: var(--edge-gap);
+}
+
 .leaflet-top {
   top: env(safe-area-inset-top);
 }
@@ -585,6 +599,20 @@ body.map-page {
   color: var(--text-bright);
 }
 
+/* Leaflet's touch style puts a faint 2px border around its buttons, which makes them look 2px out of
+   line with the station boxes. One solid 1px frame instead, --control-size wide like the locate and gear. */
+.leaflet-container .leaflet-bar {
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background-clip: border-box;
+}
+
+.leaflet-container .leaflet-bar a {
+  width: calc(var(--control-size) - 2px);
+  height: calc(var(--control-size) - 2px);
+  line-height: calc(var(--control-size) - 2px);
+}
+
 .leaflet-bar a:hover {
   background: #1a1815;
 }
@@ -592,7 +620,7 @@ body.map-page {
 /* A familiar crosshair/target control for returning to the browser's current
    location. It sits below Leaflet's +/- buttons and stays out of the map's
    status/options overlays. */
-.map-location-control {
+.leaflet-container .map-location-control {
   border: 0;
   box-shadow: none;
 }
@@ -738,11 +766,11 @@ body.map-page {
    See the info-card section in map.js. */
 .vehicle-card {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 176px);
-  left: calc(env(safe-area-inset-left) + 10px);
+  top: calc(env(safe-area-inset-top) + 184px);
+  left: calc(env(safe-area-inset-left) + var(--edge-gap));
   right: auto;
   width: fit-content;
-  max-width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px));
+  max-width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
   box-sizing: border-box;
   z-index: 1000;
   padding: 10px 34px 10px 12px; /* right padding leaves room for the close button */
@@ -837,7 +865,7 @@ body.map-page {
 /* Expanded, the card takes its full width so it doesn't jump sideways as
    longer stop names scroll past. */
 .vehicle-card:has(.vehicle-card-stops-expanded) {
-  width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px));
+  width: min(420px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
 }
 
 .vehicle-card-stops-list {
