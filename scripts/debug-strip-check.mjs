@@ -56,7 +56,7 @@ for (const width of [375, 402, 430]) {
   layout(width, "bar folded, no card", d);
   // A vehicle card, folded then open.
   try {
-    await page.locator(".vehicle-marker-wrap:not(.vehicle-unassigned) .vehicle-badge").first().tap({ timeout: 5000 });
+    await page.locator(".map-hub-badge").first().tap({ timeout: 5000 });
     await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 8000 });
     await page.waitForTimeout(600);
     layout(width, "vehicle card folded", await rects(page));
