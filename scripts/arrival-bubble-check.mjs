@@ -81,7 +81,6 @@ async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName 
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (e) => console.log("pageerror: " + String(e.message).slice(0, 200)));
   const seen = { cardAt: null };
-  page.on("websocket", (ws) => { if (/for=card/.test(ws.url()) && seen.cardAt === null) seen.cardAt = Date.now(); });
   await useFixedFeed(context, page, () => rows);
   const state = { watch: null, alerts: undefined, mode: "fresh", ids: [] };
   const cardAt = (stops, over = {}) => ({ v: 2, kind: "stops", at: Date.now(), feed: nowS() - 15, stops, ...over });
@@ -106,6 +105,7 @@ async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName 
     return cardAt(stops, state.mode === "stale" ? { feed: nowS() - 400 } : {});
   };
   await page.routeWebSocket(/for=card/, (ws) => {
+    if (seen.cardAt === null) seen.cardAt = Date.now();
     let timer = null;
     const send = () => { try { ws.send(JSON.stringify(build())); } catch { /* closed */ } };
     ws.onMessage((raw) => {
@@ -212,6 +212,7 @@ for (const scheme of ["dark", "light"]) {
   }
 }
 
-await browser.close();
+await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 5000))]);
 if (failed) { console.log("arrival bubble check FAILED"); process.exit(1); }
 console.log("arrival bubble check passed");
+process.exit(0);
