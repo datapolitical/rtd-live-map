@@ -249,7 +249,13 @@ const zoomLabel = () => {
   return `z${Number.isInteger(z) ? z : z.toFixed(1)}`;
 };
 // "A" or "B" after the zoom: which way this test address opens the page (see OPEN_TEST in offline.mjs).
-const showZoom = () => { zoomEl.textContent = `${zoomLabel()} ${OPEN_LABEL}`; };
+const showZoom = () => {
+  zoomEl.textContent = zoomLabel();
+  const tag = document.createElement("span");
+  tag.className = "map-open-label";
+  tag.textContent = OPEN_LABEL;
+  zoomEl.append(tag);
+};
 window.__openTest = OPEN_TEST;
 showZoom();
 map.on("zoomend", showZoom);

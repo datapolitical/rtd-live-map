@@ -468,6 +468,13 @@ body.map-page {
   max-width: calc(100% - 104px);
 }
 
+/* Test addresses only: "A" or "B" right after the zoom, small so the bar still fits at 375 px. */
+.map-status .map-open-label {
+  margin-left: 2px;
+  font-size: 9px;
+  font-weight: 700;
+}
+
 /* The short commit; tapping it copies the debug text (see copyDebugInfo in map.js). */
 .map-status .map-build {
   display: inline;
