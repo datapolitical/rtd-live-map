@@ -6,11 +6,14 @@
 // badge in a station box (station-badge-card).
 // Usage: PREVIEW_URL=https://... node scripts/webkit-check.mjs [outDir]
 // Writes results.json and screenshots per width to outDir (default webkit-results).
-// It exits non-zero only when the page never drew a vehicle; a missed target is
-// reported as a warning, because a shared CI runner is slower than a phone on Wi-Fi.
+// Exit codes: 0 pass; 1 fail; 3 the page loaded without errors but drew no vehicle (no live data: overnight,
+// or the relay is down), which the deploy gate treats as a warning so a fix can ship during an outage.
+// A missed target is a warning, because a shared CI runner is slower than a phone on Wi-Fi; only a number
+// far past its target (HARD_LIMITS) fails.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { webkit } from "playwright";
+import { decideNoData, fetchControl } from "./live-control.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) {
@@ -20,11 +23,23 @@ if (!url) {
 const outDir = process.argv[2] || "webkit-results";
 const WIDTHS = [375, 402, 430];
 const TARGETS = { firstVehicleMs: 1500, tapToStopsMs: 1000 };
+const HARD_LIMITS = { firstVehicleMs: 10_000, tapToStopsMs: 4000 };
 await mkdir(outDir, { recursive: true });
 
 const browser = await webkit.launch();
 const results = [];
 let failed = false;
+let noData = false;
+// Waits for the first vehicle badge. Only this timing out means "no vehicle was drawn" (error.noFirstVehicle);
+// any other timeout later in the same steps is a real failure.
+async function firstVehicle(page) {
+  try {
+    await page.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null, null, { timeout: 20_000 });
+  } catch (error) {
+    error.noFirstVehicle = error.name === "TimeoutError";
+    throw error;
+  }
+}
 for (const width of WIDTHS) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await context.newPage();
@@ -33,7 +48,7 @@ for (const width of WIDTHS) {
   page.on("pageerror", (e) => errors.push(String(e.message || e)));
   try {
     await page.goto(url, { waitUntil: "commit" });
-    await page.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null, null, { timeout: 20_000 });
+    await firstVehicle(page);
     entry.firstVehicleMs = await page.evaluate(() => window.__perf.firstVehicle);
     // The whole bottom bar ("z15 · abc1234 · 12s ago") must fit without being cut off.
     await page.waitForFunction(() => /\b(now|ago)\b/.test(document.getElementById("map-status-text").textContent), null, { timeout: 10_000 }).catch(() => {});
@@ -130,10 +145,12 @@ for (const width of WIDTHS) {
       await page.screenshot({ path: path.join(outDir, `card-${width}.png`) });
     }
   } catch (error) {
-    failed = true;
-    entry.notes.push(`no vehicle was drawn: ${error.message.split("\n")[0]}`);
+    // A timeout with no page error means the page ran but the live feed gave it nothing to draw.
+    if (error.noFirstVehicle && entry.firstVehicleMs == null && !errors.length) { noData = true; entry.notes.push(`NO DATA: no vehicle was drawn (${error.message.split("\n")[0]})`); }
+    else { failed = true; entry.notes.push(`no vehicle was drawn: ${error.message.split("\n")[0]}`); }
     await page.screenshot({ path: path.join(outDir, `failed-${width}.png`) }).catch(() => {});
   }
+  for (const key of Object.keys(HARD_LIMITS)) if (entry[key] != null && entry[key] > HARD_LIMITS[key]) { failed = true; entry.notes.push(`FAIL ${key} ${entry[key]} ms is far past the target ${TARGETS[key]} (limit ${HARD_LIMITS[key]})`); }
   if (errors.length) entry.notes.push(`page errors: ${errors.slice(0, 3).join(" | ")}`);
   if (entry.firstVehicleMs != null && entry.firstVehicleMs > TARGETS.firstVehicleMs) console.log(`::warning::${width}px: first vehicle at ${entry.firstVehicleMs} ms (target ${TARGETS.firstVehicleMs})`);
   if (entry.tapToStopsMs != null && entry.tapToStopsMs > TARGETS.tapToStopsMs) console.log(`::warning::${width}px: tap to stops ${entry.tapToStopsMs} ms (target ${TARGETS.tapToStopsMs})`);
@@ -149,13 +166,17 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   const out = (name) => path.join(outDir, name);
   const ready = async () => {
     await page.goto(url, { waitUntil: "commit" });
-    await page.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null, null, { timeout: 20_000 });
+    await firstVehicle(page);
     await page.waitForTimeout(500);
   };
   try {
     // The deploy: the page names fingerprinted files and they come back 200 and immutable;
     // the bottom bar shows the short commit and tapping it copies debug text naming the commit.
     const html = await (await fetch(url)).text();
+    // Needs no live data: the page itself must name the commit that was deployed.
+    const built = /<meta name="build-info" content="([^";]*);/.exec(html);
+    extras.buildInfo = built ? built[1] : null;
+    if (process.env.EXPECTED_COMMIT && extras.buildInfo !== process.env.EXPECTED_COMMIT) extras.notes.push(`FAIL page build-info is "${extras.buildInfo}", expected ${process.env.EXPECTED_COMMIT}`);
     const refs = [...html.matchAll(/(?:href|src)="(\/[^"]+\.(?:m?js|css))"/g)].map((m) => m[1]);
     const unhashed = refs.filter((r) => !/\.[0-9a-f]{8}\.(m?js|css)$/.test(r));
     extras.fingerprints = { refs: refs.length, unhashed, bad: [] };
@@ -187,7 +208,8 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     if (process.env.EXPECTED_COMMIT && (!copied || !copied.includes(process.env.EXPECTED_COMMIT))) extras.notes.push("FAIL copied text does not contain the commit");
     if (confirmation !== "Copied") extras.notes.push(`FAIL confirmation reads "${confirmation}"`);
   } catch (error) {
-    extras.notes.push(`FAIL copy check: ${error.message.split("\n")[0]}`);
+    if (error.noFirstVehicle && noData) extras.notes.push(`NO DATA: copy check needs a vehicle (${error.message.split("\n")[0]})`);
+    else extras.notes.push(`FAIL copy check: ${error.message.split("\n")[0]}`);
   }
   try {
     await ready();
@@ -275,7 +297,8 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     pg.removeAllListeners("response");
     await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);
   } catch (error) {
-    extras.notes.push(`FAIL cold check: ${error.message.split("\n")[0]}`);
+    if (error.noFirstVehicle && noData) extras.notes.push(`NO DATA: cold check needs a vehicle (${error.message.split("\n")[0]})`);
+    else extras.notes.push(`FAIL cold check: ${error.message.split("\n")[0]}`);
   }
 
   try {
@@ -317,8 +340,18 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
 }
 for (const note of extras.notes) console.log(`::warning::${note}`);
 if (extras.notes.some((n) => n.startsWith("FAIL"))) failed = true;
+// No vehicle drawn and nothing else wrong: ask the live feed itself. If it has vehicles in the opening view,
+// this build should have drawn them, so it fails; if it has none (or cannot be reached), it is a warning.
+if (noData && !failed) {
+  const control = await fetchControl({ url: process.env.CONTROL_STREAM_URL, origin: process.env.CONTROL_ORIGIN });
+  const verdict = decideNoData(control);
+  extras.control = { ...control, ...verdict };
+  console.log(`control: ${verdict.reason}`);
+  if (verdict.fail) { failed = true; console.log(`::error::${verdict.reason}`); }
+}
 console.log(JSON.stringify(extras));
 await browser.close();
 await writeFile(path.join(outDir, "results.json"), JSON.stringify({ url, targets: TARGETS, results, extras }, null, 2));
 console.table(results.map(({ notes, top, ...rest }) => ({ ...rest, notes: notes.join("; ") })));
-process.exit(failed ? 1 : 0);
+if (noData && !failed) console.log("::warning::No vehicle was drawn from live data; page checks that need a vehicle did not run.");
+process.exit(failed ? 1 : noData ? 3 : 0);
