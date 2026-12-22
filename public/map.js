@@ -1052,6 +1052,7 @@ function showStops(tripKey, times) {
   }
   renderStopsList();
   drawTripStops();
+  keepSelectedInView(); // the list made the card taller, and it may now cover the bus
 }
 
 function scrollStopRowIntoView(seq) {
