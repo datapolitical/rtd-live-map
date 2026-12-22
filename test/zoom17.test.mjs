@@ -91,3 +91,19 @@ test("the zoom 17 style differs from the ordinary one only where the zoom 16 loo
     assert.equal(pairs[pairs.length - 1], pairs[3], "the radius at the last stop equals the radius at zoom 16");
   }
 });
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+test("the zoom 17 list is the four children of every zoom 16 tile", () => {
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "l17-")), "list.json");
+  execFileSync("node", ["tiles/make-list17.mjs", out]);
+  const list = JSON.parse(fs.readFileSync(out, "utf8"));
+  const text = fs.readFileSync("public/tile-coverage.js", "utf8");
+  const cov = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)).zooms["16"];
+  let n = 0; for (const [, runs] of cov) for (const [a, b] of runs) n += b - a + 1;
+  assert.equal(list.length, n * 4);
+  assert.equal(new Set(list.map((t) => t.x + "/" + t.y)).size, list.length);
+  assert.ok(list.every((t) => t.z === 17));
+});

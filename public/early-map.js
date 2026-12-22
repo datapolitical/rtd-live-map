@@ -178,7 +178,7 @@ window.__rtdTiles = function (L, map) {
   });
   layer.on("tileerror", heal);
   setTimeout(heal, 1200);
-  // Zoom 17 (tiles/make-coverage17.py: within 500 m of RTD service, the optional release asset tiles-17.tar). A second layer
+  // Zoom 17 (tiles/make-list17.mjs: the children of every zoom 16 tile, the optional release asset tiles-17.tar). A second layer
   // above the first, drawn only from zoom 16.5 (Leaflet rounds the zoom to pick the tile level), so the zoom 16 layer
   // keeps stretching underneath: a zoom 17 tile that does not exist, or a deploy without the asset, leaves the stretched
   // zoom 16 tile showing, never a blank square. Nothing about zoom 17 is requested before a zoom 17 tile is wanted, which

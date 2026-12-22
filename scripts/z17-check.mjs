@@ -4,16 +4,19 @@
 //   3. where a zoom 17 tile does not exist the stretched zoom 16 tile shows (the square is not blank), and the same on a deploy
 //      without the zoom 17 files at all;
 //   4. pictures at 16.4, 16.6, 17, 17.5 and 18, dark and light, in the middle of coverage and at its edge, with and without zoom 17.
-// Usage: node scripts/z17-check.mjs <dist> <list17.json> <outDir>     Needs playwright and sharp.
+// Also: every zoom 16 tile of the map has all four zoom 17 children; pictures at zoom 17 of the places where names were once cut.
+// Usage: node scripts/z17-check.mjs <dist> <list17.json> <outDir> [oldList.json]     Needs playwright and sharp.
+// (oldList: the earlier 500 m list; two places on its old edge are drawn as pictures.)
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { chromium, webkit } from "playwright";
 import { serve } from "./serve-range.mjs";
 
-const [dist, listFile, outDir] = process.argv.slice(2);
+const [dist, listFile, outDir, oldListFile] = process.argv.slice(2);
 fs.mkdirSync(outDir, { recursive: true });
 const list = JSON.parse(fs.readFileSync(listFile, "utf8"));
+const results = { checks: [], notes: [] };
 const have = new Set(list.map((t) => t.x * 131072 + t.y));
 const lat = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
 const lon = (x, z) => (x / 2 ** z) * 360 - 180;
@@ -22,13 +25,19 @@ const lon = (x, z) => (x / 2 ** z) * 360 - 180;
 const tx = (lo) => ((lo + 180) / 360) * 2 ** 17, ty = (la) => ((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * 2 ** 17;
 const ux = tx(-105.0), uy = ty(39.7527); // Union Station
 const mid = list.reduce((b, t) => (Math.hypot(t.x - ux, t.y - uy) < Math.hypot(b.x - ux, b.y - uy) ? t : b), list[0]);
-const edgeOk = (t) => t.x % 2 === 0 && !have.has((t.x + 1) * 131072 + t.y) && have.has((t.x - 1) * 131072 + t.y) && have.has(t.x * 131072 + t.y + 1) && have.has(t.x * 131072 + t.y - 1);
-const edge = list.filter(edgeOk).reduce((b, t) => (Math.hypot(t.x - ux, t.y - uy) < Math.hypot(b.x - ux, b.y - uy) ? t : b)); // the one nearest Union Station, inside the map's bounds
+const EDGE = [39.79271, -104.97162]; // Heron Pond and East 54th Avenue, where names were cut on the old 500 m line
 const MID = [lat(mid.y + 0.5, 17), lon(mid.x + 0.5, 17)];
-const EDGE = [lat(edge.y + 0.5, 17), lon(edge.x + 1, 17)]; // the line between the last covered tile and the missing one
 console.log("mid", MID, "edge", EDGE);
+// every zoom 16 tile of the map has all four children, and nothing else is in the list
+{
+  const text = fs.readFileSync(new URL("../public/tile-coverage.js", import.meta.url), "utf8");
+  const cov = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)).zooms["16"];
+  let parents = 0, missingKids = 0; const want = new Set();
+  for (const [y, runs] of cov) for (const [x0, x1] of runs) for (let x = x0; x <= x1; x++) { parents++; for (const dx of [0, 1]) for (const dy of [0, 1]) { want.add((x * 2 + dx) * 131072 + y * 2 + dy); if (!have.has((x * 2 + dx) * 131072 + y * 2 + dy)) missingKids++; } }
+  results.checks.push({ name: "every zoom 16 tile has all four zoom 17 children", ok: missingKids === 0 && have.size === want.size, detail: `${parents} zoom 16 tiles, ${have.size} zoom 17 tiles, ${missingKids} children missing` });
+  console.log(`${missingKids === 0 && have.size === want.size ? "PASS" : "FAIL"} every zoom 16 tile has all four zoom 17 children ${parents} zoom 16 tiles, ${have.size} zoom 17 tiles, ${missingKids} missing`);
+}
 
-const results = { checks: [], notes: [] };
 const check = (name, ok, detail = "") => { results.checks.push({ name, ok, detail }); console.log(`${ok ? "PASS" : "FAIL"} ${name} ${detail}`); };
 
 async function open(browserType, origin, scheme, center, { phone = true } = {}) {
@@ -63,13 +72,14 @@ const none = await serve(dist, { hide: /(z17-|index17|-17\.json)/ });
   const u = z17Urls(s.requests);
   check("zoom 17 manifest, index and archive ranges are requested from 16.6", u.some((r) => /-17\.json/.test(r.url)) && u.some((r) => /index17-/.test(r.url)) && u.some((r) => /z17-.*\.pmtiles/.test(r.url) && r.range), `${u.length} requests`);
   check("the zoom 17 index is fetched once", u.filter((r) => /index17-/.test(r.url)).length === 1);
-  // 3: a missing tile shows the stretched one: find z17 images with no picture and measure the screenshot under them
-  await view(s.page, EDGE, 17); await settle(s.page);
+  // 3: a missing tile shows the stretched one: half of the zoom 17 archive reads fail (by the start of the range); the squares that get no
+  // picture must show the zoom 16 tile below them, not a blank
+  await s.page.route(/z17-.*\.pmtiles/, (route) => { const m = /bytes=(\d+)-/.exec(route.request().headers().range || ""); return m && Number(m[1]) % 2 === 0 ? route.abort() : route.continue(); });
+  await view(s.page, MID, 17.1); await view(s.page, MID, 17); await settle(s.page);
   const shot = await s.page.screenshot();
   const rects = await s.page.evaluate(() => [...document.querySelectorAll(".leaflet-layer img")].filter((i) => !i.getAttribute("src") && i.getBoundingClientRect().width > 100).map((i) => { const r = i.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; }));
-  // a missing square at the edge reaches past the screen: keep the part of it that is on screen
   const vis = rects.map((r) => { const x = Math.max(r.x, 0), y = Math.max(r.y, 0); return { x, y, w: Math.min(r.x + r.w, 430) - x, h: Math.min(r.y + r.h, 932) - y }; }).filter((r) => r.w > 40 && r.h > 40);
-  check("the edge view has zoom 17 tiles that do not exist", vis.length > 0, `${vis.length} empty squares in view`);
+  check("some zoom 17 tiles are missing in this view (half of the archive reads fail)", vis.length > 0, `${vis.length} empty squares in view`);
   let ok = vis.length > 0; const sds = [];
   for (const r of vis) { const sd = await stddev(shot, { left: r.x * 2, top: r.y * 2, width: r.w * 2, height: r.h * 2 }); sds.push(Math.round(sd * 10) / 10); if (sd < 2) ok = false; }
   check("a missing zoom 17 tile shows the stretched zoom 16 tile (its square is not blank)", ok, `std dev of grey levels per empty square: ${sds.join(", ")}`);
@@ -109,6 +119,21 @@ for (const scheme of ["dark", "light"]) {
     }
     await s.browser.close();
   }
+}
+// pictures at zoom 17 of the places where names were once cut (the old 500 m line), dark and light
+{
+  const places = { heron: EDGE, downtown: MID, ave13: [39.7370, -104.9407] };
+  if (oldListFile) {
+    const old = JSON.parse(fs.readFileSync(oldListFile, "utf8")), oldHave = new Set(old.map((t) => t.x * 131072 + t.y));
+    const line = old.filter((t) => !oldHave.has((t.x + 1) * 131072 + t.y) && have.has((t.x + 1) * 131072 + t.y)).sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const [name, k] of [["oldline-a", 0.3], ["oldline-b", 0.7]]) { const t = line[Math.floor(line.length * k)]; if (t) places[name] = [lat(t.y + 0.5, 17), lon(t.x + 1, 17)]; }
+  }
+  for (const scheme of ["dark", "light"]) {
+    const s = await open(webkit, full.origin, scheme, MID);
+    for (const [name, c] of Object.entries(places)) { await view(s.page, c, 17); await settle(s.page); await s.page.screenshot({ path: path.join(outDir, `place-${scheme}-${name}-z17.png`) }); }
+    await s.browser.close();
+  }
+  fs.writeFileSync(path.join(outDir, "places.json"), JSON.stringify(places, null, 1));
 }
 // grey-level mean absolute difference over the map area only (not the top pill or the bottom-right buttons and the status bar)
 const diff = async (a, b) => {

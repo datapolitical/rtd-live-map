@@ -25,7 +25,11 @@ const stops = JSON.parse(fs.readFileSync(stopsFile, "utf8"));
 const stopsGeoJson = JSON.stringify({ type: "FeatureCollection", features: stops.bus.map((c) => ({ type: "Feature", properties: { kind: "bus" }, geometry: { type: "Point", coordinates: c } })) });
 const Z17_TEXT = +(process.env.Z17_TEXT ?? 1.5); // zoom 17 (Z17=1): text size relative to zoom 16
 const SMOOTH_PX = +(process.env.SMOOTH_PX ?? 12) * (process.env.Z17 === "1" ? Z17_TEXT : 1); // 0: no smoothing (old style); a data tile unit is 1/8 CSS px
-const META = 4, PAD = 64, TILE = 256, DPR = 2;
+// Zoom 17 (Z17=1) draws its names 1.5 times larger and pads each block by 192 px: a name anchored beyond the block edge can reach
+// up to half its length (about 125 px for the longest) into the block, and must be drawn whole in both blocks, or it is cut at the seam.
+// META_OFF shifts the block grid (a check draws the same tiles with two grids and compares them).
+const META = 4, PAD = process.env.Z17 === "1" ? +(process.env.Z17_PAD ?? 192) : 64, TILE = 256, DPR = 2;
+const META_OFF = +(process.env.META_OFF ?? 0);
 const STYLES = (process.env.STYLES || "dark,light").split(",");
 const [shardIndex, shardCount] = (process.env.SHARD || "0/1").split("/").map(Number);
 
@@ -42,8 +46,8 @@ if (process.env.TILE_LIST) wanted.push(...JSON.parse(fs.readFileSync(process.env
 else for (const [zoom, rows] of Object.entries(coverage.zooms)) for (const [y, runs] of rows) for (const [x0, x1] of runs) for (let x = x0; x <= x1; x++) wanted.push({ z: +zoom, x, y });
 const metas = new Map();
 for (const t of wanted) {
-  const key = `${t.z}/${Math.floor(t.x / META)}/${Math.floor(t.y / META)}`;
-  if (!metas.has(key)) metas.set(key, { z: t.z, mx: Math.floor(t.x / META), my: Math.floor(t.y / META), tiles: [] });
+  const key = `${t.z}/${Math.floor((t.x + META_OFF) / META)}/${Math.floor((t.y + META_OFF) / META)}`;
+  if (!metas.has(key)) metas.set(key, { z: t.z, mx: Math.floor((t.x + META_OFF) / META), my: Math.floor((t.y + META_OFF) / META), tiles: [] });
   metas.get(key).tiles.push(t);
 }
 // WIDE_DARK=1 (or a variant name): the dark style is drawn on the wide set's land colour, #131416 (tiles/make-wide.mjs); only for zoom 10 and below.
@@ -144,8 +148,8 @@ async function renderCombo(styleName, dpr = DPR) {
   await page.evaluate(([s, n]) => window.setup(s, n), [style, size]);
   let done = 0;
   for (const meta of metas.values()) {
-    const lng = x2lon(meta.mx * META + META / 2, meta.z);
-    const lat = y2lat(meta.my * META + META / 2, meta.z);
+    const lng = x2lon(meta.mx * META - META_OFF + META / 2, meta.z);
+    const lat = y2lat(meta.my * META - META_OFF + META / 2, meta.z);
     await page.evaluate(([a, b, c]) => window.view(a, b, c), [lng, lat, meta.z - 1]);
     if (process.env.LABEL_REPORT) {
       const seen = await page.evaluate(() => {
@@ -157,7 +161,7 @@ async function renderCombo(styleName, dpr = DPR) {
     const shot = await page.screenshot({ type: "png" });
     const img = sharp(shot);
     for (const t of meta.tiles) {
-      const i = t.x - meta.mx * META, j = t.y - meta.my * META;
+      const i = t.x - (meta.mx * META - META_OFF), j = t.y - (meta.my * META - META_OFF);
       const px = TILE * dpr;
       const tile = img.clone().extract({ left: (PAD + i * TILE) * dpr, top: (PAD + j * TILE) * dpr, width: px, height: px }).removeAlpha();
       const data = await encode(tile);

@@ -1,6 +1,6 @@
 name: tiles-17
 
-# Draws zoom 17: every zoom 17 tile within 500 m of an RTD stop or route (tiles/make-coverage17.py), light and dark, with the
+# Draws zoom 17: the four zoom 17 children of every zoom 16 tile (tiles/make-list17.mjs), light and dark, with the
 # same style as zoom 16 (tiles/style.mjs, forZoom17), packed into PMTiles archives of their own (PACK_ZOOM=17 in tiles/pack.mjs).
 # The result is the Actions artifact "tiles-17" (tiles-17.tar plus pack-report-17.json). It does not touch the "tiles" workflow's
 # output: tiles.tar stays as it is, and a deploy without tiles-17.tar draws zoom 16 stretched, as before.
@@ -60,12 +60,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Zoom 17 tile list within 500 m of RTD service
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Zoom 17 tile list: the children of every zoom 16 tile
         run: |
-          mkdir -p gtfs
-          curl -fsSL --retry 3 -o gtfs.zip https://www.rtd-denver.com/files/gtfs/google_transit.zip
-          unzip -o -q gtfs.zip stops.txt shapes.txt -d gtfs
-          python3 tiles/make-coverage17.py gtfs list17.json 500
+          node tiles/make-list17.mjs list17.json
           ls -l list17.json
       - uses: actions/upload-artifact@v4
         with:
@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -108,7 +108,7 @@ jobs:
       - name: Draw this shard
         working-directory: tiles
         env:
-          SHARD: ${{ matrix.shard }}/8
+          SHARD: ${{ matrix.shard }}/16
           TILE_LIST: ../list17.json
           Z17: "1"
         run: node render.mjs ../extract.pmtiles ../fonts-src/fonts ../rendered ../stops.json
