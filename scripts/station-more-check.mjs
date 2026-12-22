@@ -1,8 +1,10 @@
-// The station box at the bottom: its one-row list shows only badges that fit whole, then "+N", so shown + N is always the
-// count beside the station's name. WebKit, scripted feed, at 375, 402 and 430 wide, one, two and three stations showing, and
-// 0, 3, 7 and 15 vehicles per station: shown + N equals the count, nothing is clipped, no "+N" when all fit, a tap on "+N"
-// opens the full list (every vehicle, no "+N"), and the "+N" text reads (4.5:1) in light and dark.
-// Close-ups at 402, dark and light, for 7 vehicles with two stations, closed and opened.
+// The station box at the bottom wraps each station's badges onto as many rows as they need, so every vehicle in the count
+// is visible; one row is as tall as ever (54px) and several stations side by side are as tall as the tallest needs.
+// WebKit, scripted feed, at 375, 402 and 430 wide, one, two and three stations showing, and 0, 3, 7, 11 and 15 vehicles per
+// station: badges visible equal the count, none is clipped or overlaps another, the box clears the buttons, the credit and
+// the debug line, and a tap on a station still opens its list. Then 7 -> 5 -> 7 vehicles, and a refresh that changes
+// nothing, which must not touch the box. Reports the box's height and where the 44% limit is reached.
+// Close-ups at 402, dark and light: 7 with two stations, 11 with one, 15 with two.
 // Usage: PREVIEW_URL=https://... node scripts/station-more-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
@@ -15,6 +17,7 @@ fs.mkdirSync(out, { recursive: true });
 let failed = false;
 let cases = 0;
 const fail = (m) => { failed = true; console.log("FAIL: " + m); };
+const ONE_ROW_PX = 54; // the box's height with one row of badges, as it has always been
 
 // Catchment polygons of the three stations (HUBS in public/map.js), [lat, lng].
 const POLY = {
@@ -39,60 +42,69 @@ const pointsIn = (poly, n) => {
   return Array.from({ length: n }, (_, i) => out[(i * step) % out.length]);
 };
 const ROUTES = ["A", "C", "9", "15", "FMR", "100", "20", "120X", "40", "AB1", "16", "0", "N", "L", "R"];
-const feed = (ids, n) => () => ids.flatMap((id, s) => pointsIn(POLY[id], n).map(([lat, lng], i) =>
+const feed = (ids, count) => () => ids.flatMap((id, s) => pointsIn(POLY[id], count()).map(([lat, lng], i) =>
   row({ id: `${30 + s}${String(i).padStart(2, "0")}`, route: ROUTES[(i + s) % ROUTES.length], trip: `t${s}${i}`, lat, lng })));
 const VIEW = { 1: [[39.7545, -105.0020], 15.5], 2: [[39.7466, -104.9950], 14], 3: [[39.7450, -105.0060], 12.4] };
 const STATIONS = { 1: ["union"], 2: ["union", "civic"], 3: ["union", "civic", "decatur"] };
 
 const browser = await webkit.launch();
-async function open(width, stations, n, scheme = "dark") {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme });
+async function open(width, stations, n, scheme = "dark", height = 800) {
+  const state = { n };
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme });
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror: " + String(e.message).slice(0, 200)));
-  await useFixedFeed(context, page, feed(STATIONS[stations], n));
+  await useFixedFeed(context, page, feed(STATIONS[stations], () => state.n));
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
   const [c, z] = VIEW[stations];
   await page.evaluate(([cc, zz]) => window.__leafletMap.setView(cc, zz, { animate: false }), [c, z]);
   if (n > 0) await page.waitForFunction((want) => document.querySelectorAll(".map-hub-section").length >= want, stations, { timeout: 30_000 });
   await page.waitForTimeout(900);
-  return { context, page };
+  return { context, page, state };
 }
 
 const read = (page) => page.evaluate(() => {
   const strip = document.getElementById("map-hub-strip");
-  const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width }; };
+  const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+  const visible = (e) => { const b = e.getBoundingClientRect(); const cs = getComputedStyle(e); return b.width > 0 && b.height > 0 && cs.display !== "none" && cs.visibility !== "hidden"; };
+  const controls = [...document.querySelectorAll(".leaflet-control-container button, .leaflet-control-container a, #map-find-toggle, #map-options-toggle, #map-debug")]
+    .filter(visible).map((e) => ({ name: e.id || e.className || e.tagName, ...r(e) }));
   return {
-    hidden: strip.hidden, picked: strip.classList.contains("map-hub-strip-picked"),
+    hidden: strip.hidden, picked: strip.classList.contains("map-hub-strip-picked"), strip: r(strip), height: strip.getBoundingClientRect().height,
+    scroll: strip.scrollHeight, client: strip.clientHeight, mapHeight: document.getElementById("map").getBoundingClientRect().height,
+    extra: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-extra")) || 0, controls,
     sections: [...strip.querySelectorAll(".map-hub-section")].map((sec) => {
-      const list = sec.querySelector(".map-hub-vehicles");
-      const items = [...sec.querySelectorAll(".map-hub-vehicle")].filter((e) => getComputedStyle(e).display !== "none");
-      const more = sec.querySelector(".map-hub-more");
+      const items = [...sec.querySelectorAll(".map-hub-vehicle")];
       return {
-        id: sec.dataset.hubId, count: parseInt(sec.querySelector(".map-hub-here").textContent, 10), listBox: list ? r(list) : null,
-        shown: items.length, itemBoxes: items.map(r), moreBox: more ? r(more) : null, moreN: more ? parseInt(more.textContent.replace("+", ""), 10) : 0,
-        moreLabel: more ? more.getAttribute("aria-label") : null, mask: list ? getComputedStyle(list).maskImage || getComputedStyle(list).webkitMaskImage : null,
-        total: sec.querySelectorAll(".map-hub-vehicle").length
+        id: sec.dataset.hubId, count: parseInt(sec.querySelector(".map-hub-here").textContent, 10), sec: r(sec), items: items.length,
+        boxes: items.filter(visible).map(r), more: sec.querySelectorAll(".map-hub-more").length
       };
     })
   };
 });
+const hit = (a, b) => a.l < b.r - 0.5 && a.r > b.l + 0.5 && a.t < b.b - 0.5 && a.b > b.t + 0.5;
 
-function judge(tag, d, n) {
+function judge(tag, d, n, { capped = false } = {}) {
   for (const s of d.sections) {
     const where = `${tag} ${s.id}`;
     if (s.count !== n) fail(`${where}: the count reads ${s.count}, the feed has ${n}`);
-    if (s.shown + s.moreN !== s.count) fail(`${where}: ${s.shown} shown + ${s.moreN} more is not ${s.count}`);
-    if (s.moreBox && s.moreLabel !== `${s.moreN} more vehicle${s.moreN === 1 ? "" : "s"}`) fail(`${where}: the +N label reads "${s.moreLabel}"`);
-    if (s.mask && s.mask !== "none") fail(`${where}: the list still has a fade mask (${s.mask})`);
-    const boxes = [...s.itemBoxes, ...(s.moreBox ? [s.moreBox] : [])];
-    for (const b of boxes) if (b.l < s.listBox.l - 0.5 || b.r > s.listBox.r + 0.5) fail(`${where}: a badge is clipped (${b.l.toFixed(1)}-${b.r.toFixed(1)} in ${s.listBox.l.toFixed(1)}-${s.listBox.r.toFixed(1)})`);
-    for (let i = 1; i < boxes.length; i++) if (boxes[i].l < boxes[i - 1].r - 0.5) fail(`${where}: badges overlap`);
+    if (s.boxes.length !== s.count) fail(`${where}: ${s.boxes.length} badges visible, the count is ${s.count}`);
+    if (s.more) fail(`${where}: a +N badge is still drawn`);
+    for (const b of s.boxes) if (b.l < s.sec.l - 0.5 || b.r > s.sec.r + 0.5) fail(`${where}: a badge is clipped (${b.l.toFixed(1)}-${b.r.toFixed(1)} in ${s.sec.l.toFixed(1)}-${s.sec.r.toFixed(1)})`);
+    if (!capped) for (const b of s.boxes) if (b.t < d.strip.t - 0.5 || b.b > d.strip.b + 0.5) fail(`${where}: a badge is outside the box vertically`);
+    for (let i = 0; i < s.boxes.length; i++) for (let j = i + 1; j < s.boxes.length; j++) if (hit(s.boxes[i], s.boxes[j])) fail(`${where}: badges ${i} and ${j} overlap`);
   }
+  const rows = Math.max(...d.sections.map((s) => new Set(s.boxes.map((b) => Math.round(b.t))).size));
+  if (rows === 1 && Math.abs(d.height - ONE_ROW_PX) > 0.5) fail(`${tag}: one row, but the box is ${d.height}px, not ${ONE_ROW_PX}`);
+  if (rows > 1 && d.height <= ONE_ROW_PX) fail(`${tag}: ${rows} rows but the box is only ${d.height}px`);
+  if (!capped && Math.abs(d.extra - Math.max(0, d.height - ONE_ROW_PX)) > 1) fail(`${tag}: --bar-extra is ${d.extra}px, the box is ${d.height}px`);
+  if (d.height > d.mapHeight * 0.44 + 1) fail(`${tag}: the box (${d.height}px) is over 44% of the map (${d.mapHeight}px)`);
+  for (const c of d.controls) if (hit(c, d.strip)) fail(`${tag}: ${c.name} overlaps the box`);
+  return rows;
 }
 
 // ---- the grid
-for (const width of [375, 402, 430]) for (const stations of [1, 2, 3]) for (const n of [0, 3, 7, 15]) {
+for (const width of [375, 402, 430]) for (const stations of [1, 2, 3]) for (const n of [0, 3, 7, 11, 15]) {
   const tag = `${width}px, ${stations} station(s), ${n} vehicles`;
   if (n === 0 && stations > 1) continue;
   const { context, page } = await open(width, stations, n);
@@ -101,46 +113,64 @@ for (const width of [375, 402, 430]) for (const stations of [1, 2, 3]) for (cons
   if (n === 0) { if (d.sections.length) fail(`${tag}: a station box is drawn with no vehicles`); await context.close(); continue; }
   const want = n < 3 && stations === 3 ? 0 : stations; // Decatur-Federal appears from 3 vehicles
   if (d.sections.length !== want) fail(`${tag}: ${d.sections.length} station boxes, expected ${want}`);
-  judge(tag, d, n);
-  console.log(`${tag}: ${d.sections.map((s) => `${s.id} ${s.shown}+${s.moreN}`).join(", ")}`);
-  const withMore = d.sections.find((s) => s.moreBox);
-  if (!d.sections.some((s) => s.moreN === 0 && s.count > 0 && !s.moreBox) && n <= 3 && d.sections.some((s) => s.moreBox) && width === 430 && stations === 1) fail(`${tag}: "+N" shown although everything fits`);
-  if (withMore) {
-    await page.locator(`.map-hub-section[data-hub-id="${withMore.id}"] .map-hub-more`).tap();
-    await page.waitForFunction(() => document.getElementById("map-hub-strip").classList.contains("map-hub-strip-picked"), null, { timeout: 5000 }).catch(() => fail(`${tag}: a tap on +N did not open the list`));
-    const opened = await read(page);
-    const o = opened.sections[0];
-    if (!o || o.id !== withMore.id) fail(`${tag}: the opened list is for ${o?.id}, not ${withMore.id}`);
-    else if (o.shown !== n || o.moreBox) fail(`${tag}: the opened list shows ${o.shown} of ${n}${o.moreBox ? " and a +N" : ""}`);
-  }
+  const rows = judge(tag, d, n);
+  console.log(`${tag}: ${rows} row(s), box ${d.height}px, buttons up ${d.extra}px`);
+  // A tap on the station (its heading) still opens its larger list, with every vehicle.
+  await page.locator(".map-hub-section .map-hub-heading").first().tap();
+  await page.waitForFunction(() => document.getElementById("map-hub-strip").classList.contains("map-hub-strip-picked"), null, { timeout: 5000 }).catch(() => fail(`${tag}: a tap on the station did not open its list`));
+  const o = (await read(page)).sections[0];
+  if (!o || o.boxes.length !== n) fail(`${tag}: the opened list shows ${o?.boxes.length} of ${n}`);
   await context.close();
 }
 
-// ---- 7 vehicles, two stations, 402: contrast and the pictures
-for (const scheme of ["light", "dark"]) {
-  const { context, page } = await open(402, 2, 7, scheme);
-  const contrast = await page.evaluate(() => {
-    const more = document.querySelector(".map-hub-more");
-    if (!more) return null;
-    const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
-    const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-    const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-    // The bar's own background, over a black or white page: the worse of the two.
-    const strip = getComputedStyle(document.getElementById("map-hub-strip"));
-    const bg = rgb(strip.backgroundColor), a = (strip.backgroundColor.match(/[\d.]+/g)[3] ?? 1) * 1;
-    const over = (base) => bg.map((v, i) => v * a + base * (1 - a));
-    const t = lum(rgb(getComputedStyle(more).color));
-    const ratio = (base) => { const b = lum(over(base)); return (Math.max(t, b) + 0.05) / (Math.min(t, b) + 0.05); };
-    return Math.min(ratio(0), ratio(255));
-  });
-  console.log(`${scheme}: +N contrast ${contrast?.toFixed(2)}:1`);
-  if (contrast === null) fail(`${scheme}: no +N at 402 with 7 vehicles and two stations`);
-  else if (contrast < 4.5) fail(`${scheme}: the +N text is ${contrast.toFixed(2)}:1, under 4.5:1`);
-  await page.screenshot({ path: `${out}/two-stations-7-closed-${scheme}.png` });
-  await page.screenshot({ path: `${out}/bar-closed-${scheme}.png`, clip: { x: 0, y: 680, width: 402, height: 120 } });
-  await page.locator(".map-hub-more").first().tap();
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: `${out}/two-stations-7-opened-${scheme}.png` });
+// ---- 7 -> 5 -> 7 vehicles: the layout follows, and a refresh that changes nothing touches nothing
+{
+  const { context, page, state } = await open(402, 2, 7);
+  const heights = {};
+  for (const n of [7, 5, 7]) {
+    if (n !== state.n) { state.n = n; await page.waitForFunction((k) => [...document.querySelectorAll(".map-hub-here")].every((e) => parseInt(e.textContent, 10) === k), n, { timeout: 15_000 }).catch(() => fail(`7-5-7: the count did not become ${n}`)); await page.waitForTimeout(400); }
+    const d = await read(page);
+    judge(`7-5-7 at ${n}`, d, n);
+    heights[`${n}#${Object.keys(heights).length}`] = d.height;
+    console.log(`7-5-7: ${n} vehicles -> box ${d.height}px, buttons up ${d.extra}px`);
+  }
+  const [a, b, c] = Object.values(heights);
+  if (a !== c) fail(`7-5-7: back at 7 the box is ${c}px, it was ${a}px`);
+  if (a <= b && a > ONE_ROW_PX) fail(`7-5-7: 7 vehicles (${a}px) is not taller than 5 (${b}px)`);
+  // Nothing changes between two refreshes: the box must not be redrawn or resized.
+  await page.evaluate(() => { window.__stripChanges = 0; new MutationObserver((m) => { window.__stripChanges += m.length; }).observe(document.getElementById("map-hub-strip"), { childList: true, subtree: true, attributes: true, characterData: true }); });
+  const before = (await read(page)).height;
+  await page.waitForTimeout(11_000);
+  const quiet = await page.evaluate(() => window.__stripChanges);
+  const after = (await read(page)).height;
+  console.log(`two refreshes with nothing new: ${quiet} change(s) to the box, ${before}px -> ${after}px`);
+  if (before !== after) fail(`a refresh with nothing new changed the box height (${before} -> ${after})`);
+  await context.close();
+}
+
+// ---- heights at 402 wide, and where the 44% limit is reached
+for (const stations of [1, 2]) for (const n of [5, 7, 11, 15]) {
+  const { context, page } = await open(402, stations, n);
+  const d = await read(page);
+  console.log(`HEIGHT 402px, ${stations} station(s), ${n} vehicles: box ${d.height}px`);
+  await context.close();
+}
+for (const height of [800, 874]) {
+  let reached = null;
+  for (let n = 15; n <= 60 && reached === null; n += 3) {
+    const { context, page } = await open(402, 2, n, "dark", height);
+    const d = await read(page);
+    if (d.scroll > d.client + 1) reached = { n, box: d.height };
+    await context.close();
+  }
+  console.log(`LIMIT 402x${height}, two stations: ${reached ? `scrolling starts at ${reached.n} vehicles each (box ${reached.box}px)` : "not reached by 60 vehicles each"}`);
+}
+
+// ---- the pictures
+const SHOTS = [["two-stations-7", 2, 7], ["one-station-11", 1, 11], ["two-stations-15", 2, 15]];
+for (const scheme of ["light", "dark"]) for (const [name, stations, n] of SHOTS) {
+  const { context, page } = await open(402, stations, n, scheme);
+  await page.screenshot({ path: `${out}/${name}-${scheme}.png` });
   await context.close();
 }
 await browser.close();

@@ -108,12 +108,14 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   display: none;
 }
 
-/* At rest: the stations in view side by side, each its name, how many are there, and as many
-   badges as fit. A tap on one opens its whole list. */
+/* At rest: the stations in view side by side, each its name, how many are there, and every
+   badge, wrapped onto as many rows as it takes. A tap on one opens its whole list. */
 .map-hub-strip {
   display: flex;
-  height: var(--bar-height);
-  overflow: hidden;
+  min-height: var(--bar-height);
+  max-height: 44%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .map-hub-strip[hidden] {
@@ -124,7 +126,7 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  padding: 5px 0 0 10px;
+  padding: 5px 0 3px 10px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -158,35 +160,9 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
 
 .map-hub-vehicles {
   display: flex;
-  gap: 3px;
-  height: 24px;
-  overflow: hidden;
-}
-
-/* A badge that did not fit the one-row list (see fitHubRows in map.js): "+N" stands for it and the others. */
-.map-hub-vehicle.map-hub-vehicle-over {
-  display: none;
-}
-
-.map-hub-more {
-  position: relative;
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  box-sizing: border-box;
-  min-width: 26px;
-  height: 18px;
-  padding: 0 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 9px;
-  color: var(--text-bright);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 16px;
-  white-space: nowrap;
-  cursor: pointer;
+  flex-wrap: wrap;
+  gap: 4px 3px;
+  padding-right: 8px;
 }
 
 /* One station picked: its whole list, badges large enough to tap. */
@@ -216,9 +192,7 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
 .map-hub-strip-picked .map-hub-vehicles {
   flex-wrap: wrap;
   gap: 4px;
-  height: auto;
-  -webkit-mask-image: none;
-  mask-image: none;
+  padding-right: 0;
 }
 
 .map-hub-strip-picked .map-hub-vehicle {
@@ -601,7 +575,7 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
   position: absolute;
   right: calc(100% + 8px);
   bottom: 0;
-  max-height: calc(100dvh - env(safe-area-inset-bottom) - var(--credit-height) - var(--bar-height) - 4 * var(--edge-gap));
+  max-height: calc(100dvh - env(safe-area-inset-bottom) - var(--credit-height) - var(--bar-height) - var(--bar-extra, 0px) - 4 * var(--edge-gap));
   overflow-y: auto;
   width: min(280px, calc(100vw - 76px));
   box-sizing: border-box;
@@ -666,7 +640,7 @@ body.map-filtered .map-hub-strip:not(.map-hub-strip-picked) {
 
 /* The lowest button clears the bar's place whether or not the bar is up, so the buttons never move. */
 .leaflet-bottom .map-options {
-  margin-bottom: calc(var(--bar-height) + 2 * var(--edge-gap));
+  margin-bottom: calc(var(--bar-height) + var(--bar-extra, 0px) + 2 * var(--edge-gap));
 }
 
 /* A panel opened from a button goes over the bar. */
