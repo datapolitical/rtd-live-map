@@ -601,6 +601,11 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   z-index: 1001;
 }
 
+/* And the search panel goes over the buttons under its own, which a short window puts beneath the results. */
+.leaflet-bottom .map-find-control:has(.map-find-panel:not([hidden])) {
+  z-index: 801;
+}
+
 /* Leaflet draws its zoom buttons in the top left before map.js moves them. */
 .map-zoom-off .leaflet-control-zoom,
 .leaflet-top .leaflet-control-zoom {

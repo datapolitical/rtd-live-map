@@ -149,13 +149,14 @@ for (const width of WIDTHS) {
         if (folded.h > 60) bad("taller than 60px", folded);
         if (folded.b > folded.strip - 7.5) bad("closer than 8px to the credit", folded);
         if (folded.l < 7.5 || folded.r > folded.w - 7.5) bad("off the 8px side gaps", folded);
+        await page.waitForTimeout(500); // the map has finished moving the bus clear
+        const busClear = () => page.evaluate(() => { const m = document.querySelector(".vehicle-selected .vehicle-badge") || document.querySelector(".vehicle-selected"); return m ? document.getElementById("vehicle-card").getBoundingClientRect().top - m.getBoundingClientRect().bottom : null; });
+        if ((await busClear()) < 0) bad("the folded bar covers its bus", folded);
         await page.click("#vehicle-card-bar");
         const open = await box();
         if (open.h <= folded.h + 40) bad("one tap did not open it", open);
         if (open.h > open.vh * 0.45) bad("opened past 45% of the screen", open);
         if (Math.abs(open.b - folded.b) > 0.5) bad("the bottom edge moved when it opened", open);
-        const busClear = () => page.evaluate(() => { const m = document.querySelector(".vehicle-selected .vehicle-badge") || document.querySelector(".vehicle-selected"); return m ? document.getElementById("vehicle-card").getBoundingClientRect().top - m.getBoundingClientRect().bottom : null; });
-        if ((await busClear()) < 0) bad("the folded bar covers its bus", folded);
         await page.waitForTimeout(800);
         const gap = await busClear();
         if (gap != null && gap < 0) bad(`the opened card covers its bus by ${Math.round(-gap)}px`, open);
@@ -773,8 +774,10 @@ async function findCheck(width) {
           const box = panel.getBoundingClientRect();
           const last = rows.at(-1)?.getBoundingClientRect();
           const input = document.getElementById("map-find-input").getBoundingClientRect();
-          const topAt = (r) => (r && r.bottom > box.top && r.top < box.bottom ? document.elementFromPoint(r.left + r.width / 2, Math.min(Math.max(r.top + r.height / 2, box.top + 2), box.bottom - 2)) : null);
-          const coveredRows = [input, last].filter(Boolean).filter((r) => { const hit = topAt(r); return hit && !panel.contains(hit); }).length;
+          // The middle and the right end of the box and of every result in sight: nothing but the panel there.
+          const sight = results.getBoundingClientRect();
+          const spots = [input, ...rows.map((r) => r.getBoundingClientRect()).filter((r) => r.top + r.height / 2 > sight.top && r.top + r.height / 2 < sight.bottom)].flatMap((r) => [[r.left + r.width / 2, r.top + r.height / 2], [r.right - 6, r.top + r.height / 2]]);
+          const coveredRows = spots.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return !hit || !panel.contains(hit); }).length;
           return { cardOpen: !document.getElementById("vehicle-card").hidden, coveredRows, panelBottom: box.bottom, panelTop: box.top, bottom, innerHeight, scrolls: results.scrollHeight > results.clientHeight + 1, lastBottom: last ? last.bottom : null, rows: rows.length, inputTop: input.top, inputBottom: input.bottom, focused: document.activeElement?.id || "" };
         });
         if (short.panelBottom > short.bottom + 0.5) fail(`the panel runs below the visual viewport: ${JSON.stringify(short)}`);
