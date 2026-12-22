@@ -220,6 +220,40 @@ jobs:
           name: map-shots
           path: map-shots/
 
+  # A two-finger pinch that ends between whole zooms must leave the map where the fingers lifted (Chromium, real touch
+  # points), plus close-ups at fractional zooms in WebKit. Run first against the live site (main), where the check must
+  # fail: that proves the check catches the old snap-back. Drop that step once this change is on main.
+  pinch:
+    timeout-minutes: 20
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.66.1 pngjs
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Baseline, main as deployed (the check must fail here)
+        continue-on-error: true
+        run: |
+          EXPECT=fail SHOTS=0 node scripts/pinch-check.mjs pinch-baseline 2>&1 | tee baseline.log
+          echo "Baseline (main as deployed): $(tail -n 1 baseline.log)" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          PREVIEW_URL: https://live.chrisfnicholson.com
+      - name: This branch
+        run: node scripts/pinch-check.mjs pinch-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinch-results
+          path: |
+            pinch-results/
+            pinch-baseline/
+
   # A saved page naming an old tile set (what a returning phone holds after a tile rebuild) must still draw tiles.
   stale-tiles:
     timeout-minutes: 15

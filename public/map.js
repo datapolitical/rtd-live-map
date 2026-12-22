@@ -260,8 +260,12 @@ function locationReading(position) {
 // only if that script did not run.
 const map = window.__earlyMap || L.map("map", {
   // Zooming out further would draw the whole network at once.
-  minZoom: 9
+  minZoom: 9,
+  // A pinch past the limits stops there instead of springing back.
+  bounceAtZoomLimits: false
 }).setView(initialCenter, initialZoom);
+// Pinch zoom stays where the fingers leave it (see early-map.js).
+window.__rtdZoomFeel?.(map);
 if (!window.__earlyMap) performance.mark("map-created");
 // The "Leaflet |" prefix is optional; the credit is only OpenStreetMap's.
 map.attributionControl.setPrefix(false);
