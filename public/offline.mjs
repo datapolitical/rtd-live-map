@@ -1,5 +1,6 @@
-// The page's side of the offline helper (sw.js). The helper opens the page from the server every time and
-// falls back to the phone's saved copy without a connection. Here: a page whose build is over 24 hours old, or
+// The page's side of the offline helper (sw.js). The page opens from the network first (static routing, see
+// sw.js) and the phone's saved copy is only the fallback. A browser without static routing gets no helper, unless
+// the rider turned the saved copy on (ON_KEY), which registers it as /sw.js?saved=1 and opens slower. Here: a page whose build is over 24 hours old, or
 // one that can no longer read the relay (updateNow), asks the server whether there is another build and
 // reloads onto it, at most once a minute.
 //
@@ -8,6 +9,7 @@
 
 const STALE_MS = 24 * 3600 * 1000;
 const OFF_KEY = "rtd-sw-off";
+const ON_KEY = "rtd-sw-on"; // the rider turned the saved copy on (the gear menu or ?sw=on)
 const RELOAD_KEY = "rtd-sw-reloaded-at";
 
 export async function stopOffline() {
@@ -54,7 +56,7 @@ export function startOffline({ builtAt, commit: build } = {}) {
   const flag = new URLSearchParams(location.search).get("sw");
   try {
     if (flag === "off") localStorage.setItem(OFF_KEY, "1");
-    if (flag === "on") localStorage.removeItem(OFF_KEY);
+    if (flag === "on") { localStorage.removeItem(OFF_KEY); localStorage.setItem(ON_KEY, "1"); }
     if (localStorage.getItem(OFF_KEY)) { stopOffline(); return; }
   } catch { /* storage unavailable: carry on */ }
 
@@ -68,11 +70,35 @@ export function startOffline({ builtAt, commit: build } = {}) {
   const start = async () => {
     if (await killFileExists()) { stopOffline(); return; }
     if (!offlineOn()) return; // switched off in the gear menu while this was waiting
-    await navigator.serviceWorker.register("/sw.js");
+    // This browser said it cannot route by itself (sw.js left that note): no helper, unless it was asked for.
+    const status = await routeStatus();
+    if (status && status.registered === false && !explicitOn()) { await removeHelper(); return; }
+    await registerHelper();
     if (stale && !recentlyReloaded) await reloadIfNewer();
   };
   if (stale && !recentlyReloaded) start().catch(() => {}); // old build: do not wait for the tiles
   else whenIdle(() => start().catch(() => {}));
+}
+
+const explicitOn = () => { try { return !!localStorage.getItem(ON_KEY); } catch { return false; } };
+const registerHelper = () => navigator.serviceWorker.register(explicitOn() ? "/sw.js?saved=1" : "/sw.js");
+async function removeHelper() {
+  try { for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister(); } catch { /* nothing to remove */ }
+}
+
+/** What the helper's last install found out about static routing: { addRoutes, urlPattern, registered, error?, explicit, commit }, or null (never installed). */
+export async function routeStatus() {
+  try {
+    const res = await (await caches.open("route-status")).match("/route-status");
+    return res ? await res.json() : null;
+  } catch { return null; }
+}
+
+/** Whether the saved copy is on: left on, and either routed by the browser or asked for. A browser without routing starts with it off. */
+export async function savedCopyOn() {
+  if (!offlineOn()) return false;
+  const status = await routeStatus();
+  return !(status && status.registered === false) || explicitOn();
 }
 
 /** Whether this browser can run the helper, and whether the rider has left it on (the checkbox in the gear menu). */
@@ -86,9 +112,10 @@ export async function setOffline(on) {
   try {
     if (on) localStorage.removeItem(OFF_KEY); else localStorage.setItem(OFF_KEY, "1");
   } catch { /* storage unavailable: applies to this visit only */ }
-  if (!on) { await stopOffline(); return; }
+  if (!on) { try { localStorage.removeItem(ON_KEY); } catch { /* ignore */ } await stopOffline(); return; }
+  try { localStorage.setItem(ON_KEY, "1"); } catch { /* applies to this visit only */ }
   if (await killFileExists()) return;
-  await navigator.serviceWorker.register("/sw.js").catch(() => {});
+  await registerHelper().catch(() => {});
 }
 
 /** Switch to the newest page now, if the server has another build (the same path an over-24-hour-old build takes at start). */

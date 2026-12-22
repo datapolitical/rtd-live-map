@@ -349,7 +349,8 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
       await pg.waitForTimeout(1200);
     };
     await open("/");
-    await pg.evaluate(() => (navigator.serviceWorker ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 15000))]) : null)).catch(() => {});
+    // The helper registers once the first tiles are in and says whether this browser can route by itself (sw.js leaves the note).
+    const routing = await pg.waitForFunction(async () => { const r = await (await caches.open("route-status")).match("/route-status"); return r ? r.json() : null; }, null, { timeout: 25_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
     await pg.waitForTimeout(1500);
     await open("/?perf=1");
     const repeat = sources();
@@ -359,10 +360,16 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     const cold = sources();
     const coldLabel = (await pg.locator("#perf-overlay").innerText()).split("\n")[0];
     await pg.screenshot({ path: out("overlay-cold-402.png") });
-    extras.coldCheck = { repeatControlled, repeat, cold, coldLabel };
-    if (!repeatControlled) extras.notes.push("FAIL the offline helper did not control the repeat load");
-    if (!cold.network || cold.cache) extras.notes.push(`?cold=1 files by source (expected all network; not confirmed in WebKit, the worker logic is unit tested): ${JSON.stringify(cold)}`);
-    if (!repeat["page-network"] || !repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
+    extras.coldCheck = { routing, repeatControlled, repeat, cold, coldLabel };
+    // With static routing the browser answers the page and its files without the worker, so nothing is tagged x-rtd-source.
+    // Without it (this WebKit build) the helper removes itself: no helper must be left controlling the page.
+    if (routing && routing.registered) {
+      if (!repeatControlled) extras.notes.push("FAIL the offline helper did not control the repeat load");
+    } else {
+      const left = await pg.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
+      extras.notes.push(`this WebKit has no static routing (${JSON.stringify(routing)}): helper left registered ${left}, controlling ${repeatControlled}`);
+      if (left || repeatControlled) extras.notes.push("FAIL a browser without static routing still has the helper running");
+    }
     if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
     pg.removeAllListeners("response");
     await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);

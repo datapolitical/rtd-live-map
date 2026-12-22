@@ -20,6 +20,28 @@ window.__rtdZoomFeel = function (map) {
   el.addEventListener("wheel", function () { map.options.zoomSnap = 1; }, { passive: true, capture: true });
 };
 
+// Slow mode: a page opened from the saved copy means the network was late (the page is about 3 KB compressed, so its
+// lateness is the signal; navigator.connection does not exist in Safari). Until the first vehicles are drawn the
+// relay's data goes first: map tiles that are not saved, the tile index, the tile-version check and the helper's
+// download of the next version wait (see map.js, which calls release, and sw.js). It leaves by itself: release comes with the
+// first vehicles, or after SLOW_MAX_MS whatever happens, so nothing is held for good.
+window.__rtdSlow = (function () {
+  var SLOW_MAX_MS = 15000;
+  var on = !!(window.__early && window.__early.slow);
+  var waiting = [];
+  var state = { on: on, done: !on, why: on ? "opened from the saved copy (the page was late)" : "the page came from the network in time", leftAt: null, leftBecause: null };
+  state.then = function (fn) { if (state.done) fn(); else waiting.push(fn); };
+  state.release = function (because) {
+    if (state.done) return;
+    state.done = true;
+    state.leftAt = Math.round(performance.now());
+    state.leftBecause = because;
+    waiting.splice(0).forEach(function (fn) { try { fn(); } catch (_) { /* a held job failing is its own */ } });
+  };
+  if (on) setTimeout(function () { state.release("held for " + SLOW_MAX_MS / 1000 + " s"); }, SLOW_MAX_MS);
+  return state;
+})();
+
 window.__rtdTiles = function (L, map) {
   var coverage = (window.RTD_TILE_COVERAGE || { zooms: {} }).zooms;
   var rows = {};
@@ -82,7 +104,8 @@ window.__rtdTiles = function (L, map) {
     // file travels with the first page load; without it the manifest names the file.
     var link = healed ? null : document.querySelector('link[data-tile-index="' + style + '"]');
     var named = link ? Promise.resolve(link.getAttribute("href")) : fetch("/tiles/manifest/" + style + ".json", { cache: "no-cache" }).then(function (r) { if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("manifest " + r.status); return r.json(); }).then(function (m) { return "/tiles/pm/" + style + "/" + m.index; });
-    var ready = named
+    var held = window.__rtdSlow.done ? Promise.resolve() : new Promise(function (go) { window.__rtdSlow.then(go); });
+    var ready = held.then(function () { return named; })
       .then(function (href) { return fetch(href).then(function (r) { if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("index " + r.status); return r.json(); }); })
       .then(function (idx) {
         var where = new Map();
@@ -125,6 +148,7 @@ window.__rtdTiles = function (L, map) {
   // helper to fetch the current page so the next open is current too. Runs shortly after the start and when a tile fails.
   var checkedAt = 0, checking = false;
   function heal() {
+    if (!window.__rtdSlow.done) { window.__rtdSlow.then(heal); return; } // the version check waits for the first vehicles in slow mode
     var now = Date.now();
     if (checking || now - checkedAt < 10000) return;
     checking = true; checkedAt = now;
@@ -143,12 +167,28 @@ window.__rtdTiles = function (L, map) {
   }
   var Layer = L.TileLayer.extend({
     getTileUrl: function (c) { return "/tiles/img/" + tileVersion() + look() + "/" + c.z + "/" + c.x + "/" + c.y + ".webp"; },
+    // Slow mode, before the first vehicles: a tile the phone has saved is shown at once (it costs no download); any other
+    // waits for the vehicles. The same image element and Leaflet's own load handlers, only the address is set later.
+    heldTile: function (coords, done) {
+      var layer = this, tile = document.createElement("img"), url = this.getTileUrl(coords);
+      tile.alt = "";
+      tile.setAttribute("role", "presentation");
+      var go = function () {
+        L.DomEvent.on(tile, "load", L.Util.bind(layer._tileOnLoad, layer, done, tile));
+        L.DomEvent.on(tile, "error", L.Util.bind(layer._tileOnError, layer, done, tile));
+        tile.src = url;
+      };
+      var saved = window.caches ? caches.open("tiles").then(function (c) { return c.match(new URL(url, location.href).href); }) : Promise.resolve(null);
+      saved.catch(function () { return null; }).then(function (hit) { if (hit) go(); else window.__rtdSlow.then(go); });
+      return tile;
+    },
     createTile: function (coords, done) {
       if (!has(coords.z, coords.x, coords.y)) {
         var blank = document.createElement("div");
         setTimeout(function () { done(null, blank); }, 0);
         return blank;
       }
+      if (coords.z < 16 && !window.__rtdSlow.done) return this.heldTile(coords, done);
       if (coords.z < 16) return L.TileLayer.prototype.createTile.call(this, coords, done);
       var img = document.createElement("img");
       img.alt = "";

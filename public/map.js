@@ -7,7 +7,7 @@ import { isAtFacility } from "/facility.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker, targetFromDirectionName } from "/freeride.mjs";
-import { offlineOn, offlineSupported, setOffline, startOffline, updateNow } from "/offline.mjs";
+import { offlineSupported, routeStatus, savedCopyOn, setOffline, startOffline, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
@@ -1056,6 +1056,14 @@ function refreshOpenCardAge() {
 
 // Timings the WebKit check reads (ms since navigation start): when the first vehicle was drawn,
 // when a vehicle was last tapped and when its stops were drawn. Nothing else uses them.
+// Slow mode (early-map.js) ends with the first vehicles drawn: the held tiles, tile index and version checks load, and a
+// next-version download the helper is holding is told it may go (a note in the cache, which the installing worker reads).
+function leaveSlowMode() {
+  const slow = window.__rtdSlow;
+  if (!slow || !slow.on) return;
+  slow.release("first vehicles drawn");
+  try { caches.open("route-status").then((cache) => cache.put("/first-vehicles", new Response(String(Date.now())))).catch(() => {}); } catch { /* no cache */ }
+}
 const perf = (window.__perf = { firstVehicle: null, tap: null, stops: null });
 
 // --- Trip stops on the map -------------------------------------------------
@@ -2102,7 +2110,7 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); }
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); leaveSlowMode(); }
 }
 
 // --- The relay ----------------------------------------------------------------
@@ -2279,8 +2287,19 @@ startOffline({ builtAt: Date.parse(BUILD_TIME), commit: BUILD_COMMIT });
 // The gear menu's switch for it (after startOffline, which reads ?sw=off and ?sw=on from the address).
 const saveMapInput = document.getElementById("opt-save-map");
 for (const id of ["opt-save-map-row", "opt-save-map-note"]) document.getElementById(id).hidden = !offlineSupported();
-saveMapInput.checked = offlineOn();
-saveMapInput.addEventListener("change", () => setOffline(saveMapInput.checked));
+// On unless the rider turned it off, or this browser cannot route by itself (then it starts off: the helper would only slow the open).
+const saveMapNote = document.getElementById("opt-save-map-note");
+const SAVE_NOTE_ROUTED = "Opens from the network, so you always get the newest version. The saved copy is shown only when there is no connection or the server is slow. Off removes the saved copy.";
+const SAVE_NOTE_PLAIN = "Shows a saved copy without a connection, but this browser opens slower with it on. Off loads everything from the server.";
+let helperRoutes = null; // what static routing did in this browser (shown in the debug info)
+const showSaveSwitch = async () => {
+  helperRoutes = await routeStatus();
+  saveMapInput.checked = await savedCopyOn();
+  saveMapNote.textContent = helperRoutes && helperRoutes.registered === false ? SAVE_NOTE_PLAIN : SAVE_NOTE_ROUTED;
+};
+saveMapInput.checked = false;
+showSaveSwitch();
+saveMapInput.addEventListener("change", () => setOffline(saveMapInput.checked).then(() => setTimeout(showSaveSwitch, 3000)));
 
 // ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
 if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");
@@ -2487,6 +2506,9 @@ function debugInfo(helper = null) {
     `load: ${COLD_LOAD ? "COLD (no helper, no snapshot)" : "normal"}`,
     `snapshot on screen: ${snapshotAt === null ? "no" : `yes, saved ${new Date(snapshotAt).toISOString()}`}`,
     `offline helper: ${navigator.serviceWorker?.controller ? "running this page" : "not running this page"}`,
+    `slow mode: ${window.__rtdSlow?.on ? `yes, ${window.__rtdSlow.why}; ${window.__rtdSlow.done ? `left at ${ms(window.__rtdSlow.leftAt)} (${window.__rtdSlow.leftBecause})` : "still holding tiles, the tile index and the next-version download"}` : `no, ${window.__rtdSlow?.why || "page came from the network"}`}`,
+    `static routing: ${helperRoutes ? (helperRoutes.registered ? "registered" : `NOT registered (addRoutes ${helperRoutes.addRoutes ? "present" : "missing"}, URLPattern ${helperRoutes.urlPattern ? "present" : "missing"}${helperRoutes.error ? `, error: ${helperRoutes.error}` : ""})`) + (helperRoutes.explicit ? ", saved copy asked for" : "") : "no note (helper not installed yet)"}`,
+    `page came from: ${document.querySelector('meta[name="rtd-source"]') ? "the saved copy" : "the network"}${performance.getEntriesByType?.("navigation")?.[0]?.workerFinalSourceType ? ` (browser says: ${performance.getEntriesByType("navigation")[0].workerFinalSourceType})` : ""}`,
     `early socket started: ${ms(early?.t0)} after navigation start`
   ];
   if (marks.length) lines.push(`performance marks: ${marks.map((mark) => `${mark.name}=${Math.round(mark.startTime)}`).join(", ")}`);

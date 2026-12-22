@@ -62,7 +62,9 @@ function makeCaches() {
 }
 
 // Start one version of the worker: the sw.js text the site serves at that moment, run in its own global.
-function startWorker(site, cacheStorage) {
+// By default the saved copy is asked for (/sw.js?saved=1), which is the plain fetch-handler mode; { routes } gives the
+// install event an addRoutes that records the rules, as a browser with static routing would.
+function startWorker(site, cacheStorage, { search = "?saved=1", routes } = {}) {
   const listeners = {};
   const sandbox = {
     self: null, caches: cacheStorage, fetch: site.fetch, Request, Response, Headers, URL, Promise, JSON, Set, Math, Error,
@@ -70,13 +72,15 @@ function startWorker(site, cacheStorage) {
     Date: { now: () => (sandbox.now ?? Date.now()) }
   };
   sandbox.self = Object.assign(sandbox, {
-    location: new URL(`${ORIGIN}/sw.js`),
+    location: new URL(`${ORIGIN}/sw.js${search}`),
+    URLPattern: class { constructor(init) { this.init = init; } },
+    registration: { unregister: async () => { sandbox.unregistered = true; } },
     addEventListener: (type, fn) => { listeners[type] = fn; },
     skipWaiting: async () => { sandbox.skipped = true; },
     clients: { claim: async () => { sandbox.claimed = true; }, get: async () => (sandbox.clientUrl ? { url: sandbox.clientUrl } : null) }
   });
   vm.runInNewContext(readFileSync(path.join(site.deploy.dist, "sw.js"), "utf8"), sandbox);
-  const lifecycle = async (type) => { let p; listeners[type]({ waitUntil: (x) => { p = x; } }); await p; };
+  const lifecycle = async (type) => { let p; const ev = { waitUntil: (x) => { p = x; } }; if (type === "install" && routes) ev.addRoutes = async (rules) => { if (routes.fail) throw new TypeError(routes.fail); sandbox.rules = rules; }; listeners[type](ev); await p; };
   const fetchEvent = async (url, { mode = "same-origin", referrer, clientUrl, clientId = "c1" } = {}) => {
     const ev = { clientId: clientUrl ? clientId : undefined, request: new Request(url, referrer ? { referrer } : {}), responded: null, waits: [], respondWith(p) { this.responded = p; }, waitUntil(p) { this.waits.push(p); } };
     Object.defineProperty(ev.request, "mode", { value: mode });
@@ -320,4 +324,103 @@ test("the gear menu's switch turns the helper off (unregistered, caches emptied,
     for (const [name, value] of Object.entries(saved)) if (value === undefined) delete globalThis[name]; else define(name, value);
     if (navigatorBefore) Object.defineProperty(globalThis, "navigator", navigatorBefore); else delete globalThis.navigator;
   }
+});
+
+test("static routing: the page races the network against the worker, files and tiles come from the cache, the rest goes to the network", async () => {
+  const site = makeSite(buildDeploy(A));
+  const sw = startWorker(site, makeCaches(), { search: "", routes: {} });
+  await sw.install();
+  const rules = sw.sandbox.rules;
+  assert.ok(rules, "addRoutes was called during install");
+  const summary = rules.map((r) => [r.condition.urlPattern.init.pathname ?? "(any)", typeof r.source === "string" ? r.source : `cache:${r.source.cacheName}`]);
+  assert.deepEqual(JSON.parse(JSON.stringify(summary)), [["/", "race-network-and-fetch-handler"], ["/live*", "network"], ["/sw*", "network"], ["/tiles/pm/*", "network"], ["/tiles/img/*", "cache:tiles"], ["/*.*.*", "cache:assets"], ["(any)", "network"]]);
+  assert.equal(rules[0].condition.requestMode, "navigate");
+  assert.equal(rules[0].condition.urlPattern.init.search, "", "a page with a query is not the app page");
+  const status = await (await (await sw.sandbox.caches.open("route-status")).match("/route-status")).json();
+  assert.equal(status.registered, true);
+  // The saved copy is kept (so the race has something to fall back to), marked as the saved copy.
+  const saved = await (await sw.sandbox.caches.open(`pages-${A}`)).match("/");
+  assert.match(await saved.text(), /<head><meta name="rtd-source" content="saved">/);
+  await sw.activate();
+  assert.ok(!sw.sandbox.unregistered, "a worker with routes stays");
+  // The fetch handler runs for the app page, as the race's second leg: the network answer is used when it is good.
+  assert.equal((await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" })).source, "network");
+});
+
+test("no static routing (or the browser refuses the rules): no helper, unless the saved copy was asked for", async () => {
+  for (const [name, options] of [["no addRoutes", { search: "" }], ["rules refused", { search: "", routes: { fail: "unsupported source" } }], ["a check playing a browser without routing", { search: "?noroutes=1", routes: {} }]]) {
+    const site = makeSite(buildDeploy(A));
+    const cacheStorage = makeCaches();
+    const sw = startWorker(site, cacheStorage, options);
+    site.requests.length = 0;
+    await sw.install();
+    assert.deepEqual(site.requests, [], `${name}: nothing downloaded`);
+    assert.ok(sw.sandbox.skipped, `${name}: takes over from an older helper, to remove it`);
+    await sw.activate();
+    assert.ok(sw.sandbox.unregistered, `${name}: the helper removes itself`);
+    assert.deepEqual(await cacheStorage.keys(), ["route-status"], `${name}: only the note about routing is left`);
+  }
+  // Asked for (the gear menu's switch): it stays and prepares the saved copy, with or without routing.
+  const site = makeSite(buildDeploy(A));
+  const sw = startWorker(site, makeCaches(), { search: "?saved=1&noroutes=1", routes: {} });
+  await sw.install();
+  await sw.activate();
+  assert.ok(!sw.sandbox.unregistered);
+  assert.ok(site.requests.includes("/"));
+});
+
+test("the page waits at most 0.7 s for the network before the saved page answers (a stalled network)", async () => {
+  const site = makeSite(buildDeploy(A));
+  const sw = startWorker(site, makeCaches(), { search: "", routes: {} });
+  await sw.install();
+  await sw.activate();
+  const waits = [];
+  sw.sandbox.setTimeout = (fn, ms, ...args) => { waits.push(ms); return setTimeout(fn, 0, ...args); };
+  sw.sandbox.fetch = () => new Promise(() => {});
+  const res = await sw.fetchEvent(`${ORIGIN}/`, { mode: "navigate" });
+  assert.deepEqual(waits, [700]);
+  assert.equal(res.source, "cache");
+  assert.ok(res.text.includes(A));
+});
+
+test("slow mode: the saved page switches off the tile index preload; an install waits for a slow page's first vehicles", async () => {
+  const deploy = buildDeploy(A);
+  const site = makeSite(deploy);
+  const realFetch = site.fetch;
+  site.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(new URL(input, ORIGIN), init);
+    if (new URL(request.url).pathname === "/") {
+      const html = readFileSync(path.join(deploy.dist, "index.html"), "utf8").replace("</head>", '<link rel="preload" as="fetch" crossorigin href="/tiles/pm/dark/index.abc.json" media="(prefers-color-scheme: dark)" fetchpriority="low" data-tile-index="dark" /></head>');
+      return new Response(html, { status: 200 });
+    }
+    return realFetch(input, init);
+  };
+  const cacheStorage = makeCaches();
+  const sw = startWorker(site, cacheStorage, { search: "", routes: {} });
+  // The previous version answered a page from the saved copy a moment ago and left its note.
+  const notes = await cacheStorage.open("route-status");
+  const opened = Date.now();
+  await notes.put("/slow-open", new Response(String(opened)));
+  let done = false;
+  const installing = sw.install().then(() => { done = true; });
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(done, false, "the download waits while the slow page has not drawn vehicles");
+  await notes.put("/first-vehicles", new Response(String(opened + 1)));
+  await installing;
+  assert.ok(done);
+  const saved = await (await (await cacheStorage.open(`pages-${A}`)).match("/")).text();
+  assert.match(saved, /<link rel="held"[^>]*data-tile-index="dark"/);
+  assert.doesNotMatch(saved, /<link rel="preload"[^>]*data-tile-index/);
+  assert.match(saved, /<meta name="rtd-source" content="saved">/);
+});
+
+test("slow mode, page side: the relay's data is asked for once (the socket first, the snapshot only as a fallback); the saved page is the signal", () => {
+  const html = readFileSync(path.join(root, "public/index.html"), "utf8");
+  const early = /<script id="early">([\s\S]*?)<\/script>/.exec(html)[1];
+  assert.match(early, /slow:!!document\.querySelector\('meta\[name="rtd-source"\]'\)/);
+  assert.match(early, /if\(e\.slow\)\{setTimeout\(function\(\)\{if\(!e\.first&&!e\.snap\)snap\(\)\},3000\)\}else snap\(\)/);
+  assert.match(early, /addEventListener\("error",function\(\)\{if\(e\.slow&&!e\.first\)snap\(\)\}\)/);
+  const tiles = readFileSync(path.join(root, "public/early-map.js"), "utf8");
+  assert.match(tiles, /heldTile/);
+  assert.match(readFileSync(path.join(root, "public/map.js"), "utf8"), /leaveSlowMode\(\); \}/);
 });
