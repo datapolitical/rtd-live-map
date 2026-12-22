@@ -35,7 +35,7 @@ const newContext = (options = {}) => browser.newContext({ viewport: { width: 402
 const build = (page) => page.evaluate(() => document.querySelector('meta[name="build-info"]')?.content || "");
 const savedMarker = (page) => page.evaluate(() => !!document.querySelector('meta[name="rtd-source"]'));
 const routing = (page) => page.evaluate(async () => { try { const r = await (await caches.open("route-status")).match("/route-status"); return r ? await r.json() : null; } catch { return null; } });
-const waitRouting = (page, timeout = 30_000) => page.waitForFunction(async () => { try { const r = await (await caches.open("route-status")).match("/route-status"); return r ? r.json() : null; } catch { return null; } }, null, { timeout, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
+const waitRouting = async (page, timeout = 30_000) => { const end = Date.now() + timeout; while (Date.now() < end) { const r = await routing(page).catch(() => null); if (r) return r; await page.waitForTimeout(500); } return null; };
 const savedPageReady = (page, timeout = 30_000) => page.waitForFunction(async () => { for (const n of await caches.keys()) if (n.startsWith("pages-") && await (await caches.open(n)).match("/")) return true; return false; }, null, { timeout, polling: 500 }).then(() => true).catch(() => false);
 const registrations = (page) => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
 
