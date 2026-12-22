@@ -102,3 +102,11 @@ The custom domain (live.chrisfnicholson.com) is added in the Cloudflare dashboar
 
 Vehicle and stop data are RTD's. Map tiles and the yard outlines are
 OpenStreetMap contributors'. Route colours are from RTD's published GTFS.
+
+## Dark map tuner
+
+`/dark-tuner` (a test page, not linked from the map) draws the dark map live in the browser with MapLibre, from a small
+extract of central Denver, using the very style code that draws the tiles (`tiles/style.mjs`; the build copies it, with
+`tiles/tuner.mjs`, to `/tile-style/`). Sliders and presets change the palette at once; the live vehicles sit on top. The
+extract, MapLibre's CSP build and the fonts' glyph files are made by the `tuner-data` workflow into the release asset
+`tuner-data.tar`, which `scripts/fetch-tiles.sh` puts under `/tuner-data/` in the deploy; only this page loads them.

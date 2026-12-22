@@ -7,6 +7,7 @@
 // Usage: PREVIEW_URL=https://... node scripts/perf-run.mjs [outDir]    (RUNS=7 HOLD_S=75 to change)
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { chromium, webkit } from "playwright";
 
 const url = process.env.PREVIEW_URL;
@@ -26,6 +27,15 @@ async function captureFrame() {
   } catch { return null; }
 }
 const capturedFrame = await captureFrame();
+// The page does not draw a snapshot whose vehicle data is old (180 s), and a mocked answer is served minutes after it was
+// captured: serve the same frame with its vehicle time set to now, as the relay would stamp a fresh one.
+function frameStampedNow(frame) {
+  try {
+    const message = JSON.parse(gunzipSync(frame).toString("utf8"));
+    if (message?.vehicles) message.vehicles.at = Math.floor(Date.now() / 1000);
+    return gzipSync(Buffer.from(JSON.stringify(message)));
+  } catch { return frame; }
+}
 
 const PROFILES = [
   { id: "chromium-none", engine: "chromium", label: "Chromium, no throttle" },
@@ -71,7 +81,7 @@ async function collect(page) {
 
 async function openPage(browser, prof, ctxOpts) {
   const context = await browser.newContext(ctxOpts);
-  if (prof.mockSnapshot && capturedFrame) await context.route("**/live/snapshot*", (route) => route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "cache-control": "no-store" }, body: capturedFrame }));
+  if (prof.mockSnapshot && capturedFrame) await context.route("**/live/snapshot*", (route) => route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "cache-control": "no-store" }, body: frameStampedNow(capturedFrame) }));
   const page = await context.newPage();
   await page.addInitScript(initScript);
   let cdp = null;

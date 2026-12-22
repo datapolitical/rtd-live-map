@@ -97,6 +97,11 @@ jobs:
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
           EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha }}
+      # Scripted relay messages at 375 px: what the rider sees when data goes old (fails the job when an assertion fails).
+      - if: always()
+        run: node scripts/stale-scenarios.mjs webkit-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -189,6 +194,46 @@ jobs:
         with:
           name: dark-options-shots
           path: dark-options-shots/
+
+  # The dark map tuner page (/dark-tuner): the map and live vehicles draw with no console or CSP errors, every slider changes the map
+  # without moving it, Compare, Save, reload, Copy and the URL hash work; screenshots, frame timings and the Current preset beside
+  # the deployed dark tile for a human to look at. Needs the tuner-data release asset (the tuner-data workflow).
+  tuner:
+    timeout-minutes: 25
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1
+      - run: npx playwright install --with-deps webkit chromium
+      - name: Wait for the preview domain to serve this deploy
+        run: |
+          for i in $(seq 1 30); do
+            curl -s "https://preview-live.chrisfnicholson.com/" | grep -q "$EXPECTED_COMMIT" && exit 0
+            sleep 10
+          done
+          echo "::error::the preview domain does not serve this commit"
+          exit 1
+        env:
+          EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha }}
+      - run: node scripts/tuner-check.mjs tuner-shots
+        env:
+          PREVIEW_URL: https://preview-live.chrisfnicholson.com
+      - run: ENGINE=chromium node scripts/tuner-check.mjs tuner-shots-chromium
+        continue-on-error: true
+        env:
+          PREVIEW_URL: https://preview-live.chrisfnicholson.com
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tuner-shots
+          path: |
+            tuner-shots/
+            tuner-shots-chromium/
 
   # Measurement only: the base map options page (/styles.html) in WebKit on the custom preview domain, where
   # range requests work, at three spots and zoom 13-16: first screen ms, KB and tiles for OSM and ours.

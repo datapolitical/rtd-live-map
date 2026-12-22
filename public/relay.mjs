@@ -11,6 +11,7 @@
 //   {kind:"tick",     seq, at}                                         nothing changed
 //   {type:"trip", tripId, stops:[...], at} | {type:"trip", tripId, error}   answer to a trip request
 // A binary frame is a gzipped text frame (we ask for them with ?gz=1).
+import { dataAgeSeconds, OLD_DATA_S } from "./live-status.mjs";
 
 // One vehicle row: [id, route, trip, direction, lon, lat, bearing, at (s),
 // occupancy (GTFS-RT number), stop, status, stop_sequence, headsign,
@@ -68,6 +69,32 @@ export function applyMessage(current, m) {
   return { seq: m.seq, at: m.at, routes: current.routes ?? null, vehicles: { at: m.vehiclesAt, list: [...byId.values()], uncertain: current.vehicles.uncertain } };
 }
 
+/** A relay row the page can draw: an array with a finite longitude and latitude. One bad row must not blank the rest. */
+export function hasPosition(row) {
+  return Array.isArray(row) && Number.isFinite(row[COL.lat]) && Number.isFinite(row[COL.lon]);
+}
+
+const rowsOk = (xs) => Array.isArray(xs) && xs.every(Array.isArray);
+
+/**
+ * What a parsed message is, for the connection: "trip" (an answer to a trip request), "state"
+ * (snapshot or update), "tick", "incompatible" (another schema version: the page needs a reload),
+ * "malformed" (the supported schema with a shape this page cannot read: treated like a failed frame,
+ * a reconnect with back-off) or "ignore" (not a message, or a kind this page does not know). Only
+ * "trip", "state" and "tick" count as the relay being alive.
+ */
+export function classifyMessage(m) {
+  if (!m || typeof m !== "object") return "ignore";
+  if (m.type === "trip") return "trip";
+  if (m.v === undefined) return "ignore";
+  if (m.v !== SCHEMA) return "incompatible";
+  if (!Number.isFinite(m.at)) return "malformed";
+  if (m.kind === "tick") return "tick";
+  if (m.kind === "snapshot") return m.vehicles != null && (typeof m.vehicles !== "object" || !rowsOk(m.vehicles.list ?? [])) ? "malformed" : "state";
+  if (m.kind === "update") return !rowsOk(m.changed ?? []) || !rowsOk(m.seen ?? []) || (m.gone != null && !Array.isArray(m.gone)) ? "malformed" : "state";
+  return "ignore";
+}
+
 /** A frame (text, or gzipped bytes) as a parsed message; null when it is not one. */
 export async function parseFrame(data, { Decompress = globalThis.DecompressionStream } = {}) {
   try {
@@ -92,8 +119,8 @@ const ms = (value) => {
  * null); stops with no sequence are dropped because the card keys on it.
  */
 export function tripStopsFrom(message) {
-  return (message?.stops ?? [])
-    .filter((s) => Number.isFinite(s.stopSequence))
+  return (Array.isArray(message?.stops) ? message.stops : [])
+    .filter((s) => s && Number.isFinite(s.stopSequence))
     .map((s) => ({
       stopId: s.stopId == null ? "" : String(s.stopId),
       stopName: s.stopName ?? "",
@@ -171,11 +198,18 @@ const RECONNECT_MAX_MS = 30_000;
  *   onState(state)           each new state (vehicles list)
  *   onTrip(tripId, result)   result: { stops, at } or { error }
  *   onConnection(up)         true on open, false on close
- *   onAlive()                any state message arrived (a tick counts: the relay is alive)
- *   onHttpSnapshot()         the state came from `early.snap` (the same snapshot fetched over HTTP while the
- *                            socket was still connecting), before the socket delivered anything
+ *   onAlive()                a valid message this page understands arrived (a tick counts: the relay is alive);
+ *                            not called for junk, unknown kinds or another schema version
+ *   onFault()                a state message could not be applied or drawn (or had a bad shape): the state is
+ *                            dropped and the socket is closed, so the normal reconnect fetches a fresh snapshot
+ *   onIncompatible()         the relay speaks a schema this page cannot read: the socket is closed and
+ *                            stays closed (reconnecting would only get the same answer); the page needs a reload
+ *   onHttpSnapshot()         the state just drawn came from `early.snap` (the same snapshot fetched over HTTP while the
+ *                            socket was still connecting), before the socket delivered anything. It is called after the
+ *                            state was drawn, and only for a snapshot the page could read and whose vehicle data is
+ *                            not old (see offerSnapshot).
  */
-export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, onHttpSnapshot = () => {}, setTimer = setTimeout, parse = parseFrame }) {
+export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, onFault = () => {}, onIncompatible = () => {}, onHttpSnapshot = () => {}, setTimer = setTimeout, parse = parseFrame, now = () => Date.now() }) {
   let socket = null;
   let state = null;
   let closedByPage = false;
@@ -183,24 +217,60 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   let retryTimer = null;
   let chain = Promise.resolve(); // frames are decoded asynchronously (gunzip); keep them in order
   let generation = 0;
+  let incompatible = false;
+  let socketStateSeen = false; // a state from the socket was applied: an HTTP snapshot can no longer be newer
+  let startedAt = Date.now(); // when the current socket was started
   const wantedTrips = new Set();
 
+  // Queue work behind the frames already queued. A failure costs only that task: it is reported and
+  // the chain carries on (one rejected promise must not skip every later frame).
+  function enqueue(task) {
+    chain = chain.then(task).catch((error) => { console.error("relay: a frame was skipped", error); });
+  }
+
+  // A state message that cannot be applied or drawn: drop the state and let the socket's normal reconnect
+  // (with back-off) fetch a fresh snapshot. Nothing about it counts as alive.
+  function fault(error) {
+    if (error) console.error("relay: a state message failed, reconnecting", error);
+    state = null;
+    onFault();
+    try { socket?.close(); } catch { /* already closed */ }
+  }
+
   function handleFrame(data, mine) {
-    chain = chain.then(async () => {
+    enqueue(async () => {
       const message = await parse(data);
       if (mine !== generation || !message) return;
-      if (message.type === "trip") {
+      const kind = classifyMessage(message);
+      if (kind === "incompatible") {
+        incompatible = true;
+        closedByPage = true;
+        state = null;
+        clearTimeout(retryTimer);
+        try { socket?.close(); } catch { /* already closed */ }
+        onIncompatible();
+        return;
+      }
+      if (kind === "malformed") { fault(new Error("a message of the supported schema had a shape this page cannot read")); return; }
+      if (kind === "ignore") return;
+      if (kind === "trip") { // a failing onTrip costs only this reply (enqueue reports it)
         onTrip(message.tripId, message.error ? { error: message.error } : { stops: tripStopsFrom(message), at: message.at ?? Date.now() });
         return;
       }
-      onAlive();
-      const next = applyMessage(state, message);
-      if (next === null) { // a gap: start over on a fresh socket
-        state = null;
-        try { socket?.close(); } catch { /* already closed */ }
+      if (kind === "tick") { onAlive(); return; }
+      try {
+        const next = applyMessage(state, message);
+        if (next === null) { // a gap: start over on a fresh socket
+          fault(null);
+          return;
+        }
+        if (next !== state) { state = next; socketStateSeen = true; onState(state); }
+      } catch (error) {
+        fault(error);
         return;
       }
-      if (next !== state) { state = next; onState(state); }
+      retryMs = RECONNECT_MIN_MS; // a state was applied and drawn: the connection works
+      onAlive();
     });
   }
 
@@ -213,7 +283,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
       onConnection(false);
       if (!closedByPage) { retryTimer = setTimer(connect, retryMs); retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS); }
     });
-    ws.addEventListener("open", () => { retryMs = RECONNECT_MIN_MS; onConnection(true); for (const id of wantedTrips) send(id); });
+    ws.addEventListener("open", () => { if (mine !== generation) return; onConnection(true); for (const id of wantedTrips) send(id); });
     return mine;
   }
 
@@ -221,6 +291,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     clearTimeout(retryTimer);
     state = null;
     closedByPage = false;
+    startedAt = Date.now();
     const ws = new WebSocketImpl(url);
     const mine = attach(ws);
     ws.addEventListener("message", (event) => handleFrame(event.data, mine));
@@ -228,6 +299,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
 
   function adopt(e) {
     state = null;
+    startedAt = Date.now();
     const mine = attach(e.ws);
     const frames = e.buf.splice(0);
     e.sink = (data) => handleFrame(data, mine);
@@ -236,18 +308,27 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   }
 
   // The relay's snapshot fetched over HTTP (the page's early script) can arrive before the socket's first
-  // message or after it. It only ever fills an empty state: once any socket message has been applied it
-  // is older than what is on screen and is dropped; and the socket's own first snapshot always replaces it.
+  // message or after it, and goes through the same guards as a socket frame, then more:
+  //  - only a snapshot this page can read (junk, another schema and bad shapes are ignored here; the socket decides what to do);
+  //  - only while nothing from the socket has been applied: once any socket state was applied (even if it was dropped
+  //    since), the HTTP answer is older than what the page has shown, so it is never drawn over it; the socket's own
+  //    first snapshot always replaces it;
+  //  - only while its vehicle data is no older than the page's "old data" limit, by its own time (`vehicles.at`, the
+  //    relay's measurement time): an old one is not drawn, so it can never read as live;
+  //  - a failure to draw it costs only itself: it is dropped, the socket is left alone.
+  // It does not count as the socket being alive (onAlive is for socket messages).
   function offerSnapshot(data) {
-    chain = chain.then(async () => {
-      if (state !== null) return;
+    enqueue(async () => {
+      if (state !== null || socketStateSeen) return;
       const message = await parse(data);
-      if (state !== null || !message || message.kind !== "snapshot") return;
-      const next = applyMessage(null, message);
-      if (next === null || next === state) return;
+      if (state !== null || socketStateSeen || !message || message.kind !== "snapshot" || classifyMessage(message) !== "state") return;
+      if (!(dataAgeSeconds(message.vehicles?.at, now()) <= OLD_DATA_S) || !message.vehicles.list?.length) return; // not known, or old
+      let next = null;
+      try { next = applyMessage(null, message); } catch { return; }
+      if (next === null) return;
       state = next;
+      try { onState(state); } catch (error) { console.error("relay: the HTTP snapshot could not be drawn", error); state = null; return; }
       onHttpSnapshot();
-      onState(state);
     });
   }
 
@@ -268,8 +349,22 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     forgetTrip(tripId) { wantedTrips.delete(tripId); },
     /** Close for good until reopen() (a hidden page costs the relay nothing). */
     close() { closedByPage = true; clearTimeout(retryTimer); try { socket?.close(); } catch { /* already closed */ } },
-    reopen() { if (closedByPage || !socket || socket.readyState > 1) connect(); },
+    /**
+     * Throw the socket away and open a new one now (a dead one, or one stuck connecting or closing). Late
+     * events from the old socket are ignored. The page is told the connection is down until the new one opens.
+     */
+    restart() {
+      if (incompatible) return;
+      clearTimeout(retryTimer);
+      const old = socket;
+      connect(); // a new generation: the old socket's events no longer count
+      try { old?.close(); } catch { /* already closed */ }
+      onConnection(false);
+    },
+    reopen() { if (incompatible) return; if (closedByPage || !socket || socket.readyState > 1) connect(); },
     get state() { return state; },
+    get startedAt() { return startedAt; },
+    get stopped() { return incompatible; },
     get open() { return socket?.readyState === 1; }
   };
 }

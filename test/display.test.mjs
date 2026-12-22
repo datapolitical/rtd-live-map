@@ -161,12 +161,13 @@ test("a pinned vehicle (open card, or a tapped station-box badge) keeps its mark
 
 test("status bar words: age always, reconnecting when the socket is down, never the count", async () => {
   const { statusPill } = await import("../public/display.mjs");
-  assert.equal(statusPill({ ageSeconds: 3, shown: 269, total: 355 }).text, "updated just now");
+  assert.equal(statusPill({ ageSeconds: 3, shown: 269, total: 355 }).text, "now");
   const old = statusPill({ ageSeconds: 45, shown: 269, total: 355 });
-  assert.equal(old.text, "updated 45s ago");
+  assert.equal(old.text, "45s ago");
+  assert.match(old.title, /updated 45s ago/);
   assert.match(old.title, /269 of 355 vehicles/);
   assert.doesNotMatch(old.text, /\d+ ?(of|\/) ?\d+|vehicles/);
   const down = statusPill({ ageSeconds: 2, socketDown: true, shown: 5, total: 5 });
-  assert.equal(down.text, "Reconnecting…");
+  assert.equal(down.text, "Retrying…");
   assert.equal(down.state, "error");
 });

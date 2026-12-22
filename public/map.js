@@ -4,9 +4,10 @@
 // with the relay's first message, and the map moves when a location arrives.
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
-import { createRelay, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
+import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
+import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker } from "/freeride.mjs";
-import { startOffline } from "/offline.mjs";
+import { startOffline, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
@@ -29,6 +30,7 @@ const updateLog = (window.__updateLog = []); // one row per relay state: when, d
 const statusEl = document.getElementById("map-status");
 const statusTextEl = document.getElementById("map-status-text");
 const buildEl = document.getElementById("map-build");
+const zoomEl = document.getElementById("map-zoom");
 
 // The deploy this page came from: index.html carries "<full commit>;<ISO build time>" (scripts/build.mjs
 // fills it in; "dev;" when served straight from public/).
@@ -50,6 +52,8 @@ let lastUpdateAt = null;
 let lastVehicleCount = null;
 let lastHiddenCount = 0;
 let socketDown = false;
+let needsReload = false; // the relay speaks a schema this page cannot read
+let lastVehiclesAtS = null; // `vehicles.at` of the newest relay state: epoch seconds of the newest vehicle data
 let lastDrawnCount = 0;
 let httpSnapshotAt = null; // performance.now() when the snapshot fetched over HTTP was drawn (null: the socket was first, or it failed)
 let firstMessageAt = null; // performance.now() of the first relay message this page saw
@@ -58,7 +62,6 @@ const PAGE_LOADED_AT = new Date();
 // The last relay snapshot, kept in localStorage and drawn at once on the next open, dimmed and marked
 // "Last seen ... ago" until the live snapshot replaces it. Not used when older than ten minutes.
 const SNAPSHOT_KEY = "rtd-last-snapshot";
-const SNAPSHOT_MAX_AGE_MS = 10 * 60_000;
 const SNAPSHOT_SAVE_EVERY_MS = 15_000;
 let snapshotAt = null; // epoch ms of the snapshot on screen; null once live data replaces it
 let lastSnapshotSaveAt = 0;
@@ -67,8 +70,12 @@ function ageWords(seconds) {
 }
 function saveSnapshot(state) {
   if (!state?.vehicles?.list?.length) return;
+  // Stamped with when the vehicle data was measured (the relay's `vehicles.at`), not with the save time,
+  // so "Last seen" and the ten-minute limit are true even when the socket has been dead for a while.
+  const t = snapshotStamp(state, Date.now());
+  if (t === null) return;
   try {
-    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ t: Date.now(), routes: state.routes ?? null, vehicles: { at: state.vehicles.at ?? 0, list: state.vehicles.list, uncertain: state.vehicles.uncertain ?? [] } }));
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ f: SNAPSHOT_FORMAT, t, routes: state.routes ?? null, vehicles: { at: state.vehicles.at ?? 0, list: state.vehicles.list, uncertain: state.vehicles.uncertain ?? [] } }));
     lastSnapshotSaveAt = Date.now();
   } catch { /* storage full or private mode: the next open just starts without one */ }
 }
@@ -77,15 +84,17 @@ window.__cold = COLD_LOAD;
 function readSnapshot() {
   if (COLD_LOAD) return null;
   try {
-    const saved = JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || "null");
-    if (!saved || !Number.isFinite(saved.t) || !Array.isArray(saved.vehicles?.list) || !saved.vehicles.list.length) return null;
-    const age = Date.now() - saved.t;
-    return age >= 0 && age <= SNAPSHOT_MAX_AGE_MS ? saved : null;
+    return readableSnapshot(JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || "null"), Date.now());
   } catch { return null; }
 }
 
 function renderStatus() {
   if (lastVehicleCount === null) return; // still on the initial "Loading vehicles…" text
+  if (needsReload) {
+    const pill = statusPill({ needsReload, shown: lastVehicleCount, total: lastVehicleCount + lastHiddenCount });
+    setStatus(pill.text, pill.state, pill.title);
+    return;
+  }
   if (snapshotAt !== null) {
     const age = ageWords(Math.round((Date.now() - snapshotAt) / 1000));
     setStatus(`Last seen ${age} ago · connecting…`, "old", `Showing vehicles as they were ${age} ago while the live data connects`);
@@ -94,12 +103,15 @@ function renderStatus() {
   const pill = statusPill({
     ageSeconds: lastUpdateAt === null ? NaN : (Date.now() - lastUpdateAt) / 1000,
     socketDown,
+    needsReload,
+    dataAge: lastVehiclesAtS === null ? NaN : dataAgeSeconds(lastVehiclesAtS, Date.now()),
     shown: lastVehicleCount,
     total: lastVehicleCount + lastHiddenCount
   });
   setStatus(pill.text, pill.state || undefined, pill.title);
 }
-setInterval(renderStatus, 1000);
+// The open card's age text counts too, between frames and while the socket is down. (Defined with the card, below.)
+setInterval(() => { renderStatus(); refreshOpenCardAge(); }, 1000);
 
 // --- Options ---------------------------------------------------------------
 //
@@ -231,6 +243,15 @@ const map = window.__earlyMap || L.map("map", {
   minZoom: 9
 }).setView(initialCenter, initialZoom);
 if (!window.__earlyMap) performance.mark("map-created");
+
+// The zoom level, shown first in the bottom bar: z15, or z14.5 when the zoom is fractional.
+const zoomLabel = () => {
+  const z = Math.round(map.getZoom() * 10) / 10;
+  return `z${Number.isInteger(z) ? z : z.toFixed(1)}`;
+};
+const showZoom = () => { zoomEl.textContent = zoomLabel(); };
+showZoom();
+map.on("zoomend", showZoom);
 
 // Keep the last location we know about so the locate control can return to
 // the same place. A click may refresh this with a newer browser fix.
@@ -817,7 +838,7 @@ const cardEl = document.getElementById("vehicle-card");
 const cardBodyEl = document.getElementById("vehicle-card-body");
 const cardCloseEl = document.getElementById("vehicle-card-close");
 
-let selected = null; // { key, marker }
+let selected = null; // { key, marker, vehicleId, seenAt, gone }: gone is true once the relay no longer lists the vehicle
 let selectedRoute = ""; // the tapped bus's route: its vehicles stay lit, the rest fade
 let markerSelectionCycle = null; // { entries: [{ key, marker }] }
 let lastMarkerTap = null; // { key, at }
@@ -889,6 +910,7 @@ function applySelectionHighlight() {
     const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
     if (!wrap) continue;
     wrap.classList.toggle("vehicle-selected", key === selected?.key);
+    wrap.classList.toggle("vehicle-gone", key === selected?.key && Boolean(selected?.gone));
     wrap.classList.toggle("vehicle-faded", key !== selected?.key && lightState(marker._vehicle, selectedRoute) === "faded");
   }
 }
@@ -904,6 +926,7 @@ function closeCard() {
   cardBodyEl.innerHTML = "";
   layOutMarkerBadges();
   applySelectionHighlight();
+  paintVehicles(); // a marker drawn only for the card (a vehicle that left, or one the options hide) goes with it
 }
 
 function openCard(key, marker) {
@@ -911,25 +934,39 @@ function openCard(key, marker) {
   if (!vehicle) return;
   perf.tap = Math.round(performance.now());
   perf.stops = null;
-  selected = { key, marker };
+  selected = { key, marker, vehicleId: vehicle.id, seenAt: vehicleReportTime(vehicle, Date.now()) ?? Date.now(), gone: false };
   selectedRoute = displayRouteId(vehicle);
   followSelected = true;
-  resetStopView();
-  stopView.tripId = vehicle.tripId == null ? "" : String(vehicle.tripId);
-  cardBodyEl.innerHTML = cardHtml(vehicle);
+  startCardTrip(vehicle);
   cardEl.hidden = false;
   cardEl.scrollTop = 0;
-  const cached = tripStopsCache.get(stopView.tripId);
-  if (cached) showStops(stopView.tripId, cached.times);
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
+}
+
+// The card's body and stop list for a vehicle's trip: on a tap, and again when the selected bus starts its next trip.
+function startCardTrip(vehicle) {
+  resetStopView();
+  stopView.tripId = vehicle.tripId == null ? "" : String(vehicle.tripId);
+  cardBodyEl.innerHTML = cardHtml(vehicle);
+  const cached = tripStopsCache.get(stopView.tripId);
+  if (cached) showStops(stopView.tripId, cached.times);
   loadStopsIntoCard(stopView.tripId);
   if (stopView.tripId) {
     stopView.refreshTimer = setInterval(() => {
       if (!document.hidden) loadStopsIntoCard(stopView.tripId);
     }, TRIP_STOPS_REFRESH_MS);
   }
+}
+
+// What the card says about the selected vehicle now: its last frame, or "No longer reporting" once the relay dropped it.
+function openCardHead(vehicle) {
+  return cardHeadHtmlFor(vehicle, { longName: longNameOf(vehicle.routeId), details: tripDetails(vehicle), gone: selected?.gone ? { seenAt: selected.seenAt } : null });
+}
+function refreshOpenCardAge() {
+  const vehicle = selected?.marker?._vehicle;
+  if (vehicle && !cardEl.hidden) patchOpenCardHead(openCardHead(vehicle));
 }
 
 // Timings the WebKit check reads (ms since navigation start): when the first vehicle was drawn,
@@ -1130,7 +1167,7 @@ function onTripReply(tripKey, result) {
   const vehicle = selected?.marker?._vehicle;
   if (vehicle) {
     if (vehicle.delayMin == null) vehicle.delayMin = tripDelayMinutes(result.stops); // fallback for a relay with no delay
-    patchOpenCardHead(cardHeadHtml(vehicle));
+    patchOpenCardHead(openCardHead(vehicle));
   }
 }
 
@@ -1775,6 +1812,21 @@ function layOutMarkerBadges() {
   }
 }
 
+// Keeps the open card on its vehicle across frames. Looks at the relay's whole list, so a vehicle hidden by an
+// option or outside the view is not "gone". A bus that starts its next trip changes key (the key is trip-first):
+// the selection moves to the new key. `carried` is the vehicle when it did (so the card loads the new trip's
+// stops); `present` is the selected vehicle's row in the list, or null when it is gone.
+function followSelection(allVehicles) {
+  if (!selected) return { carried: null, present: null };
+  const found = resolveSelection(selected, allVehicles, vehicleKey, Date.now());
+  const moved = !found.gone && found.key !== selected.key;
+  if (moved) selected.key = found.key;
+  selected.vehicleId = found.vehicleId;
+  selected.seenAt = found.seenAt;
+  selected.gone = found.gone;
+  return { carried: moved ? found.vehicle : null, present: found.vehicle };
+}
+
 // Identity for marker reuse across updates. tripId first: the relay falls back
 // to RTD's public feed for a whole cycle when GraphQL fails, and that feed
 // names vehicles by long AVL GUIDs where GraphQL uses short fleet numbers.
@@ -1846,11 +1898,16 @@ function renderVehicles(allVehicles) {
   // sees the same set: flip the checkbox off and the hidden vehicles fall
   // out of `seen` and get removed like any other vehicle that left.
   renderGarageMarkers(allVehicles);
+  const { carried, present } = followSelection(allVehicles);
   const vehicles = visibleVehicles(allVehicles);
   const stationVehicles = hubAssignments(vehicles);
   // The relay sends the whole network; only what is near the view is drawn as markers.
   const nearView = map.getBounds().pad(0.4);
-  const mapVehicles = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey, pendingPinKey || selected?.key).filter((vehicle) => {
+  const drawn = drawnVehicles(vehicles, stationVehicles, expandedHubs, vehicleKey, pendingPinKey || selected?.key);
+  // The selected vehicle is always drawn while the relay lists it, whatever the options or the hubs say
+  // (a bus that parks at a garage with that option off would otherwise leave a frozen marker and card).
+  // Only the map markers see it: the hub strips and the counts stay as the options make them.
+  const mapVehicles = withSelectedVehicle(drawn, present).filter((vehicle) => {
     const key = vehicleKey(vehicle);
     return (key === selected?.key || nearView.contains([vehicle.lat, vehicle.lng]));
   });
@@ -1881,7 +1938,7 @@ function renderVehicles(allVehicles) {
       // The card lives outside the map and only ever describes the selected
       // vehicle, so a poll updates it in place — header only, leaving the
       // loaded stop list and its scroll position alone.
-      if (selected?.key === key) patchOpenCardHead(cardHeadHtml(vehicle));
+      if (selected?.key === key) patchOpenCardHead(openCardHead(vehicle));
     },
     onIconChanged: (marker) => {
       // A source update may replace an icon that the badge-combining pass had
@@ -1891,6 +1948,8 @@ function renderVehicles(allVehicles) {
     }
   });
 
+  if (selected && markers.has(selected.key)) selected.marker = markers.get(selected.key);
+  if (carried) { selectedRoute = displayRouteId(carried); startCardTrip(carried); }
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
@@ -1933,7 +1992,10 @@ function applyFallbacks(vehicle, freeRideTargets) {
 let liveMarked = false;
 function onRelayState(state) {
   const startedAt = performance.now();
-  processRelayState(state);
+  processRelayState(state); // a throw here reaches the relay, which drops the state and reconnects: nothing below runs
+  lastVehiclesAtS = Number.isFinite(state.vehicles?.at) && state.vehicles.at > 0 ? state.vehicles.at : null;
+  // The first live state replaces the snapshot on screen (a tick does not: it carries no vehicles).
+  if (snapshotAt !== null) { snapshotAt = null; document.body.classList.remove("showing-snapshot"); }
   if (!liveMarked && snapshotAt === null) { liveMarked = true; performance.mark("first-live-vehicles"); }
   if (Date.now() - lastSnapshotSaveAt >= SNAPSHOT_SAVE_EVERY_MS) saveSnapshot(state);
   const row = { at: Math.round(startedAt), decodeMs: Math.round(decodeMs * 10) / 10, processMs: Math.round((performance.now() - startedAt) * 10) / 10, vehicles: state.vehicles.list.length, markers: markers.size };
@@ -1943,7 +2005,8 @@ function onRelayState(state) {
 function processRelayState(state) {
   const uncertain = new Set(state.vehicles.uncertain || []);
   if (state.routes) routeNames = routeNamesFrom(state.routes);
-  const vehicles = state.vehicles.list.map((row) => vehicleFromRow(row, { uncertain }));
+  // A row with no usable position is skipped on its own; the others still draw.
+  const vehicles = state.vehicles.list.filter(hasPosition).map((row) => vehicleFromRow(row, { uncertain }));
   // TODO(relay PR #1031): the tracker is only the fallback for a relay without the FreeRide end.
   const targets = freeRide.update(vehicles);
   for (const vehicle of vehicles) {
@@ -1985,14 +2048,27 @@ const relay = createRelay({
     return message;
   },
   onTrip: onTripReply,
+  // The state just drawn came from the HTTP snapshot (relay.mjs offerSnapshot: readable, no socket state seen yet, vehicle data
+  // not old). It is dated by its own `vehicles.at` like every state, so the bar's data age is true; it is not the socket
+  // being alive, so the "updated" age and the watchdog wait for the socket's own first message.
   onHttpSnapshot: () => {
-    if (snapshotAt !== null) { snapshotAt = null; document.body.classList.remove("showing-snapshot"); }
-    lastUpdateAt = Date.now();
     if (httpSnapshotAt === null) httpSnapshotAt = performance.now();
+    renderStatus();
   },
+  // Called after the state (if any) was applied and drawn, so a frame that failed never reads as live.
   onAlive: () => {
-    if (snapshotAt !== null) { snapshotAt = null; document.body.classList.remove("showing-snapshot"); }
-    lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now(); },
+    lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now();
+    renderStatus();
+  },
+  onFault: () => { lastUpdateAt = null; renderStatus(); }, // until a state is drawn again the bar must not say "now"
+  onIncompatible: () => {
+    // Another schema version: the page cannot read the relay. Say so, stop pretending to be live, and take the
+    // offline helper's update path (it fetches the new page and reloads onto it, at most once a minute).
+    needsReload = true;
+    document.body.classList.add("showing-snapshot");
+    renderStatus();
+    updateNow();
+  },
   onConnection: (up) => {
     socketDown = !up;
     if (up) { renderStatus(); return; }
@@ -2013,17 +2089,33 @@ map.on("moveend", () => {
 // A hidden page costs the relay a socket for nothing: let go of it after a
 // minute and take it back, with a fresh snapshot, when the page returns.
 const HIDDEN_CLOSE_MS = 60_000;
-const STALE_RECONNECT_MS = 30_000;
 let hiddenTimer = null;
+
+// Dead-socket watchdog: a phone that slept, lost signal or changed network may hold a socket that looks open
+// (or is stuck connecting or closing) and never delivers. No valid message for STALE_RECONNECT_MS replaces it.
+// A replacement starts a new window, so this cannot loop faster than once per window; it does nothing while hidden.
+function checkSocket() {
+  if (watchdogAction({ now: Date.now(), visible: document.visibilityState !== "hidden", stopped: relay.stopped, lastValidAt: lastUpdateAt, startedAt: relay.startedAt }) === "replace") relay.restart();
+}
+setInterval(checkSocket, 5000);
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     hiddenTimer = setTimeout(() => relay.close(), HIDDEN_CLOSE_MS);
     return;
   }
   clearTimeout(hiddenTimer);
-  // A phone that slept may hold a socket that looks open but is dead.
-  if (lastUpdateAt !== null && Date.now() - lastUpdateAt > STALE_RECONNECT_MS) relay.close();
   relay.reopen();
+  checkSocket();
+});
+
+// The browser says the network is back: do not sit out a back-off of up to 30 s. A 0-1 s jitter keeps many
+// pages from reconnecting in lock-step.
+let onlineTimer = null;
+window.addEventListener("online", () => {
+  if (document.visibilityState === "hidden" || relay.stopped || relay.open) return;
+  clearTimeout(onlineTimer);
+  onlineTimer = setTimeout(() => { if (!relay.open && document.visibilityState !== "hidden") relay.restart(); }, Math.random() * 1000);
 });
 
 // Keep the snapshot fresh when the page is put away (updates save it at most every 15 s while it is open).
@@ -2092,6 +2184,7 @@ function debugInfo(helper = null) {
   const early = window.__early;
   const lines = [
     `commit: ${BUILD_COMMIT}`,
+    `zoom: ${zoomLabel()}`,
     `built: ${BUILD_TIME || "unknown"}`,
     `url: ${location.href}`,
     `page loaded: ${PAGE_LOADED_AT.toISOString()}`,

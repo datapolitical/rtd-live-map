@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="robots" content="noindex" />
+    <title>RTD Live Map: dark map tuner</title>
+    <link rel="stylesheet" href="/tuner-data/maplibre-gl.css" />
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/dark-tuner.css" />
+    <script defer src="/tuner-data/maplibre-gl-csp.js"></script>
+    <script type="module" src="/dark-tuner.js"></script>
+  </head>
+  <body class="dark-tuner">
+    <div id="map"></div>
+    <div class="dt-top" id="dt-top">
+      <div class="dt-zoom" role="group" aria-label="Zoom">
+        <button type="button" data-zoom="14">14</button>
+        <button type="button" data-zoom="15">15</button>
+        <button type="button" data-zoom="16">16</button>
+      </div>
+      <button type="button" id="dt-compare" class="dt-compare" aria-label="Hold to compare with the current dark map">Compare</button>
+      <button type="button" id="dt-toggle" class="dt-toggle" aria-expanded="true" aria-controls="dt-panel">Controls</button>
+    </div>
+    <p class="dt-flag" id="dt-flag" hidden>Current dark map</p>
+    <p class="dt-status" id="dt-status">Loading the map...</p>
+    <section class="dt-panel" id="dt-panel" aria-label="Dark map controls">
+      <div class="dt-scroll" id="dt-scroll">
+        <h2>Presets</h2>
+        <div class="dt-chips" id="dt-presets"></div>
+        <p class="dt-note" id="dt-preset-note"></p>
+        <h2>Place</h2>
+        <div class="dt-chips" id="dt-places"></div>
+        <h2>Sliders <span class="dt-sub">100% is the dark map as it is today</span></h2>
+        <div class="dt-sliders" id="dt-sliders"></div>
+        <h2>Keep and share</h2>
+        <div class="dt-chips">
+          <button type="button" id="dt-save">Save this one</button>
+          <button type="button" id="dt-copy">Copy settings</button>
+        </div>
+        <div class="dt-chips" id="dt-versions"></div>
+        <pre class="dt-text" id="dt-text" tabindex="0" aria-label="The settings as text, to select and copy"></pre>
+        <p class="dt-credit">Map data from OpenStreetMap contributors via Protomaps. Vehicles are live.</p>
+      </div>
+    </section>
+    <div class="dt-toast" id="dt-toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

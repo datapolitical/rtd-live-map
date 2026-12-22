@@ -35,6 +35,11 @@ for (const width of WIDTHS) {
     await page.goto(url, { waitUntil: "commit" });
     await page.waitForFunction(() => window.__perf && window.__perf.firstVehicle != null, null, { timeout: 20_000 });
     entry.firstVehicleMs = await page.evaluate(() => window.__perf.firstVehicle);
+    // The whole bottom bar ("z15 · abc1234 · 12s ago") must fit without being cut off.
+    await page.waitForFunction(() => /\b(now|ago)\b/.test(document.getElementById("map-status-text").textContent), null, { timeout: 10_000 }).catch(() => {});
+    entry.bar = await page.evaluate(() => { const b = document.getElementById("map-status"); return { text: b.innerText, scrollWidth: b.scrollWidth, clientWidth: b.clientWidth }; });
+    if (entry.bar.scrollWidth > entry.bar.clientWidth) { failed = true; entry.notes.push(`FAIL bottom bar is truncated at ${width}px: ${JSON.stringify(entry.bar)}`); }
+    await page.screenshot({ path: path.join(outDir, `bar-${width}.png`), clip: { x: 0, y: 760, width, height: 40 } });
     await page.screenshot({ path: path.join(outDir, `map-${width}.png`) });
     await page.screenshot({ path: path.join(outDir, `top-${width}.png`), clip: { x: 0, y: 0, width, height: 260 } });
     entry.top = await page.evaluate(() => {
@@ -111,6 +116,9 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     });
     await ready();
     const shown = await page.locator("#map-build").innerText();
+    const barText = await page.locator("#map-status").innerText();
+    extras.bar = barText;
+    if (!/^z\d+(\.\d)? · [0-9a-f]{7} · /.test(barText.replace(/\s+/g, " "))) extras.notes.push(`FAIL bottom bar reads "${barText}", not "z<zoom> · <hash> · ..."`);
     await page.screenshot({ path: out("bottom-hash-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
     await page.locator("#map-build").tap();
     await page.waitForFunction(() => document.getElementById("map-build").dataset.copied === "yes", null, { timeout: 3000 });
