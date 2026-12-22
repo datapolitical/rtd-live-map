@@ -95,13 +95,3 @@ export function syncVehicleMarkers({
 
   return seen;
 }
-
-/**
- * How many pixels of the map's bottom edge are hidden behind the browser's toolbar: the map container
- * is as tall as the screen on iOS but only `visibleHeight` of it can be seen. Never negative; 0 when
- * either height is unknown.
- */
-export function coveredBottomPx(containerHeight, visibleHeight) {
-  if (!Number.isFinite(containerHeight) || !Number.isFinite(visibleHeight) || !(visibleHeight > 0)) return 0;
-  return Math.max(0, Math.round(containerHeight - visibleHeight));
-}

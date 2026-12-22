@@ -14,33 +14,6 @@
   /* The one gap between every map overlay and the screen edge or its neighbour. */
   --edge-gap: 8px;
   --control-size: 34px;
-  /* Height of the page's bottom edge hidden behind Safari's toolbar on iOS (0 everywhere else). */
-  --covered-bottom: 0px;
-}
-
-/* iOS browsers (class and --ios-screen-height set by ios-layout.js): the page is as tall as the screen,
-   not fixed, so the map is painted behind the floating toolbar. --covered-bottom is the part of it the
-   toolbar hides; the bottom overlays sit above it. */
-html.ios-webkit {
-  --map-height: max(100lvh, var(--ios-screen-height, 0px));
-  --covered-bottom: max(0px, calc(var(--map-height) - 100dvh));
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-
-html.ios-webkit body.map-page {
-  position: relative;
-  inset: auto;
-  height: var(--map-height);
-  overscroll-behavior: none;
-}
-
-/* Stands for the part of the page the rider can see; map.js measures it. */
-.map-visible-area {
-  position: absolute;
-  inset: 0 0 var(--covered-bottom) 0;
-  visibility: hidden;
-  pointer-events: none;
 }
 
 /* Self-hosted so the map renders the same everywhere and needs no font host.
@@ -102,7 +75,6 @@ body.map-page {
   position: absolute;
   inset: 0;
   z-index: 950;
-  bottom: var(--covered-bottom);
   display: block;
   pointer-events: none;
   font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
@@ -477,7 +449,7 @@ body.map-page {
 .map-status {
   position: absolute;
   top: auto;
-  bottom: calc(env(safe-area-inset-bottom) + var(--covered-bottom));
+  bottom: env(safe-area-inset-bottom);
   left: env(safe-area-inset-left);
   z-index: 1000;
   height: 20px;
@@ -773,7 +745,7 @@ body.map-page {
 /* Leaflet's bottom chrome otherwise sits under an iPhone home indicator while
    the sibling status bar already honors the safe-area inset. */
 .leaflet-bottom {
-  bottom: calc(env(safe-area-inset-bottom) + var(--covered-bottom));
+  bottom: env(safe-area-inset-bottom);
 }
 
 .leaflet-control-attribution a {

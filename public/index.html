@@ -7,8 +7,6 @@
          Its sha256 is in _headers; test/page.test.mjs fails when the two drift apart.
          It sits first in <head>, above every stylesheet, so a stylesheet never delays it. -->
     <script id="early">(function(){try{var u=new URL("/live/stream",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";if("DecompressionStream" in self)u.searchParams.set("gz","1");u.searchParams.set("all","1");var e={buf:[],sink:null,ws:new WebSocket(u),t0:performance.now()};e.ws.binaryType="arraybuffer";performance.mark("ws-start");e.ws.addEventListener("open",function(){performance.mark("ws-open")});e.ws.addEventListener("message",function(m){if(!e.first){e.first=1;e.firstBytes=m.data.byteLength||m.data.length||0;performance.mark("first-message")}if(e.sink)e.sink(m.data);else e.buf.push(m.data)});window.__early=e}catch(_){}})()</script>
-    <!-- iOS only: makes the page screen-tall so the map shows behind Safari's bottom toolbar. Blocking, so it runs before the map is built. -->
-    <script src="/ios-layout.js"></script>
     <!-- Leaflet first, then the code that builds the map and starts the tile requests, then the page code. -->
     <script defer src="/vendor/leaflet/leaflet.js" fetchpriority="high"></script>
     <script defer src="/early-map.js" fetchpriority="high"></script>
@@ -41,8 +39,6 @@
     <div id="map"></div>
 
     <div class="map-hub-strip" id="map-hub-strip" hidden aria-label="Station vehicle listings"></div>
-
-    <div class="map-visible-area" id="map-visible-area" aria-hidden="true"></div>
 
     <div class="map-status" id="map-status">
       <span id="map-zoom" class="map-zoom"></span><span class="map-build-sep" aria-hidden="true"> · </span><button type="button" id="map-build" class="map-build" aria-label="Copy debug info">dev</button><span class="map-build-sep" aria-hidden="true"> · </span><span id="map-status-text">Loading vehicles…</span>
