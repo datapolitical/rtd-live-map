@@ -75,13 +75,17 @@ window.__rtdTiles = function (L, map) {
       });
     }).catch(fetchRange);
   }
-  var reader = null, healed = false;
-  function loadReader(style) {
+  // One reader per packed zoom: "" is zoom 16 (its index rides in the page as a preload link), "-17" is zoom 17 (its index
+  // is only fetched when the map first needs a zoom 17 tile, see the second layer below).
+  var readers = { "": null, "-17": null }, healed = false;
+  function loadReader(style, sfx) {
+    sfx = sfx || "";
+    var reader = readers[sfx];
     if (reader && reader.style === style) return reader.ready;
     // The deploy puts a preload link for each style's index into index.html (scripts/inject-tile-index.mjs), so the
     // file travels with the first page load; without it the manifest names the file.
-    var link = healed ? null : document.querySelector('link[data-tile-index="' + style + '"]');
-    var named = link ? Promise.resolve(link.getAttribute("href")) : fetch("/tiles/manifest/" + style + ".json", { cache: "no-cache" }).then(function (r) { if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("manifest " + r.status); return r.json(); }).then(function (m) { return "/tiles/pm/" + style + "/" + m.index; });
+    var link = healed || sfx ? null : document.querySelector('link[data-tile-index="' + style + '"]');
+    var named = link ? Promise.resolve(link.getAttribute("href")) : fetch("/tiles/manifest/" + style + sfx + ".json", { cache: "no-cache" }).then(function (r) { if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("manifest " + r.status); return r.json(); }).then(function (m) { return "/tiles/pm/" + style + "/" + m.index; });
     var ready = named
       .then(function (href) { return fetch(href).then(function (r) { if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("index " + r.status); return r.json(); }); })
       .then(function (idx) {
@@ -109,11 +113,11 @@ window.__rtdTiles = function (L, map) {
           return keptTile(style, w, direct);
         };
       });
-    reader = { style: style, ready: ready };
+    readers[sfx] = { style: style, ready: ready };
     return ready;
   }
   if (packed) {
-    var warm = function () { loadReader(look()).catch(function () { reader = null; }); };
+    var warm = function () { loadReader(look()).catch(function () { readers[""] = null; }); };
     if (window.requestIdleCallback) setTimeout(function () { window.requestIdleCallback(warm, { timeout: 4000 }); }, 1500); else setTimeout(warm, 3000);
   }
   // The deploy names the version of the tile set in a meta tag (scripts/inject-tile-index.mjs): new tiles, new addresses.
@@ -124,6 +128,7 @@ window.__rtdTiles = function (L, map) {
   // file, never cached) names the current one: if it differs, switch the tiles to it without a reload, and ask the
   // helper to fetch the current page so the next open is current too. Runs shortly after the start and when a tile fails.
   var checkedAt = 0, checking = false;
+  var layer17 = null; // the zoom 17 layer, when the deploy has the packed tiles (set below)
   function heal() {
     var now = Date.now();
     if (checking || now - checkedAt < 10000) return;
@@ -135,9 +140,10 @@ window.__rtdTiles = function (L, map) {
       var current = text.trim();
       if (!/^[0-9a-f]{6,64}$/.test(current) || current === version) return;
       version = current;
-      healed = true; reader = null;
+      healed = true; readers[""] = null; readers["-17"] = null;
       if (versionMeta) versionMeta.content = current;
       layer.redraw();
+      if (layer17) layer17.redraw();
       try { navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.update(); }).catch(function () {}); } catch (_) { /* no helper */ }
     }).catch(function () {}).then(function () { checking = false; });
   }
@@ -172,6 +178,41 @@ window.__rtdTiles = function (L, map) {
   });
   layer.on("tileerror", heal);
   setTimeout(heal, 1200);
+  // Zoom 17 (tiles/make-list17.mjs: the children of every zoom 16 tile, the optional release asset tiles-17.tar). A second layer
+  // above the first, drawn only from zoom 16.5 (Leaflet rounds the zoom to pick the tile level), so the zoom 16 layer
+  // keeps stretching underneath: a zoom 17 tile that does not exist, or a deploy without the asset, leaves the stretched
+  // zoom 16 tile showing, never a blank square. Nothing about zoom 17 is requested before a zoom 17 tile is wanted, which
+  // is after the map passes zoom 16.5: its index (named by manifest/<style>-17.json) is fetched then, once.
+  if (packed) {
+    var Layer17 = L.TileLayer.extend({
+      createTile: function (coords, done) {
+        // Like zoom 16: the element comes back at once, the picture is set when its bytes arrive. No bytes, or any error,
+        // leaves an empty picture, and the stretched zoom 16 tile below shows.
+        var img = document.createElement("img");
+        img.alt = ""; img.setAttribute("role", "presentation");
+        loadReader(look(), "-17").then(function (read) { return read(coords.x, coords.y); }).then(function (bytes) {
+          if (!bytes) return done(null, img);
+          var url = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
+          img.onload = function () { URL.revokeObjectURL(url); done(null, img); };
+          img.onerror = function () { URL.revokeObjectURL(url); img.removeAttribute("src"); done(null, img); };
+          img.src = url;
+        }).catch(function () { done(null, img); });
+        return img;
+      },
+      // The tiles are opaque pictures of the same map as the zoom 16 tile beneath: no fade-in, or the two would show together.
+      _updateOpacity: function () {
+        if (!this._map) return;
+        L.DomUtil.setOpacity(this._container, this.options.opacity);
+        for (var key in this._tiles) { var t = this._tiles[key]; t.active = true; L.DomUtil.setOpacity(t.el, 1); }
+        this._pruneTiles();
+      }
+    });
+    // minZoom 16.5, not 17: Leaflet compares the map's own zoom with it when it prunes tiles (so 17 would remove them all below 17) and the rounded zoom when it picks the level.
+    // zIndex 2: both layers are added to the map in this order, and with the same z-index the later one (zoom 16) would paint over this.
+    layer17 = new Layer17("", { minZoom: 16.5, minNativeZoom: 17, maxNativeZoom: 17, maxZoom: 19, zIndex: 2 }).addTo(map);
+    var change17 = function () { layer17.redraw(); };
+    if (dark.addEventListener) dark.addEventListener("change", change17); else if (dark.addListener) dark.addListener(change17);
+  }
   // The ground behind the tiles is --map-ground in app.css, which follows light and dark by itself.
   var change = function () { layer.redraw(); };
   if (dark.addEventListener) dark.addEventListener("change", change); else if (dark.addListener) dark.addListener(change);

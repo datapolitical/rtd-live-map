@@ -16,6 +16,13 @@ wide=""
 if [ -n "${WIDE_TAR:-}" ]; then cp "$WIDE_TAR" "$tmp/tiles-wide.tar" && wide=1
 elif gh release download tiles --pattern tiles-wide.tar --dir "$tmp" 2>/dev/null; then wide=1; fi
 if [ -n "$wide" ]; then tar -xf "$tmp/tiles-wide.tar" -C "$dist/tiles"; fi
+# Zoom 17 (the tiles-17 workflow, tiles/make-list17.mjs), an optional release asset of its own: PMTiles archives of zoom 17 tiles
+# the children of every zoom 16 tile, an index, and manifest/<style>-17.json. It adds files only (pm/<style>/z17-*, manifest/*-17.json);
+# without it the map draws zoom 16 stretched past zoom 16. TILES17_TAR=<file> uses a local copy instead of the release.
+t17=""
+if [ -n "${TILES17_TAR:-}" ]; then cp "$TILES17_TAR" "$tmp/tiles-17.tar" && t17=1
+elif gh release download tiles --pattern tiles-17.tar --dir "$tmp" 2>/dev/null; then t17=1; fi
+if [ -n "$t17" ]; then tar -xf "$tmp/tiles-17.tar" -C "$dist/tiles"; fi
 # The loose tiles live under a version taken from the tar itself (/tiles/img/<version>/<style>/z/x/y.webp), so a new
 # set of tiles is a new address and no cache (edge, browser, service worker) can serve the old picture. With the wide
 # set the version covers both tars; without it the version is exactly what it was.
@@ -35,5 +42,6 @@ if gh release download tiles --pattern tuner-data.tar --dir "$tmp" 2>/dev/null; 
   tar -xf "$tmp/tuner-data.tar" -C "$dist/tuner-data"
 fi
 rm -rf "$tmp"
-if [ -n "$wide" ]; then echo "wide set (zoom 9-10) overlaid"; fi
+if [ -n "$wide" ]; then echo "wide set (zoom 9-11) overlaid"; fi
+if [ -n "$t17" ]; then echo "zoom 17 overlaid"; fi
 echo "tiles: $(find "$dist/tiles" -type f | wc -l) files, $(du -sh "$dist/tiles" | cut -f1); whole deploy: $(find "$dist" -type f | wc -l) files"
