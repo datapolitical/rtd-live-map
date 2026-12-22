@@ -64,6 +64,7 @@ const none = await serve(dist, { hide: /(z17-|index17|-17\.json)/ });
 // 1 and 2: requests, chromium
 {
   const s = await open(chromium, full.origin, "dark", MID);
+  await s.page.route(/z17-.*\.pmtiles/, (route) => { const m = /bytes=(\d+)-/.exec(route.request().headers().range || ""); return m && Number(m[1]) % 2 === 0 ? route.abort() : route.continue(); });
   await settle(s.page);
   check("no zoom 17 request at page open", z17Urls(s.requests).length === 0, `${s.requests.length} requests`);
   for (const z of [15, 16, 16.4]) { await view(s.page, MID, z); await settle(s.page); }
@@ -74,7 +75,6 @@ const none = await serve(dist, { hide: /(z17-|index17|-17\.json)/ });
   check("the zoom 17 index is fetched once", u.filter((r) => /index17-/.test(r.url)).length === 1);
   // 3: a missing tile shows the stretched one: half of the zoom 17 archive reads fail (by the start of the range); the squares that get no
   // picture must show the zoom 16 tile below them, not a blank
-  await s.page.route(/z17-.*\.pmtiles/, (route) => { const m = /bytes=(\d+)-/.exec(route.request().headers().range || ""); return m && Number(m[1]) % 2 === 0 ? route.abort() : route.continue(); });
   await view(s.page, MID, 17.1); await view(s.page, MID, 17); await settle(s.page);
   const shot = await s.page.screenshot();
   const rects = await s.page.evaluate(() => [...document.querySelectorAll(".leaflet-layer img")].filter((i) => !i.getAttribute("src") && i.getBoundingClientRect().width > 100).map((i) => { const r = i.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; }));
@@ -125,7 +125,8 @@ for (const scheme of ["dark", "light"]) {
   const places = { heron: EDGE, downtown: MID, ave13: [39.7370, -104.9407] };
   if (oldListFile) {
     const old = JSON.parse(fs.readFileSync(oldListFile, "utf8")), oldHave = new Set(old.map((t) => t.x * 131072 + t.y));
-    const line = old.filter((t) => !oldHave.has((t.x + 1) * 131072 + t.y) && have.has((t.x + 1) * 131072 + t.y)).sort((a, b) => a.y - b.y || a.x - b.x);
+    const inside = (t) => lon(t.x, 17) > -105.3 && lon(t.x + 2, 17) < -104.6 && lat(t.y + 1, 17) > 39.5 && lat(t.y, 17) < 40.1; // inside the drawn district extract
+    const line = old.filter((t) => inside(t) && !oldHave.has((t.x + 1) * 131072 + t.y) && have.has((t.x + 1) * 131072 + t.y)).sort((a, b) => a.y - b.y || a.x - b.x);
     for (const [name, k] of [["oldline-a", 0.3], ["oldline-b", 0.7]]) { const t = line[Math.floor(line.length * k)]; if (t) places[name] = [lat(t.y + 0.5, 17), lon(t.x + 1, 17)]; }
   }
   for (const scheme of ["dark", "light"]) {

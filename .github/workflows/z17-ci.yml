@@ -2,17 +2,15 @@ name: z17-ci
 # Temporary, branch-only (zoom-17): draws zoom 17 (tiles-17.yml), builds the site with it, runs the checks and pictures; and the seam
 # check (the same tiles drawn with two block grids, with 64 and 192 px of padding). Publishes nothing.
 on:
-  workflow_dispatch:
+  push:
+    branches: [zoom-17]
 permissions:
   contents: read
   actions: read
 env:
   EXTRACT_BBOX: "-105.36,39.44,-104.54,40.16"
 jobs:
-  tiles17:
-    uses: ./.github/workflows/tiles-17.yml
   pics:
-    needs: tiles17
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -26,10 +24,14 @@ jobs:
         with:
           name: tiles-17
           path: art17
+          run-id: 51123897270
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: list17
           path: art-list
+          run-id: 51123897270
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: list17

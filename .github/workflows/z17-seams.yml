@@ -1,8 +1,7 @@
 name: z17-seams
 # Temporary, branch-only (zoom-17): the seam check (the same tiles drawn with two block grids, 64 and 192 px of padding). Publishes nothing.
 on:
-  push:
-    branches: [zoom-17]
+  workflow_dispatch:
 permissions:
   contents: read
 env:
