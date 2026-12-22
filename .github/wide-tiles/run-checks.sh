@@ -56,4 +56,14 @@ PREVIEW_URL=http://127.0.0.1:8080 node .github/wide-tiles/shots.mjs out/shots 2>
 expect "no missing or failed tile on any screen (zoom 9 and 10, light and dark, 402, 430, 1920)" "${PIPESTATUS[0]}"
 echo "::endgroup::"
 
+echo "::group::5. the look of the dark wide tiles, with vehicles (gray land and the softer alternative)"
+if [ -d dist-soft ]; then
+  serve dist-soft 8084
+  PREVIEW_URL=http://127.0.0.1:8080 node .github/wide-tiles/look.mjs out/look-gray light 2>&1 | tee out/look-gray.txt
+  expect "pictures taken on the gray land (dark and light)" "${PIPESTATUS[0]}"
+  PREVIEW_URL=http://127.0.0.1:8084 node .github/wide-tiles/look.mjs out/look-soft 2>&1 | tee out/look-soft.txt
+  expect "pictures taken on the softer dark land" "${PIPESTATUS[0]}"
+fi
+echo "::endgroup::"
+
 exit "$status"

@@ -64,11 +64,21 @@ jobs:
           git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
       # Zoom 9 and 10 draw no bus stops (they start at zoom 15), so the stops file is empty.
       - run: echo '{"bus":[]}' > stops.json
+      # The dark tiles are drawn on gray land (#222326, the page's ground); light is as before (tiles/make-wide.mjs).
       - name: Draw the wide set
         working-directory: tiles
         env:
           TILE_LIST: ../wide-out/wide-list.json
+          WIDE_DARK: gray
         run: node render.mjs ../extract-wide.pmtiles ../fonts-src/fonts ../rendered ../stops.json
+      # The alternative: dark tiles on a darker gray (#131416), nearer the black land of zoom 11 and up.
+      - name: Draw the softer dark alternative
+        working-directory: tiles
+        env:
+          TILE_LIST: ../wide-out/wide-list.json
+          WIDE_DARK: soft
+          STYLES: dark
+        run: node render.mjs ../extract-wide.pmtiles ../fonts-src/fonts ../rendered-soft ../stops.json
       # The ordinary zoom 10 tiles, read only, to say which tiles of the wide set replace one and how far each moved.
       - name: Compare with the ordinary zoom 10 tiles
         working-directory: tiles
@@ -78,6 +88,8 @@ jobs:
           tar -xf ../ordinary/tiles.tar -C ../ordinary --wildcards '*img/*/10/*'
           rm ../ordinary/tiles.tar
           node wide-report.mjs ../rendered ../wide-out/wide-list.json ../ordinary ../wide-report.json
+          mkdir -p ../rendered-soft-full && cp -r ../rendered/light ../rendered-soft-full/light && cp -r ../rendered-soft/dark ../rendered-soft-full/dark
+          node wide-report.mjs ../rendered-soft-full ../wide-out/wide-list.json ../ordinary ../wide-report-soft.json
       - name: Pack tiles-wide.tar
         run: |
           rm -f rendered/metrics-*.json
@@ -86,6 +98,13 @@ jobs:
           cp wide-out/wide.json site-wide/wide.json
           tar -cf tiles-wide.tar -C site-wide .
           ls -l tiles-wide.tar
+          # the alternative: the same, with the soft dark tiles
+          rm -f rendered-soft/metrics-*.json
+          mkdir -p site-wide-soft/img
+          cp -r rendered-soft-full/light site-wide-soft/img/light; cp -r rendered-soft-full/dark site-wide-soft/img/dark
+          cp wide-out/wide.json site-wide-soft/wide.json
+          tar -cf tiles-wide-soft.tar -C site-wide-soft .
+          ls -l tiles-wide-soft.tar
           echo "files: $(find site-wide -type f | wc -l)"
           du -sh site-wide/img/*
       - uses: actions/upload-artifact@v4
@@ -93,7 +112,9 @@ jobs:
           name: tiles-wide
           path: |
             tiles-wide.tar
+            tiles-wide-soft.tar
             wide-report.json
+            wide-report-soft.json
             wide-out/wide-plan.json
             wide-out/wide.json
             wide-out/wide-list.json

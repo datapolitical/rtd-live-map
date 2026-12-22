@@ -14,6 +14,7 @@ import sharp from "sharp";
 import { PMTiles } from "pmtiles";
 import { makeStyle } from "./style.mjs";
 import { variantPalette } from "./variants.mjs";
+import { wideDarkPalette } from "./make-wide.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const coverageText = fs.readFileSync(path.join(here, "../public/tile-coverage.js"), "utf8");
@@ -42,6 +43,8 @@ for (const t of wanted) {
   if (!metas.has(key)) metas.set(key, { z: t.z, mx: Math.floor(t.x / META), my: Math.floor(t.y / META), tiles: [] });
   metas.get(key).tiles.push(t);
 }
+// WIDE_DARK=gray|soft: the dark style is drawn on the wide set's land colour (tiles/make-wide.mjs); only for zoom 10 and below.
+const wideDark = process.env.WIDE_DARK ? wideDarkPalette(process.env.WIDE_DARK, [...new Set(wanted.map((t) => t.z))]) : null;
 for (const [i, key] of [...metas.keys()].sort().entries()) if (i % shardCount !== shardIndex) metas.delete(key);
 console.log(`tiles in coverage: ${wanted.length}, meta renders in this shard (${shardIndex}/${shardCount}): ${metas.size}`);
 
@@ -131,7 +134,7 @@ async function renderCombo(styleName, dpr = DPR) {
   page.on("pageerror", (e) => console.log("pageerror", e.message));
   await page.goto(origin + "/");
   // "var-<id>" is a dark-map variant (tiles/variants.mjs): the dark style with a changed palette.
-  const variant = styleName.startsWith("var-") ? variantPalette(styleName.slice(4)) : null;
+  const variant = styleName.startsWith("var-") ? variantPalette(styleName.slice(4)) : styleName === "dark" ? wideDark : null;
   const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json` });
   await page.evaluate(([s, n]) => window.setup(s, n), [style, size]);
   let done = 0;

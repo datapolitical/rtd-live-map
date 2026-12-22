@@ -40,6 +40,15 @@ for (const style of ["light", "dark"]) {
       s.replacedDiff.push({ tile: `10/${t.x}/${t.y}`, meanDiff: +(sum / px).toFixed(3), overPct: +((over / px) * 100).toFixed(2) });
     } else { s.added++; z.added++; }
   }
+  // Every zoom 10 tile of the release's tiles.tar must be replaced, or a patch of old tile would sit among the new ones.
+  if (ordinaryDir) {
+    const dir = path.join(ordinaryDir, "img", style, "10");
+    const inTar = fs.existsSync(dir) ? fs.readdirSync(dir).flatMap((x) => fs.readdirSync(path.join(dir, x)).map((f) => `10/${x}/${f.replace(/\.webp$/, "")}`)) : [];
+    const listed = new Set(list.filter((t) => t.z === 10).map((t) => `10/${t.x}/${t.y}`));
+    s.ordinaryZoom10 = inTar.length;
+    s.ordinaryZoom10NotReplaced = inTar.filter((k) => !listed.has(k));
+    if (s.ordinaryZoom10NotReplaced.length) report.missing.push(...s.ordinaryZoom10NotReplaced.map((k) => `${style}/${k} (in tiles.tar, not in the wide set)`));
+  }
   s.mb = +(s.bytes / 1048576).toFixed(2);
   for (const z of Object.values(s.perZoom)) z.avgKB = +(z.bytes / z.files / 1024).toFixed(1);
   report.styles[style] = s;

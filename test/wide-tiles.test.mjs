@@ -144,3 +144,52 @@ test("a deploy with the wide asset overlays it, takes a new version from both ta
   assert.deepEqual(JSON.parse(tag[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&amp;/g, "&")), { zooms });
   assert.match(d.html, new RegExp(`<meta name="tile-version" content="${d.version}"`));
 });
+
+// ---- the dark wide tiles' land colour ----
+import { PALETTES, makeStyle, LAND } from "../tiles/style.mjs";
+import { wideDarkPalette, WIDE_DARK_LAND } from "../tiles/make-wide.mjs";
+
+const styleOf = (name, palette) => makeStyle(name, { palette, tilesUrl: "x/{z}/{x}/{y}", glyphsUrl: "g/{fontstack}/{range}", stopsUrl: "s" });
+
+test("the dark wide tiles are on gray land (#222326, the page ground) and the shared dark palette is untouched", () => {
+  assert.equal(WIDE_DARK_LAND.gray, "#222326");
+  assert.equal(PALETTES.dark.land, "#000000");
+  assert.equal(LAND.dark, "#000000");
+  const wide = wideDarkPalette("gray");
+  assert.equal(wide.land, "#222326");
+  // the page's ground colour is that same gray
+  const css = fs.readFileSync(path.join(root, "public/app.css"), "utf8");
+  assert.match(css, /--map-ground:\s*#222326/i);
+});
+
+test("only the land colour differs: the wide dark palette and style equal the shared dark ones except the background", () => {
+  const { land: wideLand, ...wideRest } = wideDarkPalette("gray");
+  const { land: baseLand, ...baseRest } = PALETTES.dark;
+  assert.deepEqual(wideRest, baseRest);
+  const base = styleOf("dark"), wide = styleOf("dark", wideDarkPalette("gray"));
+  assert.equal(base.layers[0].id, "background");
+  assert.equal(base.layers[0].paint["background-color"], "#000000");
+  assert.equal(wide.layers[0].paint["background-color"], "#222326");
+  assert.deepEqual(wide.layers.slice(1), base.layers.slice(1));
+  assert.deepEqual({ ...wide, layers: null }, { ...base, layers: null });
+  assert.equal(JSON.stringify(wideDarkPalette("soft", [9, 10])).includes("#131416"), true);
+});
+
+test("the default dark style, and the light style, are what they were: black land, #f2efe9 land", () => {
+  assert.equal(styleOf("dark").layers[0].paint["background-color"], "#000000");
+  assert.equal(styleOf("light").layers[0].paint["background-color"], "#f2efe9");
+  // asking for a palette does not leak into the shared object
+  wideDarkPalette("gray");
+  assert.equal(PALETTES.dark.land, "#000000");
+});
+
+test("the gray land is for zoom 10 and below only: render.mjs asks for it with the zooms it draws, and zoom 11 is refused", () => {
+  assert.doesNotThrow(() => wideDarkPalette("gray", [9, 10]));
+  assert.throws(() => wideDarkPalette("gray", [10, 11]), /zoom 10 and below/);
+  assert.throws(() => wideDarkPalette("nope"), /unknown/);
+  const render = fs.readFileSync(path.join(root, "tiles/render.mjs"), "utf8");
+  assert.match(render, /wideDarkPalette\(process\.env\.WIDE_DARK, \[\.\.\.new Set\(wanted\.map/);
+  // the ordinary tiles workflow draws with no WIDE_DARK, so its dark tiles keep the black land
+  const tilesYml = fs.readFileSync(path.join(root, ".github/workflows/tiles.yml"), "utf8");
+  assert.doesNotMatch(tilesYml, /WIDE_DARK/);
+});
