@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pad: ["64", "192"]
+        pad: ["0", "16", "64", "192"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
