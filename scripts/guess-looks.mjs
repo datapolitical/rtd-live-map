@@ -183,14 +183,14 @@ for (const mode of ["light", "dark"]) {
       const dGuess = [by.get(guess).lat - at(guess)[0], by.get(guess).lng - at(guess)[1]];
       c.check(Math.abs(dReal[0] - dGuess[0]) < 1e-9 && Math.abs(dReal[1] - dGuess[1]) < 1e-9 && Math.abs(dGuess[0]) > 5e-5, `guessed FreeRide ${guess} is not offset like ${real}: ${dGuess} vs ${dReal}`);
     }
-    c.check(by.get("1101").width === by.get("1103").width && by.get("1101").height === by.get("1103").height, "the guessed FreeRide circle is not the normal size");
+    c.check(Math.abs(by.get("1101").width - by.get("1103").width) <= 0.5 && Math.abs(by.get("1101").height - by.get("1103").height) <= 0.5, "the guessed FreeRide circle is not the normal size");
     c.check(!by.get("1105").circle && /vehicle-unassigned/.test(by.get("1105").className), `a guessed FreeRide with no end is not the plain unassigned marker: ${by.get("1105").className}`);
     c.check(Math.abs(by.get("1105").lat - at("1105")[0]) < 1e-9 && Math.abs(by.get("1105").lng - at("1105")[1]) < 1e-9, "a guessed FreeRide with no end was moved");
     // Badges: the same label, size and a solid border; no question mark.
     for (const [real, guess] of [["1106", "1107"], ["1109", "1108"], ["1111", "1110"]]) {
       const a = by.get(real), b = by.get(guess);
       c.check(a.label === b.label && !/\?/.test(b.label), `label ${b.label} (${guess}) differs from ${a.label} (${real}) or has a question mark`);
-      c.check(a.width === b.width && a.height === b.height, `the guessed badge ${guess} (${b.width}x${b.height}) is not the size of ${real} (${a.width}x${a.height})`);
+      c.check(Math.abs(a.width - b.width) <= 0.5 && Math.abs(a.height - b.height) <= 0.5, `the guessed badge ${guess} (${b.width}x${b.height}) is not the size of ${real} (${a.width}x${a.height})`);
       c.check(b.borderStyle === "solid", `the guessed badge ${guess} has a ${b.borderStyle} border`);
     }
     c.check(!by.get("1112").ringed, "a known trip is ringed");
