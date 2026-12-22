@@ -1,0 +1,102 @@
+name: tiles-wide
+
+# Draws the wider set of the lowest zooms (tiles/make-wide.mjs): zoom 9 tiles of their own and zoom 10 tiles well past the
+# RTD district, so the land fills the screen when the map is zoomed all the way out. It has its own Protomaps extract
+# (a wide box, zoom 0-10 only) and does not touch the "tiles" workflow, the release "tiles" or anything it holds.
+# Nothing is published: the result is the Actions artifact "tiles-wide" (tiles-wide.tar plus reports).
+# To ship it, upload that tar to the release as an asset of its own (scripts/fetch-tiles.sh overlays it when present):
+#   gh release upload tiles tiles-wide.tar --repo datapolitical/rtd-live-map
+# Run by hand (Run workflow), or called by another workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      data_date:
+        description: "Protomaps build date, YYYYMMDD (blank: the date in tiles/DATA_DATE)"
+        required: false
+  workflow_call:
+    inputs:
+      data_date:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DATA_DATE_INPUT: ${{ inputs.data_date }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: plan
+        run: |
+          node tiles/make-wide.mjs plan wide-out
+          echo "bbox=$(node tiles/make-wide.mjs bbox)" >> "$GITHUB_OUTPUT"
+          d="$DATA_DATE_INPUT"
+          [ -n "$d" ] || d="$(cat tiles/DATA_DATE)"
+          echo "date=$d" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: extract-wide.pmtiles
+          key: pm-extract-wide-${{ steps.plan.outputs.date }}-${{ hashFiles('wide-out/wide-plan.json') }}-z10
+      - name: Cut the wide box from the Protomaps daily build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p bin
+          gh release download v1.31.2 --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir bin
+          tar -xzf bin/*.tar.gz -C bin pmtiles
+          ./bin/pmtiles extract "https://build.protomaps.com/${{ steps.plan.outputs.date }}.pmtiles" extract-wide.pmtiles --bbox="${{ steps.plan.outputs.bbox }}" --maxzoom=10
+          ls -l extract-wide.pmtiles
+      - name: Install renderer
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      # Zoom 9 and 10 draw no bus stops (they start at zoom 15), so the stops file is empty.
+      - run: echo '{"bus":[]}' > stops.json
+      # The dark tiles are drawn on dark gray land (#131416; tiles/make-wide.mjs); light is as before.
+      - name: Draw the wide set
+        working-directory: tiles
+        env:
+          TILE_LIST: ../wide-out/wide-list.json
+          WIDE_DARK: soft
+        run: node render.mjs ../extract-wide.pmtiles ../fonts-src/fonts ../rendered ../stops.json
+      # The ordinary zoom 10 tiles, read only, to say which tiles of the wide set replace one and how far each moved.
+      - name: Compare with the ordinary zoom 10 tiles
+        working-directory: tiles
+        run: |
+          mkdir -p ../ordinary
+          gh release download tiles --repo "$GITHUB_REPOSITORY" --pattern tiles.tar --dir ../ordinary
+          tar -xf ../ordinary/tiles.tar -C ../ordinary --wildcards '*img/*/10/*'
+          rm ../ordinary/tiles.tar
+          node wide-report.mjs ../rendered ../wide-out/wide-list.json ../ordinary ../wide-report.json
+      - name: Pack tiles-wide.tar
+        run: |
+          rm -f rendered/metrics-*.json
+          mkdir -p site-wide/img
+          for s in light dark; do cp -r "rendered/$s" "site-wide/img/$s"; done
+          cp wide-out/wide.json site-wide/wide.json
+          tar -cf tiles-wide.tar -C site-wide .
+          ls -l tiles-wide.tar
+          echo "files: $(find site-wide -type f | wc -l)"
+          du -sh site-wide/img/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiles-wide
+          path: |
+            tiles-wide.tar
+            wide-report.json
+            wide-out/wide-plan.json
+            wide-out/wide.json
+            wide-out/wide-list.json
+          compression-level: 0

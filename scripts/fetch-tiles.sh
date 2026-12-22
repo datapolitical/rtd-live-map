@@ -8,9 +8,19 @@ tmp="$(mktemp -d)"
 gh release download tiles --pattern tiles.tar --dir "$tmp"
 mkdir -p "$dist/tiles"
 tar -xf "$tmp/tiles.tar" -C "$dist/tiles"
+# The wider set of the lowest zooms (the tiles-wide workflow, tiles/make-wide.mjs), an optional release asset of its own:
+# zoom 9 and zoom 10 tiles over the district and well past it, and wide.json naming them. Its zoom 10 tiles replace the
+# district's own (they are redrawn from wider data, so there is no seam at the old edge). WIDE_TAR=<file> uses a local
+# copy instead of the release (for a build before the asset is published). Nothing in tiles.tar itself changes.
+wide=""
+if [ -n "${WIDE_TAR:-}" ]; then cp "$WIDE_TAR" "$tmp/tiles-wide.tar" && wide=1
+elif gh release download tiles --pattern tiles-wide.tar --dir "$tmp" 2>/dev/null; then wide=1; fi
+if [ -n "$wide" ]; then tar -xf "$tmp/tiles-wide.tar" -C "$dist/tiles"; fi
 # The loose tiles live under a version taken from the tar itself (/tiles/img/<version>/<style>/z/x/y.webp), so a new
-# set of tiles is a new address and no cache (edge, browser, service worker) can serve the old picture.
-version="$(sha256sum "$tmp/tiles.tar" | cut -c1-10)"
+# set of tiles is a new address and no cache (edge, browser, service worker) can serve the old picture. With the wide
+# set the version covers both tars; without it the version is exactly what it was.
+if [ -n "$wide" ]; then version="$(cat "$tmp/tiles.tar" "$tmp/tiles-wide.tar" | sha256sum | cut -c1-10)"
+else version="$(sha256sum "$tmp/tiles.tar" | cut -c1-10)"; fi
 mkdir -p "$dist/tiles/img/$version"
 for style in light dark; do [ -d "$dist/tiles/img/$style" ] && mv "$dist/tiles/img/$style" "$dist/tiles/img/$version/$style"; done
 printf '%s' "$version" > "$dist/tiles/version.txt"
@@ -25,4 +35,5 @@ if gh release download tiles --pattern tuner-data.tar --dir "$tmp" 2>/dev/null; 
   tar -xf "$tmp/tuner-data.tar" -C "$dist/tuner-data"
 fi
 rm -rf "$tmp"
+if [ -n "$wide" ]; then echo "wide set (zoom 9-10) overlaid"; fi
 echo "tiles: $(find "$dist/tiles" -type f | wc -l) files, $(du -sh "$dist/tiles" | cut -f1); whole deploy: $(find "$dist" -type f | wc -l) files"
