@@ -82,7 +82,7 @@ try {
   report.chromium.mode = mode;
   const bar = await first.evaluate(() => document.getElementById("map-status").innerText.replace(/\s+/g, " "));
   report.chromium.bar = bar;
-  if (!/^z\d+(\.\d)? [AB] · /.test(bar)) fail(`status bar does not start with the zoom and the A/B label: "${bar}"`);
+  if (!/^z\d+(\.\d)?[AB] · /.test(bar)) fail(`status bar does not start with the zoom and the A/B label: "${bar}"`);
 
   if (mode === "direct") {
     await sleep(3000);
@@ -99,7 +99,7 @@ try {
   } else if (mode === "routes") {
     // Let the worker install and fill its caches: it registers after the first vehicles are drawn.
     await first.waitForFunction(async () => { const r = await navigator.serviceWorker.getRegistration(); return !!(r && r.active); }, null, { timeout: 40_000 });
-    await first.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith("pages-")) && (await caches.has("route-status")), null, { timeout: 20_000 });
+    await first.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith("pages-")) && !!(await (await caches.open("route-status")).match("/route-status")), null, { timeout: 20_000 });
     report.chromium.routeStatus = await first.evaluate(async () => (await (await (await caches.open("route-status")).match("/route-status")).text()));
     console.log("route status", report.chromium.routeStatus);
     if (!/"registered":true/.test(report.chromium.routeStatus)) fail(`the worker did not register its routes: ${report.chromium.routeStatus}`);
@@ -174,8 +174,8 @@ await browser.close();
     await first.screenshot({ path: path.join(outDir, "webkit-bar-375.png"), clip: { x: 0, y: 760, width: 375, height: 40 } });
     const mode = await first.evaluate(() => window.__openTest);
     if (mode === "routes") {
-      await first.waitForFunction(async () => await caches.has("route-status"), null, { timeout: 40_000 }).catch(() => {});
-      report.webkit.routeStatus = await first.evaluate(async () => ((await caches.has("route-status")) ? await (await (await caches.open("route-status")).match("/route-status")).text() : "no route status written (the worker did not install within 40 s)"));
+      await first.waitForFunction(async () => !!(await (await caches.open("route-status")).match("/route-status")), null, { timeout: 40_000 }).catch(() => {});
+      report.webkit.routeStatus = await first.evaluate(async () => ((await (await caches.open("route-status")).match("/route-status"))?.text() ?? "no route status written (the worker did not install within 40 s)"));
       await first.close();
       const second = await openPage(context);
       report.webkit.reopen = await second.evaluate(NAV);
