@@ -77,17 +77,27 @@ export function choosePlaces(places, pos, previous = null) {
 }
 
 /**
- * Minutes for a bus on `trip`, from a relay `stops` message (`{ at, feed, stops: { id: { times: [[trip, seconds, route]], skipped } } }`)
- * and the chosen places, nearest first. `nowMs` is the clock. Returns { seconds, label, soon, stopId } or null.
+ * The relay's clock in seconds, carried forward by the time since its message arrived here (a phone clock that is off by
+ * a minute must not move a prediction), or null when the message is not fresh enough to show: a relay answer older than
+ * STALE_MESSAGE_S, or RTD's own feed older than STALE_FEED_S. `receivedAt` is when the page got the message.
  */
-export function arrivalFor(trip, ordered, message, nowMs) {
-  if (!trip || !message || message.kind !== "stops" || message.problem || !message.stops) return null;
-  // The relay's clock, carried forward by the time since its message arrived here: a phone clock that is
-  // off by a minute must not move a prediction. (`receivedAt` is when the page got the message.)
+export function relayNowS(message, nowMs) {
+  if (!message || message.kind !== "stops" || message.problem || !message.stops) return null;
   const ageMs = nowMs - (message.receivedAt ?? message.at);
   const nowS = (message.at + ageMs) / 1000;
   if (!(ageMs <= STALE_MESSAGE_S * 1000) || !(ageMs >= -5000)) return null;
-  if (!(nowS - (message.feed ?? 0) <= STALE_FEED_S)) return null; // RTD's own feed is old
+  if (!(nowS - (message.feed ?? 0) <= STALE_FEED_S)) return null;
+  return nowS;
+}
+
+/**
+ * Minutes for a bus on `trip`, from a relay `stops` message (`{ at, feed, stops: { id: { times: [[trip, seconds, route]], skipped } } }`)
+ * and the chosen places, nearest first. `nowMs` is the clock. Returns { seconds, label, soon, stopId } or null.
+ */
+export function arrivalFor(trip, ordered, message, nowMs, { maxMinutes = MAX_MINUTES } = {}) {
+  if (!trip) return null;
+  const nowS = relayNowS(message, nowMs);
+  if (nowS === null) return null;
   for (const place of ordered) for (const id of place.ids) if (message.stops[id]?.skipped?.includes(trip)) return null; // canceled, or skips a stop it is expected at
   for (const place of ordered) {
     let soonest = null;
@@ -97,15 +107,15 @@ export function arrivalFor(trip, ordered, message, nowMs) {
         if (soonest === null || time < soonest.time) soonest = { time, id };
       }
     }
-    if (soonest) return minutesLabel(soonest.time - nowS, soonest.id);
+    if (soonest) return minutesLabel(soonest.time - nowS, soonest.id, maxMinutes);
   }
   return null;
 }
 
-export function minutesLabel(seconds, stopId = null) {
-  if (!(seconds >= 0) || seconds > MAX_MINUTES * 60 + 30) return null;
+export function minutesLabel(seconds, stopId = null, maxMinutes = MAX_MINUTES) {
+  if (!(seconds >= 0) || seconds > maxMinutes * 60 + 30) return null;
   const minutes = Math.round(seconds / 60);
-  if (minutes > MAX_MINUTES) return null;
+  if (minutes > maxMinutes) return null;
   return { seconds, label: seconds < 60 ? "now" : `${minutes}m`, soon: seconds <= SOON_MINUTES * 60, stopId };
 }
 
