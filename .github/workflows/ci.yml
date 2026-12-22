@@ -265,6 +265,28 @@ jobs:
             debug-strip-results/
             bus-size-results/
 
+  # The station box at the bottom grows to show every vehicle in its count, and the buttons follow its height (WebKit, scripted feed).
+  station-more:
+    timeout-minutes: 30
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.66.1
+      - run: npx playwright install --with-deps webkit
+      - run: node scripts/station-more-check.mjs station-more-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: station-more-results
+          path: station-more-results/
+
   # A saved page naming an old tile set (what a returning phone holds after a tile rebuild) must still draw tiles.
   stale-tiles:
     timeout-minutes: 15
