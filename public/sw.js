@@ -42,15 +42,11 @@ self.addEventListener("install", (event) => {
 // the page asks itself (offline.mjs: registration.update() once the vehicles are drawn).
 function routeRules() {
   const here = self.location.href;
-  let files;
-  try {
-    files = new URLPattern({ pathname: "/:file(.+\\.[0-9a-f]{8}\\.(?:mjs|js|css|woff2))", baseURL: here });
-  } catch {
-    files = new URLPattern({ pathname: "/*", baseURL: here }); // no regular expressions in patterns: any file of ours; a miss is a network request
-  }
   return [
     { condition: { urlPattern: new URLPattern({ pathname: "/", search: "", baseURL: here }), requestMode: "navigate", requestMethod: "GET" }, source: { cacheName: PAGES } },
-    { condition: { urlPattern: files, requestMethod: "GET" }, source: { cacheName: ASSETS } },
+    // Browsers refuse regular expressions in these patterns, so "a name with a fingerprint" is written as two dots
+    // (map.1a2b3c4d.js). Anything else that happens to have two dots is a cache miss, which goes to the network.
+    { condition: { urlPattern: new URLPattern({ pathname: "/*.*.*", baseURL: here }), requestMethod: "GET" }, source: { cacheName: ASSETS } },
     { condition: { urlPattern: new URLPattern({}) }, source: "network" }
   ];
 }

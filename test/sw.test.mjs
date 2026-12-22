@@ -284,6 +284,8 @@ test("static routes: the page, its fingerprinted files, the relay and the tiles 
   await sw.install();
   assert.ok(sw.sandbox.routesAddedDuringDispatch, "addRoutes must be called while the install event is being dispatched");
   assert.ok(rules.length <= 4, "few rules: browsers limit their number");
+  // Chromium refuses a pattern with a regular expression group (addRoutes rejects the whole call).
+  assert.ok(!rules.some((r) => /\(/.test(JSON.stringify(r.condition.urlPattern?.pathname ?? ""))), "no regular expressions in the patterns");
 
   assert.equal(routeFor(rules, `${ORIGIN}/`, { mode: "navigate" }), `cache:pages-${A}`, "the page");
   assert.equal(routeFor(rules, `${ORIGIN}/?cold=1`, { mode: "navigate" }), "network", "the page with a query goes to the network");
@@ -292,6 +294,8 @@ test("static routes: the page, its fingerprinted files, the relay and the tiles 
   assert.equal(routeFor(rules, `${ORIGIN}/`, { mode: "navigate", method: "POST" }), "network");
   for (const file of Object.values(deploy.result.files)) assert.equal(routeFor(rules, `${ORIGIN}/${file}`), "cache:assets", file);
   assert.equal(routeFor(rules, `${ORIGIN}/map.js`), "network", "an unfingerprinted name is not an asset");
+  assert.equal(routeFor(rules, `${ORIGIN}/manifest.json`), "network");
+  assert.equal(routeFor(rules, `${ORIGIN}/icons/icon-192.png`), "network");
   assert.equal(routeFor(rules, "https://other.test/map.1a2b3c4d.js"), "network", "another origin's file is not ours");
   assert.equal(routeFor(rules, `${ORIGIN}/live/snapshot`), "network");
   assert.equal(routeFor(rules, `${ORIGIN}/live/stream?gz=1`), "network");
