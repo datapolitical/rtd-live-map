@@ -95,6 +95,29 @@ async function scenario(name, { byConn = {} } = {}, body) {
 const markers = ".vehicle-marker-wrap";
 const page_close = (c) => c.page.click("#vehicle-card-close");
 
+// Buses close enough that their invisible tap boxes overlap: each tap opens the bus under it, not the one drawn on
+// top (further south is on top), and a tap just off a badge opens the nearest bus.
+await scenario("tap-nearest", {}, async (c) => {
+  const spots = [[0, 0], [34, 6], [-34, 12], [4, 26], [38, 34], [-30, 40]];
+  const at = await c.page.evaluate((list) => { const map = window.__leafletMap; const o = map.getSize().divideBy(2); return list.map(([x, y]) => { const ll = map.containerPointToLatLng([o.x + x, o.y + 60 + y]); return [ll.lat, ll.lng]; }); }, spots);
+  const ids = spots.map((_, i) => `24${10 + i}`);
+  c.push(snap(1, ids.map((id, i) => row({ id, trip: `t${id}`, lat: at[i][0], lng: at[i][1] }))));
+  await c.until(([s, n]) => document.querySelectorAll(s).length === n, [markers, ids.length]);
+  for (const [i, id] of ids.entries()) {
+    await c.tap(at[i][0], at[i][1]);
+    await c.page.waitForTimeout(500);
+    const card = (await c.page.locator("#vehicle-card").innerText()).replace(/\s+/g, " ");
+    c.check(card.includes(`Vehicle ${id}`), `tapping vehicle ${id} opened another: ${card.slice(0, 80)}`);
+    await page_close(c);
+    await c.page.waitForTimeout(500);
+  }
+  const miss = await c.page.evaluate(([la, lo]) => { const map = window.__leafletMap; const p = map.latLngToContainerPoint([la, lo]); const r = map.getContainer().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y - 20 }; }, at[0]);
+  await c.page.mouse.click(miss.x, miss.y);
+  await c.page.waitForTimeout(500);
+  const card = (await c.page.locator("#vehicle-card").innerText()).replace(/\s+/g, " ");
+  c.check(card.includes(`Vehicle ${ids[0]}`), `a tap just above vehicle ${ids[0]} opened another: ${card.slice(0, 80)}`);
+});
+
 await scenario("trip-change", {}, async (c) => {
   c.push(snap(1, [row({ id: "1515", trip: "t1" })]));
   await c.until((s) => document.querySelectorAll(s).length === 1, markers);
