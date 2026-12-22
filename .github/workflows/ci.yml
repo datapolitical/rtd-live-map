@@ -4,20 +4,29 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Emergency path: run from main with skip_checks to deploy without the browser checks.
+  # The unit tests and the build still run. Browser checks stay on unless the box is ticked.
+  workflow_dispatch:
+    inputs:
+      skip_checks:
+        description: Skip the browser checks and deploy production after the unit tests (emergency only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Pull request runs may be cancelled by a newer push. Runs on main queue, so a production deploy is never cut off midway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - run: node --test
@@ -30,17 +39,17 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       url: ${{ steps.deploy.outputs.url }}
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      HEAD_REF: ${{ github.head_ref }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::Preview deploy skipped: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set."
@@ -49,35 +58,129 @@ jobs:
           COMMIT_SHA="$HEAD_SHA" node scripts/build.mjs
           GH_TOKEN="${{ github.token }}" scripts/fetch-tiles.sh dist
           node scripts/inject-tile-index.mjs dist
-          npx --yes wrangler@4 pages project create rtd-live-map --production-branch main >/dev/null 2>&1 || true
-          out=$(npx --yes wrangler@4 pages deploy dist --project-name rtd-live-map --branch "$HEAD_REF" --commit-dirty=true 2>&1) || { echo "$out"; exit 1; }
+          out=$(npx --yes wrangler@4.176.2 pages deploy dist --project-name rtd-live-map --branch "$HEAD_REF" --commit-dirty=true 2>&1) || { echo "$out"; exit 1; }
           echo "$out"
           url=$(echo "$out" | grep -Eo 'https://[a-z0-9.-]+\.pages\.dev' | tail -n 1)
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "::notice::Preview: $url"
 
-  production:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  # Main path: test -> build -> deploy that build to a staging alias -> browser checks on it -> production.
+  # Production deploys the same dist/ that was checked (uploaded here, downloaded there).
+  build:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - run: COMMIT_SHA="$GITHUB_SHA" node scripts/build.mjs
+      # The map tiles go into the same dist/ that is checked and then deployed.
       - run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::notice::Production deploy skipped: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set."
-            exit 0
-          fi
-          COMMIT_SHA="$GITHUB_SHA" node scripts/build.mjs
           GH_TOKEN="${{ github.token }}" scripts/fetch-tiles.sh dist
           node scripts/inject-tile-index.mjs dist
-          npx --yes wrangler@4 pages project create rtd-live-map --production-branch main >/dev/null 2>&1 || true
-          npx --yes wrangler@4 pages deploy dist --project-name rtd-live-map --branch main --commit-dirty=true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # Not production: a preview deployment on the "gate-main" branch alias. Its own address is what gets checked.
+  stage:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skip_checks))
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      # wrangler takes functions/ and wrangler.jsonc (the live-stream function and the relay binding) from the working directory.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Staging deploy skipped: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set."
+            exit 0
+          fi
+          out=$(npx --yes wrangler@4.176.2 pages deploy dist --project-name rtd-live-map --branch gate-main --commit-dirty=true 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          url=$(echo "$out" | grep -Eo 'https://[a-z0-9.-]+\.pages\.dev' | tail -n 1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "::notice::Staging: $url"
+
+  verify:
+    if: needs.stage.outputs.url != ''
+    needs: stage
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: ./.github/actions/browser-checks
+        with:
+          url: ${{ needs.stage.outputs.url }}
+          commit: ${{ github.sha }}
+
+  # always() so the gate runs (and says why) when an earlier job failed, was skipped or was cancelled.
+  # scripts/deploy-gate.mjs decides; every deploy step below needs its answer to be "true".
+  production:
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [test, build, stage, verify]
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - id: secrets
+        env:
+          HAVE_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: echo "present=$HAVE_TOKEN" >> "$GITHUB_OUTPUT"
+      - id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SKIP_CHECKS: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_checks }}
+          SECRETS_PRESENT: ${{ steps.secrets.outputs.present }}
+          CHECK_URL: ${{ needs.stage.outputs.url }}
+          RESULT_TEST: ${{ needs.test.result }}
+          RESULT_BUILD: ${{ needs.build.result }}
+          RESULT_STAGE: ${{ needs.stage.result }}
+          RESULT_VERIFY: ${{ needs.verify.result }}
+        run: |
+          LATEST_MAIN=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1) || LATEST_MAIN=""
+          export LATEST_MAIN
+          node scripts/deploy-gate.mjs decide
+      - if: steps.gate.outputs.deploy == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.176.2 pages deploy dist --project-name rtd-live-map --branch main --commit-dirty=true
+      - if: steps.gate.outputs.deploy == 'true'
+        run: node scripts/deploy-gate.mjs verify-live https://live.chrisfnicholson.com "$GITHUB_SHA" 300
 
   # Opens the preview in WebKit at phone widths and times the first vehicle and the tap to stops.
   # Skips when there is no preview (no secrets, so nothing was deployed).
@@ -87,26 +190,14 @@ jobs:
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npm install --no-save playwright@1
-      - run: npx playwright install --with-deps webkit
-      - run: node scripts/webkit-check.mjs webkit-results
-        env:
-          PREVIEW_URL: ${{ needs.preview.outputs.url }}
-          EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha }}
-      # Scripted relay messages at 375 px: what the rider sees when data goes old (fails the job when an assertion fails).
-      - if: always()
-        run: node scripts/stale-scenarios.mjs webkit-results
-        env:
-          PREVIEW_URL: ${{ needs.preview.outputs.url }}
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: ./.github/actions/browser-checks
         with:
-          name: webkit-results
-          path: webkit-results/
+          url: ${{ needs.preview.outputs.url }}
+          commit: ${{ github.event.pull_request.head.sha }}
       - name: Wait for the preview domain to serve this deploy
         id: shots-wait
         continue-on-error: true
@@ -323,11 +414,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npm install --no-save playwright@1
+      - run: npm install --no-save playwright@1.66.1
       - run: npx playwright install --with-deps chromium webkit
       - run: node scripts/perf-net.mjs "$PREVIEW_URL" 125 perf-results/net.json
         env:
@@ -340,7 +431,7 @@ jobs:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
       - run: cat perf-results/results.md >> "$GITHUB_STEP_SUMMARY"
         if: always()
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: perf-results

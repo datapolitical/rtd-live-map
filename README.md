@@ -30,7 +30,9 @@ location or on a fetch. The targets are the first vehicle on screen within 1.5
 seconds of a cold open and a tapped bus's stops within 1 second; the WebKit check
 in CI measures both at 375, 402 and 430 pixels wide.
 
-There is no build step. `public/` is the site, `functions/live/stream.js` hands the
+`public/` is the source and runs as it is. `npm run build` (`scripts/build.mjs`) turns it
+into `dist/`, which is what gets deployed: files get a content hash in their name and the
+commit and build time go into the `build-info` tag. `functions/live/stream.js` hands the
 page's WebSocket to the relay, and the Leaflet map library and the font are in
 `public/vendor/`.
 
@@ -63,13 +65,35 @@ page: `PREVIEW_URL=https://... node scripts/webkit-check.mjs`.
 The site is a Cloudflare Pages project named `rtd-live-map`, with the Durable Object
 `LIVE_ROOM` bound to the relay worker `rtd-system-map-live` (see `wrangler.jsonc`).
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the tests on every push and pull
-request. With the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
-set, a pull request deploys a preview and the WebKit check runs against it (numbers and
-screenshots are uploaded as an artifact), and a push to `main` deploys production.
-Without the secrets those jobs say so and end green.
+GitHub Actions (`.github/workflows/ci.yml`) needs the repository secrets
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without them the deploy jobs say so and
+end green. Tests run on every push and pull request. A pull request deploys a preview and
+the WebKit checks run against it (numbers and screenshots are uploaded as an artifact).
 
-To deploy by hand: `npx wrangler pages deploy public --project-name rtd-live-map`
+A push to `main` does not reach production until the real page has passed its checks:
+
+1. `test`: unit tests.
+2. `build`: `dist/` is built once, with the map tiles, and uploaded.
+3. `stage`: that `dist/` goes to a Pages preview deployment (branch `gate-main`), not production.
+4. `verify`: the WebKit checks (`scripts/webkit-check.mjs`, `scripts/stale-scenarios.mjs`) run against it.
+5. `production`: `scripts/deploy-gate.mjs` decides. Only if tests, build, staging and checks all
+   passed, and `main` has not moved on, the same `dist/` is deployed. Then the job waits up to
+   five minutes for https://live.chrisfnicholson.com to serve the commit in its `build-info` tag.
+
+A failed, skipped or cancelled step blocks production, and the run is red. Assertions and the
+stale-data scenarios block. A slow first-vehicle or tap-to-stops time is a warning unless it is
+far past its target (10 s and 4 s). If no vehicle is drawn and the page has no errors, `scripts/live-control.mjs` reads the live
+feed from Node and counts vehicles in the opening view: 3 or more fails the check (the feed has
+vehicles and this build did not draw them); fewer, or a feed that cannot be reached (overnight,
+relay down), is a warning, so a fix can still ship during an outage. Before any browser check, a
+plain GET of `/live/stream` on the staged deployment must return 426; anything else fails. A failed check
+is retried once, and the log and run summary say so. Runs on `main` queue rather than cancel,
+and a run whose commit is no longer the head of `main` does not deploy.
+
+Emergency path: Actions, ci, Run workflow, branch `main`, tick `skip_checks`. The unit tests and
+the build still run; staging and the browser checks are skipped. Leave it unticked otherwise.
+
+To deploy by hand: `npm run build && npx wrangler pages deploy dist --project-name rtd-live-map`.
 (that serves the page without map tiles; the CI deploy adds them).
 
 ## Map tiles

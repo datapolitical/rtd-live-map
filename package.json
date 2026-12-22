@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "build": "node scripts/build.mjs",
     "check:webkit": "node scripts/webkit-check.mjs"
   },
   "license": "MIT"
