@@ -21,11 +21,13 @@ export const PALETTES = {
     place: "#444444", neighbourhood: "#7d7d7d", poi: "#5a4a6e", waterLabel: "#4d80c7", parkLabel: "#2f7a3a", stationLabel: "#2145c4", station: "#6b6bc4",
     stop: "#555a63", stopLine: "#ffffff"
   },
-  // Dark: black land, mid-tone streets (never brighter than the labels) so the vehicle markers and their white text
+  // The dark map as it was drawn before its settings were chosen: the 100% of the sliders on /dark-tuner and of the
+  // options on /dark-options (tuner.mjs and variants.mjs take their percentages of this palette). Not drawn on the map.
+  // Black land, mid-tone streets (never brighter than the labels) so the vehicle markers and their white text
   // are the brightest things on the screen. Hierarchy by width and lightness: local cool gray, collector lighter,
   // arterials warm gray and wider, highways muted amber and widest. Casings are the land colour. White-ish labels
   // with black halos read on the mid-tone streets. No buildings or paths until zoom 16, service roads only at 16.
-  dark: {
+  darkBaseline: {
     land: "#000000", urban: "#050505", park: "#0f2a17", wild: "#0b1d11", water: "#0d2238",
     building: "#101010", buildingLine: "#101010", buildingMin: 16, hospital: "#0a0a0a", school: "#0a0a0a", commercial: "#080808", industrial: "#070707", pedestrian: "#0a0a0a", path: "#2a2a2a", pathMin: 17,
     road: {
@@ -39,6 +41,22 @@ export const PALETTES = {
     place: "#9a9a9a", neighbourhood: "#8a8a8a", poi: "#8a8a8a", waterLabel: "#5f8db8", parkLabel: "#5e8a68", stationLabel: "#7a5fb0", station: "#7a5fb0",
     stop: "#6b6b6b", stopLine: "#ffffff", stopScale: 0.8, dimStation: true, stopsUnderNames: true
   }
+};
+
+// The dark map that is drawn: the baseline with the settings chosen on /dark-tuner (CHOSEN in tuner.mjs: main streets 44%,
+// side streets 76%, highways 50%, road colour 48%, parks and water 120%, rail 75%, bus stops 100%, street names 83%,
+// street name size 87%, buildings and land 95%). These values are what settingsToPalette(CHOSEN) gives, written out here
+// because tuner.mjs imports this file; test/tuner.test.mjs checks that the two are equal, layer by layer.
+PALETTES.dark = {
+  ...PALETTES.darkBaseline,
+  park: "#12321c", wild: "#0d2314", water: "#102943",
+  building: "#0f0f0f", buildingLine: "#0f0f0f", path: "#282828",
+  road: {
+    motorway: ["#443a2b", "#000000"], trunk: ["#443a2b", "#000000"], primary: ["#353330", "#000000"], secondary: ["#353330", "#000000"],
+    tertiary: ["#2b2c2e", "#000000"], residential: ["#3a3c3f", "#000000"], service: ["#242527", "#000000"]
+  },
+  rail: "#2e2c34", lightRail: "#5c4784", station: "#5c4784",
+  labelRoad: "#d4d4d4", labelHighway: "#d4d4d4", labelScale: 0.87
 };
 
 export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette }) {

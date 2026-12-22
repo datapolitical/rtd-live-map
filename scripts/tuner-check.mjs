@@ -1,7 +1,7 @@
 // The dark map tuner page (/dark-tuner) in a phone-sized browser (402 wide) on the custom preview domain: it draws the map
 // and the live vehicles with no console or CSP errors; every slider changes the map and dragging one moves neither the map
 // nor the page; Compare, Save, reload, Copy and the URL hash work. Saves screenshots for a human to look at, the tuner's
-// Current preset beside the deployed current dark tile (fidelity/), and frame timings while sliders move.
+// Chosen preset beside the deployed dark tile (fidelity/), with how far apart the two pictures are, and frame timings while sliders move.
 // Usage: PREVIEW_URL=https://preview-live.chrisfnicholson.com [ENGINE=webkit|chromium] node scripts/tuner-check.mjs [outDir]
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -152,8 +152,8 @@ function KEYS_OTHER(key) { return SLIDERS.map((s) => s.key).filter((k) => k !== 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await idle(page);
     const heldColour = await primary();
     expect(await page.evaluate(() => window.__tuner.held), "Compare did not register the hold");
-    expect(heldColour === "#7d7466", `while held the map should show the current dark map, primary roads are ${heldColour}`);
-    expect(await page.locator("#dt-flag").isVisible(), "no 'Current dark map' flag while held");
+    expect(heldColour === "#7d7466", `while held the map should show the dark map before its settings were chosen, primary roads are ${heldColour}`);
+    expect(await page.locator("#dt-flag").isVisible(), "no 'Before the chosen settings' flag while held");
     await shot(page, "compare-held.png");
     await page.mouse.up(); await idle(page);
     expect(await primary() === mine && mine !== "#7d7466", `after release the map should return to the settings (${mine} vs ${await primary()})`);
@@ -189,21 +189,34 @@ function KEYS_OTHER(key) { return SLIDERS.map((s) => s.key).filter((k) => k !== 
   await context.close();
 }
 
-// ---- 4. fidelity: the Current preset at one tile's place, 256 css px at 2x, beside the deployed current dark tile ----
+// ---- 4. fidelity: the Chosen preset at one tile's place, 256 css px at 2x, beside the deployed dark tile (which is drawn with the Chosen settings) ----
 {
   const version = (await (await fetch(`${base}/tiles/version.txt`)).text()).trim();
   const tiles = [[15, 6827, 12435], [16, 13654, 24871], [15, 6826, 12436]];
   for (const [z, x, y] of tiles) {
     const n = 2 ** z, lng = ((x + 0.5) / n) * 360 - 180, lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) * 180) / Math.PI;
-    const { context, page, problems } = await open(`${formatHash(presetById("current").values)}&v=${lat},${lng},${z}`, { query: "?clean=1", dpr: 2 });
+    const { context, page, problems } = await open(`${formatHash(presetById("chosen").values)}&v=${lat},${lng},${z}`, { query: "?clean=1", dpr: 2 });
     try {
       await settled(page, { vehicles: false });
       const png = await page.screenshot({ clip: { x: 201 - 128, y: 437 - 128, width: 256, height: 256 } });
-      await writeFile(path.join(outDir, "fidelity", `tuner-current-${z}-${x}-${y}.png`), png);
+      await writeFile(path.join(outDir, "fidelity", `tuner-chosen-${z}-${x}-${y}.png`), png);
       if (z >= 16) continue; // zoom 16 is served from the packed archives (range requests), not as loose tiles; the real page's z16 shot is the reference
       const res = await context.request.get(`${base}/tiles/img/${version}/dark/${z}/${x}/${y}.webp`);
       expect(res.status() === 200, `deployed dark tile ${z}/${x}/${y}: HTTP ${res.status()}`);
-      await writeFile(path.join(outDir, "fidelity", `deployed-dark-${z}-${x}-${y}.webp`), await res.body());
+      const webp = await res.body();
+      await writeFile(path.join(outDir, "fidelity", `deployed-dark-${z}-${x}-${y}.webp`), webp);
+      // How far apart the two pictures are: mean absolute difference per colour channel (0-255), and the share of pixels
+      // that differ by more than 24 in any channel. Labels and the vector extract's own data can differ a little; this is for a human to read.
+      const d = await page.evaluate(async ([a, b]) => {
+        const load = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("image did not decode")); i.src = src; });
+        const px = async (src) => { const i = await load(src); const c = document.createElement("canvas"); c.width = 512; c.height = 512; const g = c.getContext("2d"); g.drawImage(i, 0, 0, 512, 512); return g.getImageData(0, 0, 512, 512).data; };
+        const [A, B] = [await px(a), await px(b)];
+        let sum = 0, far = 0;
+        for (let i = 0; i < A.length; i += 4) { let m = 0; for (let k = 0; k < 3; k++) { const e = Math.abs(A[i + k] - B[i + k]); sum += e; if (e > m) m = e; } if (m > 24) far++; }
+        return { meanDiff: Math.round((sum / (A.length / 4 * 3)) * 100) / 100, farShare: Math.round((far / (A.length / 4)) * 10000) / 100 };
+      }, [`data:image/png;base64,${png.toString("base64")}`, `data:image/webp;base64,${webp.toString("base64")}`]).catch((e) => ({ error: e.message }));
+      console.log(`fidelity ${z}/${x}/${y}: ${JSON.stringify(d)}`);
+      notes.push(`fidelity ${z}/${x}/${y} (Chosen preset against the deployed dark tile): ${JSON.stringify(d)}`);
     } catch (e) { failures.push(`fidelity ${z}/${x}/${y}: ${e.message}`); }
     for (const p of problems) failures.push(`fidelity: ${p}`);
     await context.close();

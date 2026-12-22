@@ -134,3 +134,10 @@ extract of central Denver, using the very style code that draws the tiles (`tile
 `tiles/tuner.mjs`, to `/tile-style/`). Sliders and presets change the palette at once; the live vehicles sit on top. The
 extract, MapLibre's CSP build and the fonts' glyph files are made by the `tuner-data` workflow into the release asset
 `tuner-data.tar`, which `scripts/fetch-tiles.sh` puts under `/tuner-data/` in the deploy; only this page loads them.
+
+The dark map that is drawn (`PALETTES.dark`) is the settings chosen on this page, the preset **Chosen** (`CHOSEN` in
+`tiles/tuner.mjs`). The 100% of every slider, and of every option on `/dark-options`, is the dark map as it was drawn before
+those settings were chosen, kept as `PALETTES.darkBaseline`; the preset **Before** is every slider at 100%, and the Compare
+button shows it while held. So a link such as `#m=44&s=76&h=50&c=48&p=120&r=75&b=100&n=83&z=87&l=95` still draws the same map,
+and the chosen settings are never applied twice. `test/tuner.test.mjs` checks that `PALETTES.dark` equals what the tuner makes
+of `CHOSEN`, layer by layer. After a change to the dark palette, run the `tiles` workflow to redraw the tiles.

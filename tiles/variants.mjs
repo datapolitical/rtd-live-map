@@ -16,8 +16,8 @@ export const ZOOMS = [14, 15, 16];
 const GROUND = ["land", "urban", "park", "wild", "water", "building", "buildingLine", "hospital", "school", "commercial", "industrial", "pedestrian", "path", "rail", "lightRail", "station", "stop"];
 const ROADS = ["motorway", "trunk", "primary", "secondary", "tertiary", "residential", "service"];
 
-/** A copy of the dark palette with `fn(colour, kind)` applied to every non-label colour; kind: ground, road-<class>. Casings stay as they are. */
-function remap(fn, base = PALETTES.dark) {
+/** A copy of the baseline dark palette (the dark map before its settings were chosen) with `fn(colour, kind)` applied to every non-label colour; kind: ground, road-<class>. Casings stay as they are. */
+function remap(fn, base = PALETTES.darkBaseline) {
   const c = structuredClone(base);
   for (const k of GROUND) if (c[k]) c[k] = fn(c[k], k);
   for (const k of ROADS) c.road[k] = [fn(c.road[k][0], `road-${k}`), c.road[k][1]];

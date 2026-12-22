@@ -3,7 +3,7 @@
 // badges, and sliders that change the style at once. MapLibre, its worker, the fonts and the vector data come from /tuner-data/
 // and load on this page only. Nothing here is on the main page.
 import { makeStyle } from "/tile-style/style.mjs";
-import { SLIDERS, PRESETS, DEFAULTS, CURRENT, presetById, presetOf, settingsToStyle, parseHash, formatHash, settingsText, normalize } from "/tile-style/tuner.mjs";
+import { SLIDERS, PRESETS, DEFAULTS, BEFORE, presetById, presetOf, settingsToStyle, parseHash, formatHash, settingsText, normalize } from "/tile-style/tuner.mjs";
 import { PMTiles } from "/vendor/pmtiles.mjs";
 import { createRelay, parseFrame, vehicleFromRow } from "/relay.mjs";
 import { badgeStyle } from "/display.mjs";
@@ -101,7 +101,7 @@ function startMap() {
 
 // ---- applying the settings ----
 let pendingFrame = 0, applied = null;
-const shown = () => (held ? CURRENT : settings);
+const shown = () => (held ? BEFORE : settings);
 function applyNow() {
   pendingFrame = 0;
   if (!map) return;
@@ -214,7 +214,7 @@ toggle.addEventListener("click", () => {
 });
 window.addEventListener("resize", () => { applyPadding(); });
 
-// compare: the current dark map while the button is held
+// compare: the dark map before its settings were chosen (every slider at 100%) while the button is held
 const compare = $("dt-compare");
 function hold(on) {
   if (held === on) return;
