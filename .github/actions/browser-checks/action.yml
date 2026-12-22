@@ -61,6 +61,7 @@ runs:
         status=0
         run_with_retry webkit-check node scripts/webkit-check.mjs || status=1
         run_with_retry stale-scenarios node scripts/stale-scenarios.mjs || status=1
+        run_with_retry guess-looks node scripts/guess-looks.mjs || status=1
         exit "$status"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()

@@ -198,7 +198,7 @@ const badgeHtml = (label, colour, { guess = false } = {}) =>
 
 function busRowHtml(row, colours) {
   const route = row.routeId
-    ? `<span class="map-find-sub">${row.guessed ? "likely route" : "route"}</span>${badgeHtml(`${row.routeId}${row.guessed ? "?" : ""}`, routeColours(row.routeId, colours), { guess: row.guessed })}`
+    ? `<span class="map-find-sub">${row.guessed ? "likely route" : "route"}</span>${badgeHtml(row.routeId, routeColours(row.routeId, colours), { guess: row.guessed })}`
     : '<span class="map-find-sub">no route</span>';
   const parked = row.parked ? '<span class="map-find-sub">at a garage &middot;</span>' : "";
   return `<li><button type="button" class="map-find-row map-find-bus" data-find="bus" data-vehicle="${hubEscape(row.vehicleId)}"><span class="map-find-bus-name">${hubEscape(row.kind)} ${hubEscape(row.number)}</span><span class="map-find-bus-route">${parked}${route}</span></button></li>`;

@@ -5,9 +5,11 @@ screen: **Live**.
 
 Tap a bus to see its route, how full it is, how late it is and its upcoming stops,
 drawn on the map. The tapped bus's route lights up and the other routes fade. Buses
-RTD's feeds give no trip for show their likely route with a question mark ("15?")
-and a dashed outline, and the card says why the guess was made. An option colours
-every vehicle by delay.
+RTD's feeds give no route for show their likely route as usual with an orange ring
+outside the badge, and the card says why the guess was made. A guessed FreeRide
+shows as the FreeRide circle for the end the relay is fairly sure of, ringed, and as
+the plain unassigned marker, ringed, until it is sure. Only guesses have the ring.
+An option colours every vehicle by delay.
 
 ## How it works
 
@@ -85,7 +87,7 @@ A push to `main` does not reach production until the real page has passed its ch
 1. `test`: unit tests.
 2. `build`: `dist/` is built once and uploaded.
 3. `stage`: that `dist/` goes to a Pages preview deployment (branch `gate-main`), not production.
-4. `verify`: the WebKit checks (`scripts/webkit-check.mjs`, `scripts/stale-scenarios.mjs`) run against it.
+4. `verify`: the WebKit checks (`scripts/webkit-check.mjs`, `scripts/stale-scenarios.mjs`, `scripts/guess-looks.mjs`) run against it.
 5. `production`: `scripts/deploy-gate.mjs` decides. Only if tests, build, staging and checks all
    passed, and `main` has not moved on, the same `dist/` is deployed. Then the job waits up to
    five minutes for https://live.chrisfnicholson.com to serve the commit in its `build-info` tag.

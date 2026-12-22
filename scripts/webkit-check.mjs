@@ -293,7 +293,8 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
   }
 
   try {
-    // ?cold=1 against a normal repeat load: the cold load must fetch its assets from the network, the repeat must not.
+    // ?cold=1 against a normal repeat load: the cold load must fetch its assets from the network; the repeat
+    // must fetch only the page itself (always the newest from the server) and take its assets from the cache.
     const ctx = await browser.newContext({ viewport: { width: 402, height: 800 }, hasTouch: true, isMobile: true });
     const pg = await ctx.newPage();
     // The offline helper tags what it answers (x-rtd-source: cache or network), so this reads where the page's own files came from.
@@ -302,9 +303,9 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
       const u = new URL(r.url());
       if (u.origin !== new URL(url).origin) return;
       if (!(r.request().isNavigationRequest() || /\.[0-9a-f]{8}\.(m?js|css)$/.test(u.pathname))) return;
-      seen.push({ n: u.pathname, source: (r.headers()["x-rtd-source"]) || "none" });
+      seen.push({ page: r.request().isNavigationRequest(), n: u.pathname, source: (r.headers()["x-rtd-source"]) || "none" });
     });
-    const sources = () => { const by = {}; for (const x of seen) by[x.source] = (by[x.source] || 0) + 1; seen.length = 0; return by; };
+    const sources = () => { const by = {}; for (const x of seen) { const k = x.page ? `page-${x.source}` : x.source; by[k] = (by[k] || 0) + 1; } seen.length = 0; return by; };
     const open = async (query) => {
       seen.length = 0;
       await pg.goto(new URL(query, url).href, { waitUntil: "commit" });
@@ -325,7 +326,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     extras.coldCheck = { repeatControlled, repeat, cold, coldLabel };
     if (!repeatControlled) extras.notes.push("FAIL the offline helper did not control the repeat load");
     if (!cold.network || cold.cache) extras.notes.push(`?cold=1 files by source (expected all network; not confirmed in WebKit, the worker logic is unit tested): ${JSON.stringify(cold)}`);
-    if (!repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
+    if (!repeat["page-network"] || !repeat.cache || repeat.network) extras.notes.push(`FAIL a normal repeat load files by source: ${JSON.stringify(repeat)}`);
     if (!/^COLD/.test(coldLabel)) extras.notes.push(`FAIL cold overlay label reads "${coldLabel}"`);
     pg.removeAllListeners("response");
     await Promise.race([ctx.close(), new Promise((r) => setTimeout(r, 10_000))]);
@@ -584,7 +585,7 @@ async function findCheck(width) {
     if (!gear.searchHidden || gear.searchExpanded !== "false") fail(`the search panel stayed open when the gear opened ${JSON.stringify(gear)}`);
     if (gear.focused === "map-find-input") fail("the box kept the cursor when the gear opened");
     if (gear.holdsSearch) fail("the gear panel still holds the search box");
-    if (gear.box.left < 8 || gear.box.top < 8 || gear.box.bottom > gear.innerHeight || gear.cut || gear.rows !== 4) fail(`the gear panel does not fit the screen or lost a row: ${JSON.stringify(gear)}`);
+    if (gear.box.left < 8 || gear.box.top < 8 || gear.box.bottom > gear.innerHeight || gear.cut || gear.rows !== 5) fail(`the gear panel does not fit the screen or lost a row: ${JSON.stringify(gear)}`);
     await openSearch();
     const both = await panelState();
     if (!both.gearHidden || both.gearExpanded !== "false" || both.focused !== "map-find-input") fail(`the gear panel stayed open when the search reopened ${JSON.stringify(both)}`);
