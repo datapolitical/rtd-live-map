@@ -151,9 +151,16 @@ jobs:
     with:
       data_date: ${{ github.event.inputs.data_date }}
 
+  # Zoom 17 (tiles/make-coverage17.py), redrawn on the same terms.
+  zoom17:
+    if: github.event_name == 'schedule' || github.event.inputs.publish == 'true'
+    uses: ./.github/workflows/tiles-17.yml
+    with:
+      data_date: ${{ github.event.inputs.data_date }}
+
   publish:
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.render.result == 'success' && (needs.wide.result == 'success' || needs.wide.result == 'skipped') }}
-    needs: [extract, render, wide]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.render.result == 'success' && (needs.wide.result == 'success' || needs.wide.result == 'skipped') && (needs.zoom17.result == 'success' || needs.zoom17.result == 'skipped') }}
+    needs: [extract, render, wide, zoom17]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -172,6 +179,12 @@ jobs:
         with:
           name: tiles-wide
           path: wide-artifact
+      - name: Fetch the zoom 17 tiles drawn by this run
+        if: needs.zoom17.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: tiles-17
+          path: zoom17-artifact
       - name: Merge the shards and pack
         working-directory: tiles
         run: |
@@ -195,6 +208,8 @@ jobs:
           gh release upload tiles tiles.tar pack-report.json --clobber
           # the wide set from the same run, so zoom 9-11 never lag the rest
           if [ -f wide-artifact/tiles-wide.tar ]; then gh release upload tiles wide-artifact/tiles-wide.tar --clobber; fi
+          # zoom 17 from the same run
+          if [ -f zoom17-artifact/tiles-17.tar ]; then gh release upload tiles zoom17-artifact/tiles-17.tar --clobber; fi
       - uses: actions/upload-artifact@v4
         with:
           name: pack-report

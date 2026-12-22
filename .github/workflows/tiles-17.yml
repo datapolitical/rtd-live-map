@@ -1,0 +1,214 @@
+name: tiles-17
+
+# Draws zoom 17: the four zoom 17 children of every zoom 16 tile (tiles/make-list17.mjs), light and dark, with the
+# same style as zoom 16 (tiles/style.mjs, forZoom17), packed into PMTiles archives of their own (PACK_ZOOM=17 in tiles/pack.mjs).
+# The result is the Actions artifact "tiles-17" (tiles-17.tar plus pack-report-17.json). It does not touch the "tiles" workflow's
+# output: tiles.tar stays as it is, and a deploy without tiles-17.tar draws zoom 16 stretched, as before.
+# Called by the monthly run of the tiles workflow, which uploads the tar to the release (asset tiles-17.tar) after a successful
+# draw. Run by hand (Run workflow) it publishes nothing; to ship it by hand:
+#   gh release upload tiles tiles-17.tar --repo datapolitical/rtd-live-map
+
+on:
+  workflow_dispatch:
+    inputs:
+      data_date:
+        description: "Protomaps build date, YYYYMMDD (blank: the date in tiles/DATA_DATE)"
+        required: false
+  workflow_call:
+    inputs:
+      data_date:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  EXTRACT_BBOX: "-105.36,39.44,-104.54,40.16"
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    outputs:
+      date: ${{ steps.date.outputs.date }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: date
+        env:
+          D: ${{ inputs.data_date }}
+        run: |
+          d="$D"; [ -n "$d" ] || d="$(cat tiles/DATA_DATE)"
+          echo "date=$d" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ steps.date.outputs.date }}-district-z15
+      - name: Cut the district from the Protomaps daily build
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bin
+          gh release download v1.31.2 --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir bin
+          tar -xzf bin/*.tar.gz -C bin pmtiles
+          ./bin/pmtiles extract "https://build.protomaps.com/${{ steps.date.outputs.date }}.pmtiles" extract.pmtiles --bbox="$EXTRACT_BBOX" --maxzoom=15
+          ls -l extract.pmtiles
+
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Zoom 17 tile list, the children of every zoom 16 tile
+        run: |
+          node tiles/make-list17.mjs list17.json
+          ls -l list17.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: list17
+          path: list17.json
+
+  render:
+    needs: [extract, list]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ needs.extract.outputs.date }}-district-z15
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: list17
+      - name: Install renderer
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Bus stops from RTD's GTFS feed
+        run: |
+          mkdir -p gtfs
+          curl -fsSL --retry 3 -o gtfs.zip https://www.rtd-denver.com/files/gtfs/google_transit.zip
+          unzip -o -q gtfs.zip stops.txt routes.txt trips.txt stop_times.txt -d gtfs
+          python3 tiles/make-stops.py gtfs stops.json
+      - name: Draw this shard
+        working-directory: tiles
+        env:
+          SHARD: ${{ matrix.shard }}/16
+          TILE_LIST: ../list17.json
+          Z17: "1"
+        run: node render.mjs ../extract.pmtiles ../fonts-src/fonts ../rendered ../stops.json
+      - run: tar -cf shard.tar -C rendered $(cd rendered && ls -d dark light)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard17-${{ matrix.shard }}
+          path: shard.tar
+          compression-level: 0
+
+  pack:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard17-*
+          path: shards
+      - name: Merge the shards and pack
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          mkdir -p ../rendered
+          for f in ../shards/*/shard.tar; do tar -xf "$f" -C ../rendered; done
+          PACK_ZOOM=17 node pack.mjs ../rendered ../site-17
+          cp ../site-17/pack-report-17.json ../pack-report-17.json
+          rm ../site-17/pack-report-17.json
+          echo "files: $(find ../site-17 -type f | wc -l)"
+          du -sh ../site-17/pm/*
+          tar -cf ../tiles-17.tar -C ../site-17 .
+          ls -l ../tiles-17.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiles-17
+          path: |
+            tiles-17.tar
+            pack-report-17.json
+          compression-level: 0
+
+  seams:
+    # Draws sample windows on two block grids and fails when a name is cut at a block seam (scripts/z17-seams.mjs). Needs only the
+    # extract; a failure here is reported but does not stop the draw.
+    needs: extract
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: extract.pmtiles
+          key: pm-extract-${{ needs.extract.outputs.date }}-district-z15
+          fail-on-cache-miss: true
+      - name: Install renderer
+        working-directory: tiles
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund sharp@0.33
+          npx playwright install --with-deps chromium
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets ../fonts-src
+      - name: Bus stops
+        run: |
+          mkdir -p gtfs
+          curl -fsSL --retry 3 -o gtfs.zip https://www.rtd-denver.com/files/gtfs/google_transit.zip
+          unzip -o -q gtfs.zip stops.txt routes.txt trips.txt stop_times.txt -d gtfs
+          python3 tiles/make-stops.py gtfs stops.json
+      - name: Sample windows
+        run: |
+          node tiles/make-list17.mjs all17.json
+          node -e '
+          const all = JSON.parse(require("fs").readFileSync("all17.json", "utf8")), have = new Set(all.map((t) => t.x + "," + t.y));
+          const tx = (lo) => Math.floor(((lo + 180) / 360) * 2 ** 17), ty = (la) => Math.floor(((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * 2 ** 17);
+          const out = [];
+          for (const [la, lo] of [[39.7527, -104.9995], [39.7370, -104.9407], [39.79271, -104.97162], [39.6600, -105.0100]])
+            for (let dx = -8; dx < 8; dx++) for (let dy = -8; dy < 8; dy++) { const x = tx(lo) + dx, y = ty(la) + dy; if (have.has(x + "," + y)) out.push({ z: 17, x, y }); }
+          require("fs").writeFileSync("window.json", JSON.stringify(out)); console.log(out.length, "tiles");'
+      - name: Draw the windows on two block grids
+        working-directory: tiles
+        env:
+          Z17: "1"
+        run: |
+          META_OFF=0 TILE_LIST=../window.json node render.mjs ../extract.pmtiles ../fonts-src/fonts ../gridA ../stops.json
+          META_OFF=2 TILE_LIST=../window.json node render.mjs ../extract.pmtiles ../fonts-src/fonts ../gridB ../stops.json
+      - name: Compare the grids
+        run: |
+          npm install --no-save --no-audit --no-fund sharp@0.33
+          node scripts/z17-seams.mjs gridA gridB seams-out 2>&1 | tee seams-out.log
+        env:
+          FAIL: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seams
+          path: |
+            seams-out/
+            seams-out.log
