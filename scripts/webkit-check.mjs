@@ -118,7 +118,7 @@ const extras = { layout: null, markers: null, hubExpanded: null, stationBadge: n
     const shown = await page.locator("#map-build").innerText();
     const barText = await page.locator("#map-status").innerText();
     extras.bar = barText;
-    if (!/^z\d+(\.\d)? [AB] · [0-9a-f]{7} · /.test(barText.replace(/\s+/g, " "))) extras.notes.push(`FAIL bottom bar reads "${barText}", not "z<zoom> <A|B> · <hash> · ..."`);
+    if (!/^z\d+(\.\d)?[AB] · [0-9a-f]{7} · /.test(barText.replace(/\s+/g, " "))) extras.notes.push(`FAIL bottom bar reads "${barText}", not "z<zoom><A|B> · <hash> · ..."`);
     await page.screenshot({ path: out("bottom-hash-402.png"), clip: { x: 0, y: 700, width: 402, height: 100 } });
     await page.locator("#map-build").tap();
     await page.waitForFunction(() => document.getElementById("map-build").dataset.copied === "yes", null, { timeout: 3000 });
