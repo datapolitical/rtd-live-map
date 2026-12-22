@@ -44,6 +44,12 @@
       <span id="map-zoom" class="map-zoom"></span><span class="map-build-sep" aria-hidden="true"> · </span><button type="button" id="map-build" class="map-build" aria-label="Copy debug info">dev</button><span class="map-build-sep" aria-hidden="true"> · </span><span id="map-status-text">Loading vehicles…</span>
     </div>
 
+    <div class="map-find-chip" id="map-find-chip" role="group" hidden>
+      <span class="map-find-badge" id="map-find-chip-badge"></span>
+      <span class="map-find-chip-count" id="map-find-chip-count"></span>
+      <button type="button" class="map-find-chip-clear" id="map-find-chip-clear" aria-label="Show all routes">&times;</button>
+    </div>
+
     <div class="map-options" id="map-options">
       <button
         type="button"
@@ -71,6 +77,35 @@
           <span>Combine overlapping badges</span>
         </label>
         <p class="map-options-note">Off draws every vehicle separately, overlaps and all.</p>
+      </div>
+    </div>
+
+    <div class="map-find-control" id="map-find-control">
+      <button
+        type="button"
+        class="map-find-toggle"
+        id="map-find-toggle"
+        aria-expanded="false"
+        aria-controls="map-find-panel"
+        aria-label="Find a route or bus"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.25"></circle><path d="M15.2 15.2L21 21"></path></svg>
+      </button>
+      <div class="map-find-panel" id="map-find-panel" hidden>
+        <input
+          type="text"
+          id="map-find-input"
+          class="map-find-input"
+          aria-label="Route or bus number"
+          placeholder="Route, name or bus number"
+          enterkeyhint="search"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-controls="map-find-results"
+        />
+        <div class="map-find-results" id="map-find-results" aria-live="polite"></div>
       </div>
     </div>
 

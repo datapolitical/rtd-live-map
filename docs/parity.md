@@ -29,6 +29,7 @@ the page works without it and has a TODO at the spot).
 | "237 of 271 vehicles - updated 4s ago" status strip, reconnecting note | kept |
 | Closes the socket after a minute hidden, reopens on return | kept |
 | Map moves to keep a followed bus in view | kept |
+| Magnifying-glass button under the gear, opening a search box: type a route to show only that route (buses fitted, its line drawn in both directions, a chip with the count and a clear button), or a fleet number to jump to that bus and open its card; never remembered | new |
 
 ## The card and the stops
 

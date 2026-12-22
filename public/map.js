@@ -110,7 +110,7 @@ function renderStatus() {
   setStatus(pill.text, pill.state || undefined, pill.title);
 }
 // The open card's age text counts too, between frames and while the socket is down. (Defined with the card, below.)
-setInterval(() => { renderStatus(); refreshOpenCardAge(); }, 1000);
+setInterval(() => { renderStatus(); refreshOpenCardAge(); findUi?.tick(); }, 1000);
 
 // --- Options ---------------------------------------------------------------
 //
@@ -155,8 +155,18 @@ function persistOptions() {
   }
 }
 
+// What the options let through (Platte's yard is always a count marker; other garages by the checkbox).
+const shownByOptions = (v) => v.garageName !== "Platte" && (options.showGarageVehicles || !v.atGarage);
+
+// The route picked in the search panel (find-ui.mjs), while one route is shown on its own:
+// { ids, ... } where ids holds every id the route goes by. Held for this page session only, never saved.
+// This is the one place the page filters vehicles, so the station boxes, combined badges and counts all agree.
+let routeFilter = null;
+let findUi = null; // the search box's code, loaded after the first vehicles are drawn (see loadFind)
+let findLoading = null;
+
 function visibleVehicles(vehicles) {
-  return vehicles.filter((v) => v.garageName !== "Platte" && (options.showGarageVehicles || !v.atGarage));
+  return vehicles.filter((v) => shownByOptions(v) && (!routeFilter || routeFilter.ids.has(displayRouteId(v))));
 }
 
 // The last authoritative payload, unfiltered — so toggling the checkbox
@@ -928,6 +938,7 @@ function applySelectionHighlight() {
     wrap.classList.toggle("vehicle-gone", key === selected?.key && Boolean(selected?.gone));
     wrap.classList.toggle("vehicle-faded", key !== selected?.key && lightState(marker._vehicle, selectedRoute) === "faded");
   }
+  findUi?.selectionChanged();
 }
 
 function closeCard() {
@@ -1050,6 +1061,7 @@ function drawTripStops() {
     dot.on("click", () => pickStop(stop.stopSequence, { fromMap: true }));
     dot.addTo(tripStopLayer);
   }
+  findUi?.selectionChanged(); // the card's line is up: the search's line for the same direction steps aside
 }
 
 // Re-renders the list from stopView, keeping the list's scroll position.
@@ -1156,6 +1168,7 @@ function loadStopsIntoCard(tripId) {
 }
 
 function onTripReply(tripKey, result) {
+  findUi?.tripReply(tripKey, result);
   const el = stopsListEl();
   // The card may have closed, or moved on to a different vehicle, by the time
   // the answer lands: only touch the DOM if the element is still on screen for this trip.
@@ -1192,7 +1205,8 @@ cardCloseEl.addEventListener("click", closeCard);
 // Tapping the map dismisses the card, the same gesture Leaflet's own
 // closePopupOnClick used to provide. Marker clicks don't reach here —
 // Leaflet stops propagation on them — so this can't fight the open.
-map.on("click", closeCard);
+let ignoreMapClicksUntil = 0; // set when a pick in the search panel closes it (see findHost.closePanel)
+map.on("click", () => { if (performance.now() >= ignoreMapClicksUntil) closeCard(); });
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeCard();
@@ -1940,7 +1954,7 @@ function renderVehicles(allVehicles) {
   // Filtered here rather than at the call site so the pruning pass below
   // sees the same set: flip the checkbox off and the hidden vehicles fall
   // out of `seen` and get removed like any other vehicle that left.
-  renderGarageMarkers(allVehicles);
+  renderGarageMarkers(routeFilter ? [] : allVehicles); // nothing parked in a yard is "out": no count markers while one route is shown
   const { carried, present } = followSelection(allVehicles);
   const vehicles = visibleVehicles(allVehicles);
   const stationVehicles = hubAssignments(vehicles);
@@ -1996,7 +2010,7 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); }
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); }
 }
 
 // --- The relay ----------------------------------------------------------------
@@ -2066,6 +2080,7 @@ function paintVehicles() {
   lastHiddenCount = lastVehiclePayload.length - lastVehicleCount;
   lastDrawnCount = markers.size;
   renderStatus();
+  findUi?.refresh();
 }
 
 // Draw the saved snapshot now, before the relay's own frames are handled (they run after this code).
@@ -2164,6 +2179,137 @@ startOffline({ builtAt: Date.parse(BUILD_TIME), commit: BUILD_COMMIT });
 
 // ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
 if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");
+
+// --- Find a route or a bus -----------------------------------------------------
+//
+// The search button under the gear and its panel are in index.html; its code (find.mjs matches, find-ui.mjs
+// runs it) is fetched after the first vehicles are drawn, or when the search button is first tapped, whichever is
+// first, so it never delays them. The filter and the vehicle card are this file's; find-ui asks for them here.
+
+// Picking a bus: the map goes to it, wherever it is, and its card opens and follows it, as for a tap. The
+// selection is set first so the draw below makes its marker whatever the options or a collapsed station say.
+function openVehicleFromFind(vehicle) {
+  const key = vehicleKey(vehicle);
+  selected = { key, marker: null, vehicleId: vehicle.id, seenAt: vehicleReportTime(vehicle, Date.now()) ?? Date.now(), gone: false };
+  pendingPinKey = key;
+  try {
+    map.setView([vehicle.lat, vehicle.lng], Math.max(map.getZoom(), 15), { animate: false });
+    renderVehicles(lastVehiclePayload);
+  } finally {
+    pendingPinKey = null;
+  }
+  const marker = markers.get(key);
+  if (marker) openCard(key, marker);
+  else selected = null;
+}
+
+// Showing one route (or all again). A card open on a bus of another route closes: its marker would stay.
+function setRouteFilter(next) {
+  routeFilter = next;
+  const open = selected && markers.get(selected.key)?._vehicle;
+  if (next && open && !next.ids.has(displayRouteId(open))) closeCard();
+  paintVehicles();
+}
+
+const findHost = {
+  map,
+  L,
+  vehicles: () => lastVehiclePayload || [], // everything the relay lists, before any option or filter
+  counted: shownByOptions,
+  routeNames: () => routeNames,
+  // What the status strip decides "live" from (find.mjs, dataIsLive).
+  status: () => ({
+    needsReload,
+    snapshot: snapshotAt !== null,
+    socketDown,
+    ageSeconds: lastUpdateAt === null ? NaN : (Date.now() - lastUpdateAt) / 1000,
+    dataAge: lastVehiclesAtS === null ? NaN : dataAgeSeconds(lastVehiclesAtS, Date.now())
+  }),
+  filter: () => routeFilter,
+  setFilter: setRouteFilter,
+  paint: paintVehicles,
+  openVehicle: openVehicleFromFind,
+  selectedVehicle: () => (selected && markers.get(selected.key)?._vehicle) || null,
+  cardLineDrawn: () => !cardEl.hidden && tripStopLayer.getLayers().length > 0,
+  cachedStops: (tripId) => tripStopsCache.get(String(tripId))?.times ?? null,
+  requestTrip: (tripId) => relay.requestTrip(String(tripId)),
+  forgetTrip: (tripId) => relay.forgetTrip(String(tripId)),
+  panelOpen: () => !findPanel.hidden,
+  closePanel: () => {
+    setFindOpen(false);
+    // The tap that picked a result lands where the panel was; on some touch stacks a trailing click then reaches
+    // the map and would close the card the pick just opened.
+    ignoreMapClicksUntil = performance.now() + 600;
+  }
+};
+
+function loadFind() {
+  findLoading ||= import("/find-ui.mjs")
+    .then((module) => (findUi = module.createFindUi(findHost)))
+    .catch(() => { findLoading = null; return null; }); // offline and never cached: the next tap on the search button tries again
+  return findLoading;
+}
+
+// --- The search button and its panel ---------------------------------------------
+//
+// A magnifying-glass button in the left column under the gear; it opens its own panel to the right with the box
+// and the results. The element stays the one in index.html; Leaflet only places it, after the gear.
+const findRoot = document.getElementById("map-find-control");
+const findToggle = document.getElementById("map-find-toggle");
+const findPanel = document.getElementById("map-find-panel");
+const findInput = document.getElementById("map-find-input");
+{
+  const findControl = L.control({ position: "topleft" });
+  findControl.onAdd = () => {
+    L.DomEvent.disableClickPropagation(findRoot);
+    L.DomEvent.disableScrollPropagation(findRoot);
+    return findRoot;
+  };
+  findControl.addTo(map);
+}
+
+// The phone's keyboard covers the lower part of the screen without changing the page's height. The panel is
+// held to what the visual viewport shows below its top edge, so the results scroll above the keyboard.
+const FIND_PANEL_MIN_PX = 96;
+function fitFindPanel() {
+  if (findPanel.hidden) return;
+  const viewport = window.visualViewport;
+  const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+  const room = bottom - findPanel.getBoundingClientRect().top - 8;
+  findPanel.style.maxHeight = `${Math.max(FIND_PANEL_MIN_PX, Math.floor(room))}px`;
+}
+window.visualViewport?.addEventListener("resize", fitFindPanel);
+window.visualViewport?.addEventListener("scroll", fitFindPanel);
+window.addEventListener("resize", fitFindPanel);
+
+// Only one panel is open at a time. Opening focuses the box inside the tap itself: iOS raises the keyboard only
+// for a focus() made in the handler of the gesture, never after the search code has loaded.
+function setFindOpen(open) {
+  if (open === !findPanel.hidden) return;
+  findPanel.hidden = !open;
+  findToggle.setAttribute("aria-expanded", String(open));
+  if (open) {
+    optionsPanel.hidden = true;
+    optionsToggle.setAttribute("aria-expanded", "false");
+    fitFindPanel();
+    findInput.focus({ preventScroll: true });
+    loadFind();
+  } else {
+    findInput.blur();
+  }
+}
+findToggle.addEventListener("click", () => setFindOpen(findPanel.hidden));
+optionsToggle.addEventListener("click", () => { if (!optionsPanel.hidden) setFindOpen(false); });
+// A tap anywhere else puts it away, like the gear's panel; Escape does too, and the card stays.
+document.addEventListener("pointerdown", (e) => {
+  if (!findPanel.hidden && !findRoot.contains(e.target)) setFindOpen(false);
+});
+findRoot.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || findPanel.hidden) return;
+  e.stopPropagation();
+  setFindOpen(false);
+  findToggle.focus({ preventScroll: true });
+});
 
 // --- Debug copy ---------------------------------------------------------------
 //

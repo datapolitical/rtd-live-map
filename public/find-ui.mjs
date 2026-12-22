@@ -1,0 +1,258 @@
+// The glue behind the search button's box: reads what the box is typed, shows the results (find.mjs
+// decides them), and runs what a pick does. Loaded by map.js after the first vehicles are drawn, or when
+// the panel is first opened, so it never delays them.
+//
+// The route filter itself lives in map.js (visibleVehicles is the one place the page filters vehicles),
+// so the station boxes, combined badges and counts all agree. This file asks map.js to set it and keeps
+// what belongs to the search: the results, the chip, the route's line and the view to go back to.
+import { displayRouteId, routeLineLatLngs } from "./display.mjs";
+import { MAX_TRIPS, buildCatalog, countOut, dataIsLive, findResults, firstPickable, outWords, resultsHtml, routeFilterFor, tripGroupKey, tripsToRequest } from "./find.mjs";
+
+// What the fit leaves clear, in pixels: the left column of map controls, the station boxes along the top,
+// and (measured) the chip and status strip along the bottom.
+const FIT_PAD_TOP_LEFT = [56, 96];
+const FIT_PAD_RIGHT = 16;
+const FIT_PAD_BOTTOM_MIN = 56;
+const FIT_MAX_ZOOM = 14; // a single bus must not zoom in to street level
+
+export function createFindUi(host) {
+  const { map, L } = host;
+  const $ = (id) => document.getElementById(id);
+  const input = $("map-find-input");
+  const list = $("map-find-results");
+  const chip = $("map-find-chip");
+  const chipBadge = $("map-find-chip-badge");
+  const chipCount = $("map-find-chip-count");
+  const chipClear = $("map-find-chip-clear");
+
+  const lineLayer = L.layerGroup().addTo(map); // the route's line: its own layer, so a bus card opening or closing leaves it alone
+  const lines = new Map(); // trip group -> polyline
+  const pending = new Map(); // trip id asked for -> trip group
+  const taken = new Set(); // trip groups drawn or asked for: at most MAX_TRIPS per pick, never asked twice
+  const failed = [];
+  let asked = 0;
+  let hiddenGroup = null;
+
+  let prevView = null; // where the map was before the filter fitted it
+  let movedByHand = false; // the rider panned or zoomed since the fit
+  let fitting = false;
+  let listHtml = "";
+  let chipSig = "";
+
+  const live = () => dataIsLive(host.status());
+  const counted = (vehicle) => host.counted(vehicle);
+
+  // --- Results -----------------------------------------------------------------
+
+  function renderResults() {
+    const query = input.value.trim();
+    let html = "";
+    if (query) html = resultsHtml(findResults({ query, names: host.routeNames(), vehicles: host.vehicles(), counted }), { live: live() });
+    if (html === listHtml) return; // an unchanged list is left alone, so a tap on a row is never swallowed by a redraw
+    listHtml = html;
+    list.innerHTML = html;
+  }
+
+  function reset() {
+    input.value = "";
+    listHtml = "";
+    list.innerHTML = "";
+  }
+
+  // Closes the panel and the keyboard: what every pick does first.
+  function putAway() {
+    input.blur();
+    host.closePanel();
+    reset();
+  }
+
+  input.addEventListener("input", renderResults);
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const row = firstPickable(findResults({ query: input.value.trim(), names: host.routeNames(), vehicles: host.vehicles(), counted }).rows);
+    if (row) pick(row.type, row.type === "route" ? row.id : row.vehicleId);
+  });
+  list.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-find]");
+    if (!button || button.disabled) return;
+    pick(button.dataset.find, button.dataset.find === "route" ? button.dataset.route : button.dataset.vehicle);
+  });
+
+  function pick(type, id) {
+    if (type === "route") pickRoute(id);
+    else pickBus(id);
+  }
+
+  // --- A route ---------------------------------------------------------------------
+
+  function pickRoute(routeId) {
+    const filter = routeFilterFor(buildCatalog(host.routeNames(), host.vehicles().filter(counted)), routeId);
+    const routeVehicles = filter ? host.vehicles().filter((v) => counted(v) && filter.ids.has(displayRouteId(v))) : [];
+    if (!filter || !routeVehicles.length) return; // the row said none out: nothing to show
+    putAway();
+    // The view to go back to is the one before the first pick; picking again after the rider moved it starts over.
+    if (!host.filter() || movedByHand) prevView = { center: map.getCenter(), zoom: map.getZoom() };
+    clearLines();
+    host.setFilter(filter);
+    renderChip();
+    fit(routeVehicles);
+    movedByHand = false;
+    host.paint();
+    syncLines();
+  }
+
+  // Fits the map to the route's vehicles, once per pick: later updates never refit.
+  function fit(vehicles) {
+    const mapRect = map.getContainer().getBoundingClientRect();
+    const chipTop = chip.hidden ? mapRect.bottom - 56 : chip.getBoundingClientRect().top;
+    const bottom = Math.max(FIT_PAD_BOTTOM_MIN, mapRect.bottom - chipTop + 12);
+    fitting = true; // our own zoom is not the rider's
+    try {
+      map.fitBounds(L.latLngBounds(vehicles.map((v) => [v.lat, v.lng])), { paddingTopLeft: FIT_PAD_TOP_LEFT, paddingBottomRight: [FIT_PAD_RIGHT, bottom], maxZoom: FIT_MAX_ZOOM, animate: false });
+    } finally {
+      fitting = false;
+    }
+  }
+  map.on("dragstart zoomstart", () => { if (!fitting) movedByHand = true; });
+
+  function clearFilter({ restore = true } = {}) {
+    if (!host.filter()) return;
+    const view = prevView;
+    const moved = movedByHand;
+    prevView = null;
+    clearLines();
+    // Back to the view they had, unless they have moved the map themselves since the fit.
+    if (restore && view && !moved) {
+      fitting = true;
+      try { map.setView(view.center, view.zoom, { animate: false }); } finally { fitting = false; }
+    }
+    host.setFilter(null);
+    renderChip();
+  }
+  chipClear.addEventListener("click", () => clearFilter());
+
+  // --- The chip ------------------------------------------------------------------------
+
+  function renderChip() {
+    const filter = host.filter();
+    chip.hidden = !filter;
+    document.body.classList.toggle("map-filtered", Boolean(filter));
+    if (!filter) { chipSig = ""; return; }
+    const text = outWords(countOut(host.vehicles(), counted, filter.ids), live());
+    const sig = `${filter.label}|${text}`;
+    if (sig === chipSig) return;
+    chipSig = sig;
+    chipBadge.textContent = filter.label;
+    chipBadge.style.background = filter.color;
+    chipBadge.style.color = filter.textColor;
+    chipCount.textContent = text;
+    chip.setAttribute("aria-label", `Showing route ${filter.label} only, ${text}`);
+  }
+
+  // --- The line ---------------------------------------------------------------------------
+
+  function clearLines() {
+    for (const tripId of pending.keys()) host.forgetTrip(tripId);
+    pending.clear();
+    taken.clear();
+    failed.length = 0;
+    asked = 0;
+    lineLayer.clearLayers();
+    lines.clear();
+    hiddenGroup = null;
+  }
+
+  function drawLine(group, stops) {
+    const filter = host.filter();
+    const path = routeLineLatLngs(stops);
+    if (!filter || path.length < 2) { failed.push(group); return; }
+    // The tapped-bus line's own style (see drawTripStops in map.js), in the same pane under the vehicles.
+    lines.set(group, L.polyline(path, { pane: "tripStops", color: filter.color, weight: 5, opacity: 0.8, lineCap: "round", lineJoin: "round", interactive: false, className: "trip-route-line find-route-line" }));
+    showLines();
+  }
+
+  // One line per direction and headsign, asked for over the page's own trip request and kept in its cache.
+  // A trip that cannot be had costs nothing but that line.
+  function syncLines() {
+    const filter = host.filter();
+    if (!filter) return;
+    const mine = host.vehicles().filter((v) => counted(v) && filter.ids.has(displayRouteId(v)));
+    for (const { key, tripId } of tripsToRequest(mine, { taken, budget: MAX_TRIPS - taken.size })) {
+      taken.add(key);
+      const cached = host.cachedStops(tripId);
+      if (cached?.length) { drawLine(key, cached); continue; }
+      pending.set(tripId, key);
+      asked += 1;
+      host.requestTrip(tripId);
+    }
+  }
+
+  function tripReply(tripId, result) {
+    const group = pending.get(String(tripId));
+    if (group === undefined) return;
+    pending.delete(String(tripId));
+    host.forgetTrip(String(tripId));
+    if (result.error || !result.stops?.length) { failed.push(group); return; }
+    drawLine(group, result.stops);
+  }
+
+  // While a bus of this route has its card open, the card draws its own line for that direction: the
+  // route's line for the same direction steps aside so the same road is not drawn twice.
+  function showLines() {
+    const filter = host.filter();
+    const bus = host.selectedVehicle();
+    hiddenGroup = filter && bus && host.cardLineDrawn() && filter.ids.has(displayRouteId(bus)) ? tripGroupKey(bus) : null;
+    for (const [group, line] of lines) {
+      const want = group !== hiddenGroup;
+      if (want && !lineLayer.hasLayer(line)) lineLayer.addLayer(line);
+      if (!want && lineLayer.hasLayer(line)) lineLayer.removeLayer(line);
+    }
+  }
+
+  // --- A bus -------------------------------------------------------------------------------
+
+  function pickBus(vehicleId) {
+    const vehicle = host.vehicles().find((v) => String(v.id) === String(vehicleId));
+    if (!vehicle) return;
+    putAway();
+    // On another route than the one shown: that filter would hide it, so it goes first. The map is going to the bus anyway.
+    const filter = host.filter();
+    if (filter && !filter.ids.has(displayRouteId(vehicle))) clearFilter({ restore: false });
+    host.openVehicle(vehicle);
+  }
+
+  // --- Kept in step with the page ------------------------------------------------------------
+
+  // After every drawn state or move of the map.
+  function refresh() {
+    renderChip();
+    syncLines();
+    if (!host.panelOpen()) return;
+    renderResults();
+  }
+  // Every second, like the status strip: "now" goes when the page stops showing live data.
+  function tick() {
+    renderChip();
+    if (host.panelOpen()) renderResults();
+  }
+
+  // Read by the page checks (scripts/webkit-check.mjs).
+  Object.defineProperty(window, "__find", {
+    configurable: true,
+    get: () => ({
+      ids: [...(host.filter()?.ids ?? [])],
+      asked,
+      pending: pending.size,
+      failed: failed.length,
+      drawn: lines.size,
+      shown: lineLayer.getLayers().length,
+      groups: [...lines.keys()],
+      hiddenGroup,
+      selectedGroup: host.selectedVehicle() ? tripGroupKey(host.selectedVehicle()) : null
+    })
+  });
+
+  renderResults(); // text typed before this file arrived
+  return { refresh, tick, tripReply, selectionChanged: showLines };
+}
