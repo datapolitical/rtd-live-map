@@ -19,7 +19,7 @@ test("/live/stream requires GET, a WebSocket upgrade and the page's own origin",
   assert.equal((await onRequest({ request: new Request(url, { headers: { Upgrade: "websocket" } }), env: {} })).status, 503);
 });
 
-test("/live/stream reaches the relay object 'rtd' and passes only gz and all", async () => {
+test("/live/stream reaches the relay object 'rtd' and passes only gz, all and for=card", async () => {
   let seen;
   let id;
   const env = liveEnvironment(async (request, objectId) => { seen = request; id = objectId; return new Response("proxied"); });
@@ -28,7 +28,7 @@ test("/live/stream reaches the relay object 'rtd' and passes only gz and all", a
   assert.equal(ok.status, 200);
   assert.equal(id.name, "rtd");
   assert.equal(new URL(seen.url).pathname, "/stream");
-  assert.equal(new URL(seen.url).search, "?gz=1&all=1");
+  assert.equal(new URL(seen.url).search, "?gz=1&all=1&for=card");
   assert.equal(seen.headers.get("Upgrade"), "websocket");
   await onRequest({ request: new Request(`${ORIGIN}/live/stream?all=1`, { headers }), env });
   assert.equal(new URL(seen.url).search, "?all=1");

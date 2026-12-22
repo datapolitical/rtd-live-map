@@ -4,6 +4,8 @@
 // with the relay's first message, and the map moves when a location arrives.
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
+import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
+import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker, targetFromDirectionName } from "/freeride.mjs";
@@ -388,12 +390,15 @@ function showCurrentLocationMarker(location) {
 // chase it with the map viewport — panning away should stay put until the
 // rider explicitly uses the locate control.
 let liveLocationWatchId = null;
+let personFix = null; // the person's own position once the browser has given one (not the map's starting view)
 let hasCenteredOnBrowserLocation = false;
 function updateLiveCurrentLocation(position) {
   const location = locationReading(position);
   if (!location) return;
   lastKnownLocation = [...location.latLng];
+  personFix = [...location.latLng];
   showCurrentLocationMarker(location);
+  syncArrivals();
   // If the first fix arrived after the short initial-location timeout, make
   // it visible once. After that, preserve the rider's chosen map viewport.
   if (!hasCenteredOnBrowserLocation) {
@@ -464,6 +469,7 @@ function recenterOnCurrentLocation(button) {
         return;
       }
       lastKnownLocation = [...location.latLng];
+      personFix = [...location.latLng];
       hasCenteredOnBrowserLocation = true;
       showCurrentLocationMarker(location);
       map.setView(lastKnownLocation, zoom, { animate: true });
@@ -2128,8 +2134,113 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); }
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); setTimeout(syncArrivals, 800); }
+  applyArrivalBubbles();
 }
+
+// --- Arrival minutes ("4m") ---------------------------------------------------
+//
+// Nothing here runs until the first vehicles are drawn and the person's own position is known. The stops near them
+// come from /near-stops.json (a static file made in the build from RTD's schedule), the predicted times from a second
+// small relay socket that watches only those stops. Logic and constants: arrival.mjs.
+let arrivalPlaces = null;
+let arrivalLoading = false;
+let arrivalChosen = null;
+let arrivalMessage = null;
+let arrivalFeed = null;
+let arrivalShown = false;
+window.__arrivalStops = [];
+
+const arrivalActive = () =>
+  perf.firstVehicle != null && personFix !== null && map.getZoom() >= ARRIVAL_MIN_ZOOM && document.visibilityState === "visible";
+
+async function loadArrivalPlaces() {
+  if (arrivalLoading) return;
+  arrivalLoading = true;
+  try {
+    const response = await fetch("/near-stops.json");
+    arrivalPlaces = response.ok ? decodePlaces(await response.json()) : null;
+  } catch {
+    arrivalPlaces = null;
+  }
+  arrivalLoading = false;
+  if (arrivalPlaces) syncArrivals();
+}
+
+function arrivalSocketUrl() {
+  const url = new URL("/live/stream", location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  if ("DecompressionStream" in globalThis) url.searchParams.set("gz", "1");
+  url.searchParams.set("for", "card");
+  return url.href;
+}
+
+function syncArrivals() {
+  if (!arrivalActive()) {
+    arrivalFeed?.stop();
+    arrivalMessage = null;
+    window.__arrivalStops = [];
+    applyArrivalBubbles();
+    return;
+  }
+  if (!arrivalPlaces) {
+    loadArrivalPlaces();
+    return;
+  }
+  arrivalChosen = choosePlaces(arrivalPlaces.places, { lat: personFix[0], lng: personFix[1] }, arrivalChosen);
+  window.__arrivalStops = arrivalChosen.ids;
+  if (!arrivalChosen.ids.length) {
+    arrivalFeed?.stop();
+    arrivalMessage = null;
+  } else {
+    arrivalFeed ??= createArrivalFeed({
+      url: arrivalSocketUrl(),
+      parse: parseFrame,
+      onMessage: (message) => {
+        arrivalMessage = message.problem ? null : message;
+        applyArrivalBubbles();
+      }
+    });
+    arrivalFeed.watch(arrivalChosen.ids);
+  }
+  applyArrivalBubbles();
+}
+
+function setArrivalBubble(wrap, badge, result) {
+  let dot = badge?.querySelector(".arr-dot") ?? null;
+  if (!result || !badge) {
+    dot?.remove();
+    wrap.classList.remove("arr-coming", "arr-soon");
+    return;
+  }
+  if (!dot) {
+    dot = document.createElement("span");
+    dot.className = "arr-dot";
+    badge.append(dot);
+  }
+  if (dot.textContent !== result.label) dot.textContent = result.label;
+  wrap.classList.add("arr-coming");
+  wrap.classList.toggle("arr-soon", result.soon);
+}
+
+function applyArrivalBubbles() {
+  const live = arrivalActive() && arrivalMessage && arrivalChosen?.ordered.length > 0;
+  if (!live && !arrivalShown) return; // nothing drawn, nothing to take off: no work on the first paint
+  arrivalShown = Boolean(live);
+  const now = Date.now();
+  for (const [, marker] of markers) {
+    const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
+    if (!wrap) continue;
+    const vehicle = marker._vehicle;
+    const single = !marker._combinedMembers && !marker._combinedLabel && wrap.style.display !== "none";
+    const result = live && single && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, arrivalChosen.ordered, arrivalMessage, now) : null;
+    setArrivalBubble(wrap, wrap.querySelector(".vehicle-badge"), result);
+  }
+}
+
+map.on("zoomend", syncArrivals);
+document.addEventListener("visibilitychange", syncArrivals);
+setInterval(applyArrivalBubbles, 10_000);
 
 // --- The relay ----------------------------------------------------------------
 //

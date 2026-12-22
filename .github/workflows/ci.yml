@@ -309,6 +309,28 @@ jobs:
           name: station-top-results
           path: station-top-results/
 
+  # The arrival-minutes bubble on buses: right minutes on the right buses, none when unsure, nothing before the first vehicles.
+  arrival-bubble:
+    timeout-minutes: 20
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.66.1
+      - run: npx playwright install --with-deps webkit
+      - run: node scripts/arrival-bubble-check.mjs arrival-bubble-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arrival-bubble-results
+          path: arrival-bubble-results/
+
   # A saved page naming an old tile set (what a returning phone holds after a tile rebuild) must still draw tiles.
   stale-tiles:
     timeout-minutes: 15
