@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { PALETTES } from "./style.mjs";
 
 export const SPOTS = [
-  { name: "downtown", lat: 39.7450, lng: -104.9940 }, // 16th & California
+  { name: "downtown", lat: 39.7449, lng: -104.9925 }, // 16th Street / California Station, RTD GTFS stop 34114 (39.744864, -104.992508)
   { name: "colfax", lat: 39.7400, lng: -104.9877 } // Colfax & Broadway
 ];
 export const ZOOMS = [14, 15, 16];
