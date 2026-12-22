@@ -57,6 +57,7 @@ function linesAt(key) {
 const browser = await webkit.launch();
 
 function scenario({ key, position, liveLines = [], lineCount = 12 }) {
+  const sc0 = { skew: 0 };
   const lines = linesAt(key);
   const free = lines.find((g) => g.route === "FREE" || g.route === "FMR");
   const own = lines.filter((g) => g !== free).slice(0, lineCount);
@@ -75,20 +76,19 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
   };
   const build = (ids) => {
     const stops = {};
-    const put = (id, trip, sec, route) => { (stops[id] ??= { times: [] }).times.push([trip, nowS() + sec, route]); };
+    const put = (id, trip, sec, route) => { (stops[id] ??= { times: [] }).times.push([trip, nowS() + Math.round(sc0.skew / 1000) + sec, route]); };
     if (ids.length && ids.every((id) => stationStops.has(id))) {
       chosen.forEach((g, i) => { const first = g.route === "FREE" || g.route === "FMR" ? 40 : 100 + 55 * i; put(g.stop, g.trips[0], first, g.route); put(g.stop, g.trips[1], first + 900, g.route); });
-      // one trip with no time in the feed (its second one) is simply not sent
-      delete stops[chosen[3].stop];
-      put(chosen[3].stop, chosen[3].trips[0], 100 + 55 * 3, chosen[3].route);
+      // one trip with no time in the feed (the second of the fourth line) is simply not sent
+      stops[chosen[3].stop].times = stops[chosen[3].stop].times.filter((t) => t[0] !== chosen[3].trips[1]);
     } else {
       const inPlace = ids.find((id) => union.has(id)), outPlace = ids.find((id) => !union.has(id));
       if (inPlace) put(inPlace, "tStn", 200, "10");
       if (outPlace) put(outPlace, "tNear", 240, "9");
     }
-    return { v: 2, kind: "stops", at: Date.now(), feed: nowS() - 15, stops };
+    return { v: 2, kind: "stops", at: Date.now() + sc0.skew, feed: nowS() + Math.round(sc0.skew / 1000) - 15, stops };
   };
-  return { chosen, rowsOf, build, key, position };
+  return Object.assign(sc0, { chosen, rowsOf, build, key, position });
 }
 
 async function open(scheme, sc, { viewZoom = 16, geolocation = true } = {}) {
@@ -134,7 +134,8 @@ const read = (page) => page.evaluate(() => {
     vh: innerHeight
   };
 });
-const settle = async (page, ms = 1500) => { await page.clock.runFor(ms); await page.waitForTimeout(300); };
+const adv = async (page, sc, ms) => { sc.skew += ms; await page.clock.runFor(ms); };
+const settle = async (page, ms = 1500, sc = null) => { if (sc) sc.skew += ms; await page.clock.runFor(ms); await page.waitForTimeout(300); };
 const until = (page, fn, arg, what, t = 12_000) => page.waitForFunction(fn, arg, { timeout: t }).catch(() => fail(what));
 
 for (const scheme of ["dark", "light"]) {
@@ -149,12 +150,12 @@ for (const scheme of ["dark", "light"]) {
     let d = await read(page);
     if (d.dep || d.sections < 1) fail(tag(`away: expected the vehicle list, got ${JSON.stringify({ dep: d.dep, sections: d.sections })}`));
     await shot("1-away-open");
-    await page.clock.runFor(10_000); await page.waitForTimeout(200);
+    await adv(page, sc, 10_000); await page.waitForTimeout(200);
     await page.locator("#map-hub-strip").dispatchEvent("pointerdown"); // a touch: the count starts over
-    await page.clock.runFor(10_000); await page.waitForTimeout(300);
+    await adv(page, sc, 10_000); await page.waitForTimeout(300);
     d = await read(page);
     if (d.folds) fail(tag("away: folded 20 s after opening although it was touched at 10 s"));
-    await page.clock.runFor(6_000); await page.waitForTimeout(500);
+    await adv(page, sc, 6_000); await page.waitForTimeout(500);
     d = await read(page);
     if (!d.folds || d.sections) fail(tag(`away: not folded 16 s after the last touch: ${JSON.stringify({ folds: d.folds, sections: d.sections })}`));
     await shot("2-away-slim");
@@ -162,18 +163,18 @@ for (const scheme of ["dark", "light"]) {
     await page.waitForTimeout(400);
     d = await read(page);
     if (d.folds || !d.sections) fail(tag("away: a tap on the slim line did not open the box"));
-    await page.clock.runFor(16_000); await page.waitForTimeout(500);
+    await adv(page, sc, 16_000); await page.waitForTimeout(500);
     d = await read(page);
     if (!d.folds) fail(tag("away: did not fold again 15 s after the tap"));
     // while the map moves it stays folded
     await page.evaluate(() => window.__leafletMap.setView([39.70, -104.90], 15, { animate: false }));
-    await page.clock.runFor(60_000); await page.waitForTimeout(300);
+    await adv(page, sc, 60_000); await page.waitForTimeout(300);
     await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 15, { animate: false }), INSIDE.union);
     await page.waitForTimeout(500);
     d = await read(page);
     if (!d.folds || d.sections) fail(tag("away: it opened by itself after one minute off screen"));
     await page.evaluate(() => window.__leafletMap.setView([39.70, -104.90], 15, { animate: false }));
-    await page.clock.runFor(190_000); await page.waitForTimeout(300);
+    await adv(page, sc, 190_000); await page.waitForTimeout(300);
     await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 15, { animate: false }), INSIDE.union);
     await until(page, () => document.querySelectorAll(".map-hub-section").length >= 1, null, tag("away: it did not open again after 3 minutes off screen"));
     await context.close();
@@ -185,7 +186,7 @@ for (const scheme of ["dark", "light"]) {
     const sc = scenario({ key: "union", position: INSIDE.union, liveLines: [0, 2, 4] });
     const { context, page, watched, shot } = await open(scheme, sc);
     await until(page, () => document.querySelectorAll(".dep-item").length > 0, null, tag("union: no departures"), 25_000);
-    await settle(page, 2000);
+    await settle(page, 2000, sc);
     let d = await read(page);
     if (d.items !== 10) fail(tag(`union: ${d.items} items at rest, expected 10`));
     if (d.more !== "+3") fail(tag(`union: more is "${d.more}", expected +3 (13 lines, 10 shown, the free route counted)`));
@@ -196,7 +197,7 @@ for (const scheme of ["dark", "light"]) {
     console.log(tag(`union at rest: ${d.items} items, ${d.more}, gold ${gold}, gates ${d.gates.slice(0, 5).join("/")}; watched ${watched.map((w) => w.ids.length + " ids alerts=" + w.alerts).join(" | ")}`));
     if (!watched.some((w) => w.ids.length > 0 && w.ids.length <= 40 && w.alerts === false)) fail(tag("union: no watch of at most 40 ids with alerts:false"));
     // no timer at the station
-    await page.clock.runFor(60_000); await page.waitForTimeout(500);
+    await adv(page, sc, 60_000); await page.waitForTimeout(2500);
     d = await read(page);
     if (!d.dep || d.folds) fail(tag("union: the departures folded by themselves"));
     // bubbles: the other stops keep theirs, the station's own have none
@@ -215,7 +216,7 @@ for (const scheme of ["dark", "light"]) {
     // pick the third line (live)
     await page.locator(".dep-row").nth(2).tap();
     await until(page, () => !document.getElementById("departure-card").hidden, null, tag("union: picking a line showed no info box"));
-    await settle(page, 2500);
+    await settle(page, 2500, sc);
     d = await read(page);
     if (!d.folds || d.sections) fail(tag(`union: picking a line did not fold the box to the slim line: ${JSON.stringify({ folds: d.folds, sections: d.sections })}`));
     if (d.names.some((n) => /·|toward|Gate|Trk/.test(n))) fail(tag(`union: the slim line repeats the route or gate: ${d.names.join(" / ")}`));
@@ -230,7 +231,7 @@ for (const scheme of ["dark", "light"]) {
     await page.locator(".map-hub-section-dep .dep-grid").first().tap();
     await until(page, () => document.querySelectorAll(".dep-row").length > 0, null, tag("union: could not reopen the list"));
     await page.locator(".dep-row").nth(5).tap();
-    await settle(page, 2500);
+    await settle(page, 2500, sc);
     d = await read(page);
     if (d.dots.length) fail(tag(`union: a gray line picked, yet bubbles: ${JSON.stringify(d.dots)}`));
     await page.locator("#departure-card-close").tap();
@@ -239,7 +240,7 @@ for (const scheme of ["dark", "light"]) {
     await until(page, () => document.querySelector(".dep-minimize"), null, tag("union: no fold button after closing"));
     await page.locator(".dep-minimize").tap();
     await page.waitForTimeout(400);
-    await page.clock.runFor(300_000); await page.waitForTimeout(500);
+    await adv(page, sc, 300_000); await page.waitForTimeout(2500);
     d = await read(page);
     if (!d.folds || d.dep) fail(tag("union: the box folded by hand did not stay folded"));
     await shot("6-union-folded");
@@ -249,11 +250,11 @@ for (const scheme of ["dark", "light"]) {
     if (!d.dep) fail(tag("union: a tap on the slim line did not bring the departures back"));
     // leaving: 150 m beyond the catchment still counts as at; 300 m is away
     await context.setGeolocation({ latitude: 39.75605 + 150 / 111320, longitude: -105.0028 });
-    await settle(page, 2500);
+    await settle(page, 2500, sc);
     d = await read(page);
     if (!d.dep) fail(tag("union: 150 m out already counts as away"));
     await context.setGeolocation({ latitude: 39.75605 + 300 / 111320, longitude: -105.0028 });
-    await settle(page, 2500);
+    await settle(page, 2500, sc);
     d = await read(page);
     if (d.dep) fail(tag("union: 300 m out still shows departures"));
     await context.close();
@@ -265,7 +266,7 @@ for (const scheme of ["dark", "light"]) {
     const sc = scenario({ key: "civic", position: INSIDE.civic, liveLines: [0, 1], lineCount: 6 });
     const { context, page, shot } = await open(scheme, sc);
     await until(page, () => document.querySelectorAll(".dep-item").length > 0, null, tag("civic: no departures"), 25_000);
-    await settle(page, 2000);
+    await settle(page, 2000, sc);
     const d = await read(page);
     console.log(tag(`civic at rest: ${d.items} items, more "${d.more}", gates ${d.gates.join("/")}`));
     if (d.items < 3) fail(tag(`civic: ${d.items} items`));
