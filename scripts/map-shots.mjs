@@ -1,5 +1,5 @@
-// Close-ups of the live map in WebKit at phone size, dark at zoom 14, 15 and 16 and light at zoom 15,
-// centred between Union Station and 16th & California, with live vehicles drawn. For a human to look at.
+// Close-ups of the live map in WebKit at phone size, light and dark as the phone's setting says, at zoom 15 and 16
+// between Union Station and 16th & California, with live vehicles drawn. For a human to look at.
 // Usage: PREVIEW_URL=https://preview-live.chrisfnicholson.com node scripts/map-shots.mjs [outDir]
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -11,8 +11,8 @@ const outDir = process.argv[2] || "map-shots";
 await mkdir(outDir, { recursive: true });
 const CENTER = [39.7502, -104.9962];
 const browser = await webkit.launch();
-for (const [scheme, zooms] of [["dark", [14, 15, 16]], ["light", [15]]]) {
-  for (const zoom of zooms) {
+for (const scheme of ["dark", "light"]) {
+  for (const zoom of [15, 16]) {
     const context = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, colorScheme: scheme });
     const page = await context.newPage();
     try {

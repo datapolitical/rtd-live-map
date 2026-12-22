@@ -12,9 +12,7 @@ const base = (process.env.PREVIEW_URL || "").replace(/\/$/, "");
 if (!base) { console.log("No PREVIEW_URL: nothing to do."); process.exit(0); }
 const outDir = process.argv[2] || "dark-options-shots";
 await mkdir(outDir, { recursive: true });
-const IDS = (process.env.IDS || "a,c,f,i,n,o").split(",");
-const ZOOMS = (process.env.ZOOMS || "14,15,16").split(",").map(Number); // zoom 15 is the checked one; the others are for a look
-
+const IDS = (process.env.IDS || "a,c,f,i,n").split(",");
 const failures = [];
 const browser = await webkit.launch();
 
@@ -29,8 +27,8 @@ async function open(query, { width = 402, init } = {}) {
 }
 const tilesIn = (page, id) => page.evaluate((i) => [...document.querySelectorAll(`#panel-${i} img.leaflet-tile`)].filter((t) => t.complete && t.naturalWidth > 1).length, id);
 
-for (const [id, zoom] of IDS.flatMap((i) => ZOOMS.map((z) => [i, z]))) {
-  const { context, page, errors } = await open(`only=${id}&z=${zoom}&spot=downtown`);
+for (const id of IDS) {
+  const { context, page, errors } = await open(`only=${id}&z=15&spot=downtown`);
   try {
     await page.waitForFunction((i) => document.querySelectorAll(`#panel-${i} img.leaflet-tile`).length > 0, id, { timeout: 30_000 });
     await page.waitForFunction((i) => [...document.querySelectorAll(`#panel-${i} img.leaflet-tile`)].every((t) => t.complete), id, { timeout: 30_000 });
@@ -38,14 +36,14 @@ for (const [id, zoom] of IDS.flatMap((i) => ZOOMS.map((z) => [i, z]))) {
     await page.waitForTimeout(1500);
     const tiles = await tilesIn(page, id);
     const badges = await page.evaluate((i) => document.querySelectorAll(`#panel-${i} .vehicle-badge, #panel-${i} .vehicle-freeride-marker`).length, id);
-    console.log(`panel ${id} z${zoom}: ${tiles} tiles drawn, ${badges} vehicle markers`);
-    if (tiles < 4) failures.push(`panel ${id} z${zoom}: only ${tiles} tiles drawn`);
-    await page.screenshot({ path: path.join(outDir, zoom === 15 ? `panel-${id}.png` : `panel-${id}-z${zoom}.png`) });
+    console.log(`panel ${id}: ${tiles} tiles drawn, ${badges} vehicle markers`);
+    if (tiles < 4) failures.push(`panel ${id}: only ${tiles} tiles drawn`);
+    await page.screenshot({ path: path.join(outDir, `panel-${id}.png`) });
   } catch (e) {
-    failures.push(`panel ${id} z${zoom}: ${e.message}`);
-    await page.screenshot({ path: path.join(outDir, `failed-${id}-z${zoom}.png`) }).catch(() => {});
+    failures.push(`panel ${id}: ${e.message}`);
+    await page.screenshot({ path: path.join(outDir, `failed-${id}.png`) }).catch(() => {});
   }
-  if (errors.length) failures.push(`panel ${id} z${zoom} page errors: ${errors.join("; ")}`);
+  if (errors.length) failures.push(`panel ${id} page errors: ${errors.join("; ")}`);
   await context.close();
 }
 
@@ -65,9 +63,9 @@ for (const [id, zoom] of IDS.flatMap((i) => ZOOMS.map((z) => [i, z]))) {
       for (const id of state) seen.add(id);
     }
     console.log(`lazy check: ${total} panels, at most ${maxBuilt} maps built at once, ${seen.size} built over the scroll`);
-    if (total !== 15) failures.push(`expected 15 panels, found ${total}`);
+    if (total !== 14) failures.push(`expected 14 panels, found ${total}`);
     if (maxBuilt > 4) failures.push(`${maxBuilt} maps built at once: panels are not lazy`);
-    if (seen.size < 15) failures.push(`only ${seen.size} of 15 panels were built while scrolling`);
+    if (seen.size < 14) failures.push(`only ${seen.size} of 14 panels were built while scrolling`);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(outDir, "top-z14-colfax.png") });
@@ -108,15 +106,15 @@ for (const width of [375, 402]) {
     // rating never reloads a map: same Leaflet objects, same tile elements, no tile requests
     await page.evaluate(() => { window.__mapA = window.__darkOptions.panels.find((p) => p.id === "a").map; window.__tile = document.querySelector("#panel-a img.leaflet-tile"); });
     const requestsBefore = variantRequests.filter((u) => u.includes("/variants/a/")).length;
-    expect(await summary(page) === "0 of 15 rated" && await scoreOf(page, "a") === null, `${label}: starts unrated`);
+    expect(await summary(page) === "0 of 14 rated" && await scoreOf(page, "a") === null, `${label}: starts unrated`);
     await tap(page, "a", 7);
     expect(await scoreOf(page, "a") === 7, `${label}: a tap on 7 is not shown as 7`);
     expect(await page.locator("#panel-a .do-rate-value").innerText() === "7 of 10", `${label}: the chosen score is not written out`);
-    expect(await summary(page) === "1 of 15 rated", `${label}: summary after one rating: ${await summary(page)}`);
+    expect(await summary(page) === "1 of 14 rated", `${label}: summary after one rating: ${await summary(page)}`);
     await tap(page, "a", 4);
     expect(await scoreOf(page, "a") === 4, `${label}: changing 7 to 4 failed`);
     await tap(page, "a", 4);
-    expect(await scoreOf(page, "a") === null && await summary(page) === "0 of 15 rated", `${label}: tapping the current score did not clear it`);
+    expect(await scoreOf(page, "a") === null && await summary(page) === "0 of 14 rated", `${label}: tapping the current score did not clear it`);
     await tap(page, "a", 7);
     // panel A stayed on screen the whole time: its map is the same object, its tile pictures the same elements, no new tile requests
     const untouched = await page.evaluate(() => window.__darkOptions.panels.find((p) => p.id === "a").map === window.__mapA && document.contains(window.__tile));
@@ -130,7 +128,7 @@ for (const width of [375, 402]) {
     const order = await rows(page);
     console.log(`${label}: ranking ${JSON.stringify(order)}`);
     expect(order.length === 3 && order[0].startsWith("1 C") && order[1].startsWith("T2 A") && order[2].startsWith("T2 N"), `${label}: ranking order/ties wrong: ${JSON.stringify(order)}`);
-    expect(await summary(page) === "3 of 15 rated", `${label}: summary after reload: ${await summary(page)}`);
+    expect(await summary(page) === "3 of 14 rated", `${label}: summary after reload: ${await summary(page)}`);
     // results are reachable from the header at any scroll position, and a row leads to its panel
     await page.evaluate(() => window.scrollTo(0, 900));
     await page.waitForTimeout(400);
@@ -151,9 +149,9 @@ for (const width of [375, 402]) {
     const copied = await page.evaluate(() => window.__copied);
     const shown = await page.locator("#do-copytext").innerText();
     console.log(`${label}: copied text:\n${copied}`);
-    expect(copied === shown && /^Dark map ratings, 3 of 15 rated/.test(copied), `${label}: copied text is not the visible text`);
+    expect(copied === shown && /^Dark map ratings, 3 of 14 rated/.test(copied), `${label}: copied text is not the visible text`);
     const lines = copied.split("\n");
-    expect(lines[1] === "1. C - Everything 80% - 9/10" && lines[2] === "T2. A - Previous dark map - 7/10" && lines[3].startsWith("T2. N - Recommended"), `${label}: copy text lines wrong: ${JSON.stringify(lines)}`);
+    expect(lines[1] === "1. C - Everything 80% - 9/10" && lines[2] === "T2. A - Current - 7/10" && lines[3].startsWith("T2. N - Recommended"), `${label}: copy text lines wrong: ${JSON.stringify(lines)}`);
     if (width === 402) {
       await page.screenshot({ path: path.join(outDir, "results-copy-402.png") });
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -197,7 +195,7 @@ for (const width of [375, 402]) {
 {
   const context = await browser.newContext();
   const spots = [[15, 6827, 12435], [16, 13654, 24871]];
-  for (const id of "abcdefghijklmno") {
+  for (const id of "abcdefghijklmn") {
     for (const [z, x, y] of spots) {
       const res = await context.request.get(`${base}/tiles/variants/${id}/${z}/${x}/${y}.webp`);
       const cc = res.headers()["cache-control"] || "", type = res.headers()["content-type"] || "";
