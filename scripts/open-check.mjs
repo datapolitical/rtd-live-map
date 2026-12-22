@@ -21,6 +21,9 @@ await mkdir(outDir, { recursive: true });
 const report = { url, headers: {}, chromium: {}, webkit: {}, failures: [], notes: [] };
 const fail = (text) => { report.failures.push(text); console.log(`::error::${text}`); };
 const note = (text) => { report.notes.push(text); console.log(`::notice::${text}`); };
+// Nothing here may hang a job for 20 minutes: slow steps are bounded and reported, and a watchdog ends the run.
+const within = (promise, ms, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} took over ${ms / 1000} s`)), ms))]);
+setTimeout(() => { console.log("::error::open-check ran over 10 minutes: stopping"); console.log(JSON.stringify(report)); process.exit(1); }, 10 * 60_000).unref();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Polls an async function in the page until it returns something truthy (evaluate awaits promises; waitForFunction may not).
 const until = async (page, fn, timeout) => {
@@ -154,27 +157,29 @@ try {
     }
     R.updateRequestsForSwJs = swRequests.length;
 
-    // Network off: the page, its files and its code must still come up from the caches.
-    await context.setOffline(true);
+    // Network off for this one page (not the whole context: that also reaches the worker's own target): the page,
+    // its files and its code must still come up from the caches.
     try {
-      const page = await context.newPage();
-      await page.goto(url, { waitUntil: "commit" });
+      const page = await within(context.newPage(), 20_000, "opening a page");
+      const net = await within(context.newCDPSession(page), 10_000, "attaching to the page");
+      await within(net.send("Network.enable"), 10_000, "Network.enable");
+      await within(net.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 }), 10_000, "going offline");
+      await within(page.goto(url, { waitUntil: "commit" }), 20_000, "the offline navigation");
       await page.waitForFunction(() => window.__perf !== undefined && /^[0-9a-f]{7}$/.test((document.getElementById("map-build") || {}).textContent || ""), null, { timeout: 15_000 });
       const nav = await page.evaluate(NAV);
       R.offline = { ...nav, title: await page.title() };
-      console.log("offline", JSON.stringify(R.offline));
-      if (nav.workerFinalRouterSource !== "cache") fail(`offline: workerFinalRouterSource is ${nav.workerFinalRouterSource}`);
-      await page.close();
+      console.log(`[${label}] offline`, JSON.stringify(R.offline));
+      if (nav.workerFinalRouterSource !== "cache") fail(`[${label}] offline: workerFinalRouterSource is ${nav.workerFinalRouterSource}`);
+      await within(page.close(), 10_000, "closing the offline page").catch(() => {});
     } catch (error) {
-      fail(`offline: the page did not open with the network off: ${error.message.split("\n")[0]}`);
+      fail(`[${label}] offline: the page did not open with the network off: ${error.message.split("\n")[0]}`);
     }
-    await context.setOffline(false);
   } else fail(`unknown open test "${mode}"`);
-  await context.close();
+  await within(context.close(), 15_000, "closing the context").catch(() => {});
 } catch (error) {
   fail(`Chromium check (${label}): ${error.message.split("\n")[0]}`);
 }
-await browser.close();
+await within(browser.close(), 15_000, "closing Chromium").catch(() => {});
 }
 await chromiumPass("default", [], false);
 await chromiumPass("warmup-off", [WARMUP_OFF], true);
@@ -207,7 +212,7 @@ await chromiumPass("warmup-off", [WARMUP_OFF], true);
     report.webkit.error = error.message.split("\n")[0];
     note(`WebKit check: ${report.webkit.error}`);
   }
-  await wk.close();
+  await within(wk.close(), 15_000, "closing WebKit").catch(() => {});
 }
 
 await writeFile(path.join(outDir, "results.json"), JSON.stringify(report, null, 2));
