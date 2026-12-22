@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
-import { plan, readCoverage, inCoverage, lonToX, latToY, districtBox, PHONE, DESKTOP, DOWNTOWN } from "../tiles/make-wide.mjs";
+import { reachesPastExtract, plan, readCoverage, inCoverage, lonToX, latToY, districtBox, PHONE, DESKTOP, DOWNTOWN } from "../tiles/make-wide.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const coverage = readCoverage();
@@ -200,8 +200,10 @@ test("zoom 11: the area holds every ordinary zoom 11 tile, only the missing tile
   const { outerList } = plan(coverage);
   assert.ok(outerList.length > 0 && outerList.every((t) => t.z === 11));
   for (const [y, runs] of coverage[11]) for (const [a, b] of runs) for (let x = a; x <= b; x++) assert.ok(inCoverage(zooms[11], x, y), `11/${x}/${y}`);
-  for (const t of outerList) { assert.ok(!inCoverage(coverage[11], t.x, t.y), `11/${t.x}/${t.y} is already ordinary`); assert.ok(inCoverage(zooms[11], t.x, t.y)); }
-  assert.equal(outerList.length + p.zoom11.alreadyInTheOrdinarySet, p.zoom11.tiles);
+  // drawn: the tiles the ordinary set lacks, and the ordinary ones that reach past its extract (black where the data ran out)
+  for (const t of outerList) { assert.ok(inCoverage(zooms[11], t.x, t.y)); if (inCoverage(coverage[11], t.x, t.y)) assert.ok(reachesPastExtract(11, t.x, t.y), `11/${t.x}/${t.y} is ordinary and well inside the extract`); }
+  assert.equal(outerList.length, p.zoom11.added + p.zoom11.redrawnAtTheEdge);
+  for (const [y, runs] of coverage[11]) for (const [a, b] of runs) for (let x = a; x <= b; x++) if (!reachesPastExtract(11, x, y)) assert.ok(!outerList.some((t) => t.x === x && t.y === y), `11/${x}/${y} must stay as it is`);
   const d = districtBox(coverage, 11);
   for (let cx = d.x0; cx <= d.x1; cx += 0.25) for (let cy = d.y0; cy <= d.y1; cy += 0.25) for (const [w, h] of [[PHONE.w, PHONE.h], [PHONE.h, PHONE.w]]) for (const [x, y] of tilesShown(cx, cy, 11, w, h)) assert.ok(inCoverage(zooms[11], x, y), `zoom 11: tile ${x}/${y} missing for a ${w}x${h} screen centred at ${cx},${cy}`);
 });

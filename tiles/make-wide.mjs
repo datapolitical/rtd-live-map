@@ -24,6 +24,11 @@ export const WIDE_ZOOMS = [9, 10];
 // Zoom 11: only the tiles the ordinary set lacks are drawn (wide-list-11.json), in the ordinary dark palette, so the district's own
 // zoom 11 tiles are not touched and the new ones meet them without a seam. wide.json names the whole rectangle (it contains the ordinary tiles).
 export const OUTER_ZOOMS = [11];
+// The ordinary set was drawn from an extract of this box (the tiles workflow's EXTRACT_BBOX: west, south, east, north): an
+// ordinary tile that reaches past it (a quarter tile of label padding counted) has black where the data ran out, so it is
+// drawn again from the wide extract with the added tiles. Tiles well inside the box are not touched.
+export const DISTRICT_EXTRACT = [-105.36, 39.44, -104.54, 40.16];
+export const reachesPastExtract = (z, x, y, pad = 0.25) => xToLon(x - pad, z) < DISTRICT_EXTRACT[0] || xToLon(x + 1 + pad, z) > DISTRICT_EXTRACT[2] || yToLat(y + 1 + pad, z) < DISTRICT_EXTRACT[1] || yToLat(y - pad, z) > DISTRICT_EXTRACT[3];
 
 // The dark wide tiles (zoom 9 and 10 only) are drawn on a dark gray land, #131416, so the map does not end in black blocks
 // on the page's lighter ground (--map-ground, #222326) where tiles stop, and without the jump to black land at zoom 11.
@@ -102,8 +107,8 @@ export function plan(coverage = readCoverage()) {
     areas[z] = a;
     for (const t of tilesOf(coverage[z] || [])) if (t.x < a.x0 || t.x > a.x1 || t.y < a.y0 || t.y > a.y1) throw new Error(`ordinary tile ${z}/${t.x}/${t.y} lies outside the wide area`);
     zooms[z] = rowsOf(a);
-    for (const t of tilesOf(zooms[z])) if (!inCoverage(coverage[z], t.x, t.y)) outerList.push({ z, x: t.x, y: t.y });
-    outer[z] = { x: [a.x0, a.x1], y: [a.y0, a.y1], tiles: count(a), alreadyInTheOrdinarySet: tilesOf(coverage[z] || []).length, added: outerList.filter((t) => t.z === z).length };
+    for (const t of tilesOf(zooms[z])) if (!inCoverage(coverage[z], t.x, t.y) || reachesPastExtract(z, t.x, t.y)) outerList.push({ z, x: t.x, y: t.y });
+    outer[z] = { x: [a.x0, a.x1], y: [a.y0, a.y1], tiles: count(a), alreadyInTheOrdinarySet: tilesOf(coverage[z] || []).length, added: count(a) - tilesOf(coverage[z] || []).length, drawn: outerList.filter((t) => t.z === z).length, redrawnAtTheEdge: outerList.filter((t) => t.z === z && inCoverage(coverage[z], t.x, t.y)).length };
   }
   const list = [];
   for (const z of WIDE_ZOOMS) for (const t of tilesOf(zooms[z])) list.push({ z, x: t.x, y: t.y });
