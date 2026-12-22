@@ -86,18 +86,47 @@ const none = await serve(dist, { hide: /(z17-|index17|-17\.json)/ });
   check("no page errors without the asset", s.errors.length === 0, s.errors.slice(0, 2).join("; "));
   await s.browser.close();
 }
-// 4: pictures, WebKit
+// 4: pictures, WebKit, with and without zoom 17 (the layer must be on top, so the two differ), and the stacking
 const ZS = [16.4, 16.6, 17, 17.5, 18];
+const shots = {};
 for (const scheme of ["dark", "light"]) {
-  for (const [label, center, srv, name] of [["mid", MID, full, ""], ["edge", EDGE, full, ""], ["mid", MID, none, "-no17"]]) {
+  for (const [label, center, srv, name] of [["mid", MID, full, ""], ["edge", EDGE, full, ""], ["mid", MID, none, "-no17"], ["edge", EDGE, none, "-no17"]]) {
     const s = await open(webkit, srv.origin, scheme, center);
     for (const z of ZS) {
       if (name && ![16.6, 17, 17.5].includes(z)) continue;
       await view(s.page, center, z); await settle(s.page);
-      await s.page.screenshot({ path: path.join(outDir, `${scheme}-${label}${name}-z${z}.png`) });
+      const buf = await s.page.screenshot({ path: path.join(outDir, `${scheme}-${label}${name}-z${z}.png`) });
+      shots[`${scheme}-${label}${name}-z${z}`] = buf;
+      if (!name && label === "mid" && z === 17) {
+        const st = await s.page.evaluate(() => [...document.querySelectorAll(".leaflet-layer")].map((l) => ({ z: Number(l.style.zIndex) || 0, imgs: l.querySelectorAll("img").length, z17: [...l.querySelectorAll("img")].some((i) => (i.getAttribute("src") || "").startsWith("blob:") && i.naturalWidth === 512) })));
+        const l17 = st.find((l) => l.z17), l16 = st.find((l) => !l.z17 && l.imgs);
+        check(`${scheme}: the zoom 17 layer stacks above the zoom 16 layer`, !!l17 && !!l16 && l17.z > l16.z, JSON.stringify(st));
+        const broken = await s.page.evaluate(() => [...document.querySelectorAll(".leaflet-layer img")].filter((i) => i.getAttribute("src") && (!i.complete || i.naturalWidth === 0)).length);
+        check(`${scheme}: no tile picture is broken in WebKit`, broken === 0, `${broken} broken`);
+      }
     }
     await s.browser.close();
   }
+}
+// grey-level mean absolute difference over the map area only (not the top pill or the bottom-right buttons and the status bar)
+const diff = async (a, b) => {
+  const reg = { left: 0, top: 140, width: 700, height: 1200 };
+  const ra = await sharp(a).extract(reg).greyscale().raw().toBuffer(), rb = await sharp(b).extract(reg).greyscale().raw().toBuffer();
+  let sum = 0, big = 0; for (let i = 0; i < ra.length; i++) { const d = Math.abs(ra[i] - rb[i]); sum += d; if (d > 40) big++; }
+  return { mean: sum / ra.length, big: big / ra.length };
+};
+for (const scheme of ["dark", "light"]) for (const label of ["mid", "edge"]) for (const z of [16.6, 17, 17.5]) {
+  const d = await diff(shots[`${scheme}-${label}-z${z}`], shots[`${scheme}-${label}-no17-z${z}`]);
+  check(`${scheme} ${label} z${z}: the view with zoom 17 differs clearly from the view without`, d.mean > 1 && d.big > 0.005, `mean ${d.mean.toFixed(2)}, share of pixels changed a lot ${(d.big * 100).toFixed(2)}%`);
+}
+// crossing 16.5 in either direction: the picture changes in detail, not in layout (mean difference stays small)
+for (const scheme of ["dark", "light"]) {
+  const s = await open(webkit, full.origin, scheme, MID);
+  const seq = [16.4, 16.49, 16.51, 16.6, 16.51, 16.49], got = [];
+  for (const z of seq) { await view(s.page, MID, z); await settle(s.page); got.push(await s.page.screenshot()); }
+  await s.browser.close();
+  const up = await diff(got[1], got[2]), down = await diff(got[4], got[5]);
+  check(`${scheme}: crossing 16.5 upward and downward changes detail, not layout`, up.mean < 14 && down.mean < 14, `up ${up.mean.toFixed(2)} (${(up.big * 100).toFixed(2)}% changed a lot), down ${down.mean.toFixed(2)} (${(down.big * 100).toFixed(2)}%)`);
 }
 await full.close(); await none.close();
 fs.writeFileSync(path.join(outDir, "results.json"), JSON.stringify(results, null, 1));

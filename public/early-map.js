@@ -128,6 +128,7 @@ window.__rtdTiles = function (L, map) {
   // file, never cached) names the current one: if it differs, switch the tiles to it without a reload, and ask the
   // helper to fetch the current page so the next open is current too. Runs shortly after the start and when a tile fails.
   var checkedAt = 0, checking = false;
+  var layer17 = null; // the zoom 17 layer, when the deploy has the packed tiles (set below)
   function heal() {
     var now = Date.now();
     if (checking || now - checkedAt < 10000) return;
@@ -142,6 +143,7 @@ window.__rtdTiles = function (L, map) {
       healed = true; readers[""] = null; readers["-17"] = null;
       if (versionMeta) versionMeta.content = current;
       layer.redraw();
+      if (layer17) layer17.redraw();
       try { navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.update(); }).catch(function () {}); } catch (_) { /* no helper */ }
     }).catch(function () {}).then(function () { checking = false; });
   }
@@ -205,7 +207,8 @@ window.__rtdTiles = function (L, map) {
         this._pruneTiles();
       }
     });
-    var layer17 = new Layer17("", { minZoom: 17, minNativeZoom: 17, maxNativeZoom: 17, maxZoom: 19 }).addTo(map);
+    // zIndex 2: both layers are added to the map in this order, and with the same z-index the later one (zoom 16) would paint over this.
+    layer17 = new Layer17("", { minZoom: 17, minNativeZoom: 17, maxNativeZoom: 17, maxZoom: 19, zIndex: 2 }).addTo(map);
     var change17 = function () { layer17.redraw(); };
     if (dark.addEventListener) dark.addEventListener("change", change17); else if (dark.addListener) dark.addListener(change17);
   }

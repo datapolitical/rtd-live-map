@@ -1,0 +1,60 @@
+name: z17-ci
+# Temporary, branch-only (zoom-17): builds the site with the packed zoom 17 tiles of an earlier run, runs the zoom 17 checks and
+# pictures against the earlier layer code (they must fail) and the current code. Publishes nothing.
+on:
+  push:
+    branches: [zoom-17]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: tiles-17
+          path: art17
+          run-id: 51057383778
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: list17
+          path: art-list
+          run-id: 51057383778
+          github-token: ${{ github.token }}
+      - name: Build the site with the current tiles (read only) and zoom 17
+        run: |
+          COMMIT_SHA=z17 node scripts/build.mjs
+          TILES17_TAR=art17/tiles-17.tar scripts/fetch-tiles.sh dist
+          node scripts/inject-tile-index.mjs dist
+          cp -r dist dist-old
+          git show ae574ac:public/early-map.js > "$(ls dist-old/early-map*.js | head -1)"
+          { echo "z17 files: $(find dist/tiles/pm -name 'z17-*' | wc -l)"; echo "deploy files: $(find dist -type f | wc -l)"; ls -l art17; } | tee counts17.txt
+      - name: Install the browsers
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1 sharp@0.33
+          npx playwright install --with-deps chromium webkit
+      - name: Checks against the earlier layer code (they must fail)
+        run: node scripts/z17-check.mjs dist-old art-list/list17.json pics-old | tee check17-old.log || true
+      - name: Checks and pictures
+        run: node scripts/z17-check.mjs dist art-list/list17.json pics17 | tee check17.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: z17-pics
+          path: |
+            pics17/
+            pics-old/
+            counts17.txt
+            check17.log
+            check17-old.log
