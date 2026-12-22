@@ -242,6 +242,8 @@ const map = window.__earlyMap || L.map("map", {
   minZoom: 9
 }).setView(initialCenter, initialZoom);
 if (!window.__earlyMap) performance.mark("map-created");
+// The "Leaflet |" prefix is optional; dropping it leaves room for the status strip beside the OSM credit.
+map.attributionControl.setPrefix(false);
 
 // The zoom level, shown first in the bottom bar: z15, or z14.5 when the zoom is fractional.
 const zoomLabel = () => {
@@ -498,16 +500,6 @@ if (TOUCH_DEVICE) {
   }, { passive: true, capture: true });
 }
 
-// Pins the status bar's right edge to Leaflet's attribution so the two share the bottom row.
-function alignStatusToAttribution() {
-  const attribution = map.getContainer().querySelector(".leaflet-control-attribution");
-  if (!attribution) return;
-  const mapRect = map.getContainer().getBoundingClientRect();
-  const attributionRect = attribution.getBoundingClientRect();
-  statusEl.style.left = `${Math.max(0, Math.ceil(mapRect.left))}px`;
-  statusEl.style.right = `${Math.max(0, Math.ceil(mapRect.right - attributionRect.left))}px`;
-}
-
 // Dynamic browser bars can change a phone's visible viewport without a
 // conventional window resize. The CSS page uses `dvh` to follow that space;
 // Leaflet still needs to be told that its container changed so its tiles and
@@ -518,7 +510,6 @@ function syncMapViewport() {
   viewportSyncFrame = requestAnimationFrame(() => {
     viewportSyncFrame = null;
     map.invalidateSize();
-    alignStatusToAttribution();
     renderStatus();
   });
 }
@@ -556,8 +547,6 @@ function loadFonts() {
     if (performance.getEntriesByName("tiles-loaded").length || waited >= 12_000) { clearInterval(waitForTiles); loadFonts(); }
   }, 250);
 }
-
-requestAnimationFrame(alignStatusToAttribution);
 
 let routeNames = new Map(); // the relay's route table: names, mode, aliases
 const longNameOf = (routeId) => routeLongName(routeId, routeNames);
