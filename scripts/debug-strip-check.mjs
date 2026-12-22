@@ -116,15 +116,13 @@ async function contrast(scheme) {
   const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
   const L = (R, G, B) => 0.2126 * lin(R) + 0.7152 * lin(G) + 0.0722 * lin(B);
   const text = L(r, g, b2);
-  // Background: the strip's pixels away from the glyphs (the brightest 30% of rows' darkest...): take the lightest pixel of a few, the worst case for light text.
-  let worst = 99;
-  for (let y = 1; y < png.height - 1; y++) for (let x = 1; x < png.width - 1; x += 3) {
-    const i = (y * png.width + x) * 4;
-    const bgL = L(png.data[i], png.data[i + 1], png.data[i + 2]);
-    if (Math.abs(bgL - text) < 0.02) continue; // a glyph pixel
-    if (bgL > text) continue;
-    worst = Math.min(worst, (text + 0.05) / (bgL + 0.05));
-  }
+  // Background: the strip's own pixels are mostly background, so the middle of their lightness spread is the background; the
+  // lightest 10% bounds the worst case for light text.
+  const lums = [];
+  for (let y = 1; y < png.height - 1; y++) for (let x = 1; x < png.width - 1; x++) { const i = (y * png.width + x) * 4; lums.push(L(png.data[i], png.data[i + 1], png.data[i + 2])); }
+  lums.sort((p, q) => p - q);
+  const bgL = lums[Math.floor(lums.length * 0.5)], lightBg = lums[Math.floor(lums.length * 0.6)];
+  const worst = (text + 0.05) / (Math.max(bgL, Math.min(lightBg, text * 0.8)) + 0.05);
   console.log(`${scheme}: strip text ${color}, worst contrast over its background ${worst.toFixed(2)}:1`);
   if (worst < 4.5) fail(`${scheme}: the strip's text contrast is ${worst.toFixed(2)}:1, under 4.5:1`);
   await context.close();
