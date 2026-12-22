@@ -23,7 +23,8 @@ const coverage = JSON.parse(coverageText.slice(coverageText.indexOf("{"), covera
 const [extractFile, fontsDir, outDir, stopsFile] = process.argv.slice(2).map((p) => path.resolve(p));
 const stops = JSON.parse(fs.readFileSync(stopsFile, "utf8"));
 const stopsGeoJson = JSON.stringify({ type: "FeatureCollection", features: stops.bus.map((c) => ({ type: "Feature", properties: { kind: "bus" }, geometry: { type: "Point", coordinates: c } })) });
-const SMOOTH_PX = +(process.env.SMOOTH_PX ?? 12); // 0: no smoothing (old style); a data tile unit is 1/8 CSS px
+const Z17_TEXT = +(process.env.Z17_TEXT ?? 1.5); // zoom 17 (Z17=1): text size relative to zoom 16
+const SMOOTH_PX = +(process.env.SMOOTH_PX ?? 12) * (process.env.Z17 === "1" ? Z17_TEXT : 1); // 0: no smoothing (old style); a data tile unit is 1/8 CSS px
 const META = 4, PAD = 64, TILE = 256, DPR = 2;
 const STYLES = (process.env.STYLES || "dark,light").split(",");
 const [shardIndex, shardCount] = (process.env.SHARD || "0/1").split("/").map(Number);
@@ -123,6 +124,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
+const labelSeen = {};
 const stats = {}; // stats[style][z] = {n, bytes}
 const bump = (style, zoom, bytes) => { const s = ((stats[style] ||= {})[zoom] ||= { n: 0, bytes: 0 }); s.n++; s.bytes += bytes; };
 const encode = (tile) => tile.clone().webp({ quality: 80, effort: 5, smartSubsample: true }).toBuffer();
@@ -138,13 +140,20 @@ async function renderCombo(styleName, dpr = DPR) {
   await page.goto(origin + "/");
   // "var-<id>" is a dark-map variant (tiles/variants.mjs): the dark style with a changed palette.
   const variant = styleName.startsWith("var-") ? variantPalette(styleName.slice(4)) : styleName === "dark" ? wideDark : null;
-  const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json`, smoothLabels: SMOOTH_PX > 0, forZoom17: process.env.Z17 === "1" });
+  const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json`, smoothLabels: SMOOTH_PX > 0, forZoom17: process.env.Z17 === "1", textScale17: Z17_TEXT });
   await page.evaluate(([s, n]) => window.setup(s, n), [style, size]);
   let done = 0;
   for (const meta of metas.values()) {
     const lng = x2lon(meta.mx * META + META / 2, meta.z);
     const lat = y2lat(meta.my * META + META / 2, meta.z);
     await page.evaluate(([a, b, c]) => window.view(a, b, c), [lng, lat, meta.z - 1]);
+    if (process.env.LABEL_REPORT) {
+      const seen = await page.evaluate(() => {
+        const ids = map.getStyle().layers.filter((l) => l.type === "symbol" && l.layout && l.layout["text-field"] !== undefined && l.id !== "parking").map((l) => l.id);
+        return map.queryRenderedFeatures(undefined, { layers: ids }).map((f) => f.layer.id + "|" + (f.properties.name || f.properties.ref));
+      });
+      (labelSeen[styleName] ||= []).push(...seen.map((x) => `${meta.z}|${meta.mx},${meta.my}|${x}`));
+    }
     const shot = await page.screenshot({ type: "png" });
     const img = sharp(shot);
     for (const t of meta.tiles) {
@@ -168,6 +177,7 @@ async function renderCombo(styleName, dpr = DPR) {
 await Promise.all(STYLES.map((s) => renderCombo(s)));
 await browser.close();
 server.close();
+if (process.env.LABEL_REPORT) fs.writeFileSync(path.join(outDir, `labels-${shardIndex}.json`), JSON.stringify(labelSeen));
 const renderSeconds = Math.round((Date.now() - started) / 1000);
 
 const metrics = { renderSeconds, tilesInCoverage: wanted.length, dataTilesServed: served, dataTilesMissing: missing, avgBytesByStyleZoom: Object.fromEntries(Object.entries(stats).map(([st, byZ]) => [st, Object.fromEntries(Object.entries(byZ).map(([z, v]) => [z, Math.round(v.bytes / v.n)]))])) };

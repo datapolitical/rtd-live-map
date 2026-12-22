@@ -74,7 +74,18 @@ test("the zoom 17 style differs from the ordinary one only where the zoom 16 loo
   for (const name of ["dark", "light"]) {
     const a = makeStyle(name, urls), b = makeStyle(name, { ...urls, forZoom17: true });
     const diff = a.layers.filter((l, i) => JSON.stringify(l) !== JSON.stringify(b.layers[i])).map((l) => l.id);
-    assert.deepEqual(diff, name === "dark" ? ["paths", "bus-stops"] : ["bus-stops"]);
+    const TEXT = ["places", "neighbourhoods", "poi-nature", "poi-major", "street-names-local", "street-names-collector", "street-names-arterial", "road-refs", "water-names"];
+    assert.deepEqual(diff, [...(name === "dark" ? ["paths"] : []), "bus-stops", ...TEXT]);
+    // all text 1.5 times larger (halo, spacing and padding with it), the parking "P" and the lines untouched; scale 1 changes nothing of the text
+    const c = makeStyle(name, { ...urls, forZoom17: true, textScale17: 1 });
+    assert.deepEqual(c.layers.filter((l, i) => JSON.stringify(l) !== JSON.stringify(a.layers[i])).map((l) => l.id), name === "dark" ? ["paths", "bus-stops"] : ["bus-stops"]);
+    for (const id of TEXT) {
+      const la = a.layers.find((l) => l.id === id), lb = b.layers.find((l) => l.id === id);
+      assert.ok(Math.abs(lb.layout["text-size"] - la.layout["text-size"] * 1.5) < 0.01, id + " text size");
+      assert.ok(Math.abs(lb.paint["text-halo-width"] - la.paint["text-halo-width"] * 1.5) < 0.01, id + " halo");
+      assert.equal(lb.layout["text-max-angle"], la.layout["text-max-angle"]);
+    }
+    assert.deepEqual(a.layers.find((l) => l.id === "parking"), b.layers.find((l) => l.id === "parking"));
     const stops = b.layers.find((l) => l.id === "bus-stops").paint["circle-radius"];
     const pairs = stops.slice(3); // zoom, radius, zoom, radius ... in MapLibre zooms (Leaflet zoom - 1)
     assert.equal(pairs[pairs.length - 1], pairs[3], "the radius at the last stop equals the radius at zoom 16");

@@ -59,7 +59,7 @@ PALETTES.dark = {
   labelRoad: "#d4d4d4", labelHighway: "#d4d4d4", labelScale: 0.87
 };
 
-export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette, smoothLabels, forZoom17 }) {
+export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette, smoothLabels, forZoom17, textScale17 = 1.5 }) {
   // forZoom17: the style for the zoom 17 tiles (tiles-17.tar). Same map as zoom 16, no new kinds of detail: bus stops keep their
   // zoom 16 size and the dark map's paths (which start at 17) stay out. Everything else follows from the zoom 16 style.
   // smoothLabels: the renderer adds the layers roads_labels and water_labels (tiles/smooth-labels.mjs), the same lines with
@@ -251,6 +251,17 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette, smooth
     },
     ...(stopsUrl && !c.stopsUnderNames ? [busStops] : [])
   ];
+
+  // Zoom 17 draws all its text larger (textScale17): the size, the halo, and the pixel spacing and padding that go with it. Lines,
+  // the bus stop dots, the station squares and the parking "P" keep their sizes. Zooms 10 to 16 do not pass through here.
+  if (forZoom17 && textScale17 !== 1) {
+    for (const l of layers) {
+      if (l.type !== "symbol" || !l.layout || l.layout["text-size"] === undefined || l.id === "parking") continue;
+      l.layout["text-size"] = typeof l.layout["text-size"] === "number" ? Math.round(l.layout["text-size"] * textScale17 * 100) / 100 : ["*", l.layout["text-size"], textScale17];
+      for (const k of ["symbol-spacing", "text-padding"]) if (typeof l.layout[k] === "number") l.layout[k] = Math.round(l.layout[k] * textScale17 * 100) / 100;
+      if (l.paint && typeof l.paint["text-halo-width"] === "number") l.paint["text-halo-width"] = Math.round(l.paint["text-halo-width"] * textScale17 * 100) / 100;
+    }
+  }
 
   return {
     version: 8,
