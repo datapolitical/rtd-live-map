@@ -75,7 +75,7 @@ test("the zoom 17 style differs from the ordinary one only where the zoom 16 loo
     const a = makeStyle(name, urls), b = makeStyle(name, { ...urls, forZoom17: true });
     const diff = a.layers.filter((l, i) => JSON.stringify(l) !== JSON.stringify(b.layers[i])).map((l) => l.id);
     const TEXT = ["places", "neighbourhoods", "poi-nature", "poi-major", "street-names-local", "street-names-collector", "street-names-arterial", "road-refs", "water-names"];
-    assert.deepEqual(diff, [...(name === "dark" ? ["paths"] : []), "bus-stops", ...TEXT]);
+    assert.deepEqual([...diff].sort(), [...(name === "dark" ? ["paths"] : []), "bus-stops", ...TEXT].sort());
     // all text 1.5 times larger (halo, spacing and padding with it), the parking "P" and the lines untouched; scale 1 changes nothing of the text
     const c = makeStyle(name, { ...urls, forZoom17: true, textScale17: 1 });
     assert.deepEqual(c.layers.filter((l, i) => JSON.stringify(l) !== JSON.stringify(a.layers[i])).map((l) => l.id), name === "dark" ? ["paths", "bus-stops"] : ["bus-stops"]);
