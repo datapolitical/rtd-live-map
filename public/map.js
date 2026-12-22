@@ -1568,7 +1568,47 @@ function renderHubStrip(vehicles, assignments) {
   if (stripHtml !== hubStripHtml) mapHubStrip.innerHTML = hubStripHtml = stripHtml; // left alone when unchanged, so a tap is never swallowed
   mapHubStrip.classList.toggle("map-hub-strip-picked", pickedHub !== null);
   mapHubStrip.hidden = sections.length === 0;
+  fitHubRows(); // same task as the redraw, before anything is painted: no flicker
 }
+
+// The one-row list of a station shows only the badges that fit whole, then "+N" for the rest, so the badges shown plus N
+// are always the number beside the station's name. Tapping "+N" (anywhere on the box) opens the full list, which shows every
+// vehicle and no "+N". Measured once per row per render, and again when the bar's width changes (resize, rotation) or the
+// fonts arrive (a row is only touched when its width changed or it is new). It starts from the full row each time.
+const HUB_ROW_GAP_PX = 3;
+function fitHubRows() {
+  const moreWidths = new Map(); // digits of N -> width of the "+N" badge (the same for every row)
+  for (const row of mapHubStrip.querySelectorAll(".map-hub-vehicles")) {
+    const fitKey = `${row.clientWidth}|${pickedHub === null}`;
+    if (row.dataset.fit === fitKey) continue; // unchanged since it was fitted: left alone, so a tap on "+N" is never swallowed
+    row.dataset.fit = fitKey;
+    row.querySelector(".map-hub-more")?.remove();
+    const items = [...row.querySelectorAll(".map-hub-vehicle")];
+    for (const item of items) item.classList.remove("map-hub-vehicle-over");
+    if (pickedHub !== null || !items.length) continue; // the opened list shows everything
+    const room = row.clientWidth;
+    const widths = items.map((item) => item.offsetWidth);
+    if (widths.reduce((a, b) => a + b, 0) + HUB_ROW_GAP_PX * (items.length - 1) <= room + 0.5) continue; // all of them fit
+    const more = document.createElement("span");
+    more.className = "map-hub-more";
+    more.setAttribute("role", "button");
+    row.append(more);
+    const moreWidth = (n) => {
+      const digits = String(n).length;
+      if (!moreWidths.has(digits)) { more.textContent = `+${"8".repeat(digits)}`; moreWidths.set(digits, more.offsetWidth); }
+      return moreWidths.get(digits);
+    };
+    let keep = items.length - 1;
+    let used = widths.slice(0, keep).reduce((a, b) => a + b, 0) + HUB_ROW_GAP_PX * keep;
+    while (keep > 0 && used + moreWidth(items.length - keep) > room + 0.5) { keep--; used -= widths[keep] + HUB_ROW_GAP_PX; }
+    const left = items.length - keep;
+    more.textContent = `+${left}`;
+    more.setAttribute("aria-label", `${left} more vehicle${left === 1 ? "" : "s"}`);
+    for (let i = keep; i < items.length; i++) items[i].classList.add("map-hub-vehicle-over");
+  }
+}
+if (window.ResizeObserver) new ResizeObserver(() => fitHubRows()).observe(mapHubStrip);
+document.fonts?.ready.then(() => { for (const row of mapHubStrip.querySelectorAll(".map-hub-vehicles")) delete row.dataset.fit; fitHubRows(); });
 
 // Vehicles report their true position, always — nothing here nudges a badge
 // away from where it actually is. What it does instead is decide which
