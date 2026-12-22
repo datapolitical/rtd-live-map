@@ -21,7 +21,7 @@ export function hubEscape(value) {
 // --- Connection status --------------------------------------------------------
 
 /**
- * The bottom bar's words: how long ago the relay last updated, or "Reconnecting…" while the
+ * The bottom bar's words: how long ago the relay last updated, or "Retrying…" while the
  * socket is down. The vehicle count is never drawn; `title` carries the full text, with the
  * count, for hover and screen readers.
  */
@@ -37,7 +37,7 @@ export function statusPill({ ageSeconds, socketDown = false, shown = 0, total = 
   // Messages are arriving but the vehicles in them are old (RTD's data, not the connection): say how old.
   const oldData = !socketDown && Number.isFinite(dataAge) && dataAge > OLD_DATA_S;
   const old = oldData ? dataOldWords(dataAge) : "";
-  const text = socketDown ? "Reconnecting…" : old ? old : short || "Waiting for data…";
+  const text = socketDown ? "Retrying…" : old ? old : short || "Waiting…";
   const title = `${counts}${socketDown ? " · reconnecting" : ""}${old ? ` · vehicle data ${old}` : ""}${age ? ` · ${age}` : ""}`;
   return { text, title, state: socketDown || old ? "error" : "" };
 }

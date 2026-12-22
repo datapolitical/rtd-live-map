@@ -163,7 +163,7 @@ await scenario("state-fails", { byConn: { 2: (ws) => ws.send(JSON.stringify(snap
   await c.until(() => document.getElementById("map-status-text").textContent === "now");
   const from = (await c.barTexts()).length;
   c.push(snap(2, [row({ id: "1515", trip: "t1" })], { routes: poison }));
-  await c.until(() => document.getElementById("map-status-text").textContent === "Reconnecting…", null, 5000);
+  await c.until(() => document.getElementById("map-status-text").textContent === "Retrying…", null, 5000);
   await c.shot("reconnecting");
   await c.until(() => document.getElementById("map-status-text").textContent === "now", null, 20_000);
   c.check(c.conns.length >= 3, `expected the page to reconnect twice, saw ${c.conns.length} sockets`);
@@ -177,7 +177,7 @@ await scenario("malformed-v2", { byConn: { 2: (ws) => ws.send(JSON.stringify(sna
   await c.until(() => document.getElementById("map-status-text").textContent === "now");
   const from = (await c.barTexts()).length;
   c.push({ v: 2, kind: "snapshot", seq: 2, at: Date.now(), vehicles: { at: nowS(), list: "nope" } });
-  await c.until(() => document.getElementById("map-status-text").textContent === "Reconnecting…", null, 5000);
+  await c.until(() => document.getElementById("map-status-text").textContent === "Retrying…", null, 5000);
   await c.shot("malformed");
   await c.until(() => document.getElementById("map-status-text").textContent === "now", null, 15_000);
   c.check(c.conns.length === 2, `expected one reconnect, saw ${c.conns.length} sockets`);
@@ -190,7 +190,7 @@ await scenario("silent-socket", { byConn: { 2: (ws) => ws.close(), 3: (ws) => ws
   c.push(snap(1, [row({ id: "1515", trip: "t1" })]));
   await c.until(() => document.getElementById("map-status-text").textContent === "now");
   // Nothing more is sent: after 30 s the page replaces the socket (the second one closes at once, the third is good).
-  await c.until(() => document.getElementById("map-status-text").textContent === "Reconnecting…", null, 50_000);
+  await c.until(() => document.getElementById("map-status-text").textContent === "Retrying…", null, 50_000);
   c.check(c.conns.length >= 2, "the silent socket was not replaced");
   await c.shot("reconnecting");
   await c.until(() => document.getElementById("map-status-text").textContent === "now", null, 20_000);

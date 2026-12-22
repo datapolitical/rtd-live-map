@@ -79,13 +79,13 @@ test("status bar: old vehicle data is named, normal ones (and a clock a minute o
   assert.equal(statusPill({ ageSeconds: 2, dataAge: OLD_DATA_S, shown: 3, total: 3 }).text, "now");
   const old = statusPill({ ageSeconds: 2, dataAge: 600, shown: 3, total: 3 });
   assert.equal(old.text, "10 min old");
-  assert.ok(old.text.length <= 13, "no longer than Reconnecting…, which fits the bar at 375 px");
+  assert.ok(old.text.length <= 11, "short enough for the bar at 375 px");
   assert.equal(old.state, "error");
   assert.match(old.title, /vehicle data 10 min old/);
   assert.equal(dataOldWords(7300), "2 hr old");
   assert.equal(dataOldWords(26 * 3600), "1 day old");
   assert.equal(dataOldWords(400 * 86400), "99 days old");
-  assert.equal(statusPill({ ageSeconds: 2, dataAge: 600, socketDown: true }).text, "Reconnecting…");
+  assert.equal(statusPill({ ageSeconds: 2, dataAge: 600, socketDown: true }).text, "Retrying…");
   const reload = statusPill({ ageSeconds: 2, dataAge: 5, needsReload: true, socketDown: true, shown: 1, total: 1 });
   assert.equal(reload.text, "Reload page");
   assert.ok(reload.text.length <= 16, "fits the bar at 375 px");
@@ -149,7 +149,7 @@ test("last seen is the vehicle's own report time, not when the card opened or it
 });
 
 test("while a frame is failing the bar does not say now: with no live frame it says it is waiting", () => {
-  assert.equal(statusPill({ ageSeconds: NaN, shown: 3, total: 3 }).text, "Waiting for data…");
+  assert.equal(statusPill({ ageSeconds: NaN, shown: 3, total: 3 }).text, "Waiting…");
 });
 
 test("the selected vehicle is drawn even when the options filtered it out (a bus that parked at a garage)", () => {
