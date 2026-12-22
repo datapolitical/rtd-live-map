@@ -112,7 +112,7 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette }) {
       filter: ["all", rd, notTunnel, notLink, hasName, t.filter],
       layout: {
         "symbol-placement": "line", "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"],
-        "text-font": [tier === "local" && c.streetFontLocal ? c.streetFontLocal : t.font], "text-size": t.size + (c.labelBoost || 0), "text-letter-spacing": 0.01,
+        "text-font": [tier === "local" && c.streetFontLocal ? c.streetFontLocal : t.font], "text-size": (t.size + (c.labelBoost || 0)) * (c.labelScale || 1), "text-letter-spacing": 0.01,
         "text-padding": 1, "symbol-spacing": t.spacing, "text-max-angle": 55
       },
       paint: { "text-color": tier === "arterial" ? ["case", ["==", ["get", "kind"], "highway"], c.labelHighway, c.labelRoad] : c.labelRoad, "text-halo-color": c.halo, "text-halo-width": c.haloW || 1.5, ...(c.haloBlur ? { "text-halo-blur": c.haloBlur } : {}) }

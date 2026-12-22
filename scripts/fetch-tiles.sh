@@ -19,5 +19,10 @@ if gh release download tiles --pattern variants.tar --dir "$tmp" 2>/dev/null; th
   mkdir -p "$dist/tiles/variants"
   tar -xf "$tmp/variants.tar" -C "$dist/tiles/variants"
 fi
+# The tuner page /dark-tuner (the tuner-data workflow): vector data, MapLibre and fonts under /tuner-data/. Optional.
+if gh release download tiles --pattern tuner-data.tar --dir "$tmp" 2>/dev/null; then
+  mkdir -p "$dist/tuner-data"
+  tar -xf "$tmp/tuner-data.tar" -C "$dist/tuner-data"
+fi
 rm -rf "$tmp"
 echo "tiles: $(find "$dist/tiles" -type f | wc -l) files, $(du -sh "$dist/tiles" | cut -f1); whole deploy: $(find "$dist" -type f | wc -l) files"

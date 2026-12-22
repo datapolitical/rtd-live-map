@@ -4,20 +4,14 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PALETTES } from "./style.mjs";
+import { bright, sat } from "./color.mjs";
+export { bright, sat };
 
 export const SPOTS = [
   { name: "downtown", lat: 39.7449, lng: -104.9925 }, // 16th Street / California Station, RTD GTFS stop 34114 (39.744864, -104.992508)
   { name: "colfax", lat: 39.7400, lng: -104.9877 } // Colfax & Broadway
 ];
 export const ZOOMS = [14, 15, 16];
-
-const hex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
-const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-const out = (r, g, b) => `#${hex(r)}${hex(g)}${hex(b)}`;
-/** Brightness: every channel times k. */
-export const bright = (c, k) => { const [r, g, b] = rgb(c); return out(r * k, g * k, b * k); };
-/** Saturation: each channel moved toward the colour's gray by (1 - s). */
-export const sat = (c, s) => { const [r, g, b] = rgb(c); const y = 0.299 * r + 0.587 * g + 0.114 * b; return out(y + s * (r - y), y + s * (g - y), y + s * (b - y)); };
 
 const GROUND = ["land", "urban", "park", "wild", "water", "building", "buildingLine", "hospital", "school", "commercial", "industrial", "pedestrian", "path", "rail", "lightRail", "station", "stop"];
 const ROADS = ["motorway", "trunk", "primary", "secondary", "tertiary", "residential", "service"];

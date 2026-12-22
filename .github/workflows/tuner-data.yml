@@ -1,0 +1,81 @@
+name: tuner-data
+
+# What the page /dark-tuner needs besides its own code, for the deploy: a small Protomaps extract of central Denver (vector data,
+# zoom 0-15, one file under Cloudflare Pages' 25 MiB limit), the bus stops inside it, the self-hosted MapLibre (its CSP build,
+# so no blob worker is needed) and the glyph files of the three fonts the map style uses. The result is the asset tuner-data.tar
+# of the release "tiles"; scripts/fetch-tiles.sh puts it in the deploy under /tuner-data/. The main tile set is not touched.
+# Manual only.
+
+on:
+  workflow_dispatch:
+  # only so GitHub knows the workflow before it reaches the default branch; the job below runs on a manual start
+  pull_request:
+    paths: [".github/workflows/tuner-data.yml"]
+
+permissions:
+  contents: read
+
+env:
+  # Downtown, Capitol Hill, Colfax, City Park, Highland, the South Platte and I-25: west, south, east, north
+  TUNER_BBOX: "-105.06,39.69,-104.93,39.785"
+  MAPLIBRE: "4.7.1"
+
+jobs:
+  noop:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "nothing to build on a pull request; start this workflow by hand"
+
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cut central Denver from the Protomaps daily build
+        run: |
+          mkdir -p bin out/fonts
+          gh release download v1.31.2 --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir bin
+          tar -xzf bin/*.tar.gz -C bin pmtiles
+          ./bin/pmtiles extract "https://build.protomaps.com/$(cat tiles/DATA_DATE).pmtiles" out/denver.pmtiles --bbox="$TUNER_BBOX" --maxzoom=15
+          ls -l out/denver.pmtiles
+          size=$(stat -c %s out/denver.pmtiles)
+          [ "$size" -lt $((24 * 1024 * 1024)) ] || { echo "::error::denver.pmtiles is $size bytes: over Pages' file limit"; exit 1; }
+      - name: Bus stops inside it, from RTD's GTFS feed
+        run: |
+          mkdir -p gtfs
+          curl -fsSL --retry 3 -o gtfs.zip https://www.rtd-denver.com/files/gtfs/google_transit.zip
+          unzip -o -q gtfs.zip stops.txt routes.txt trips.txt stop_times.txt -d gtfs
+          python3 tiles/make-stops.py gtfs stops.json
+          node -e '
+            const fs = require("fs"), [w, s, e, n] = process.env.TUNER_BBOX.split(",").map(Number);
+            const stops = JSON.parse(fs.readFileSync("stops.json", "utf8")).bus.filter(([x, y]) => x >= w && x <= e && y >= s && y <= n);
+            fs.writeFileSync("out/stops.json", JSON.stringify({ type: "FeatureCollection", features: stops.map((c) => ({ type: "Feature", properties: { kind: "bus" }, geometry: { type: "Point", coordinates: c } })) }));
+            console.log("bus stops: " + stops.length);'
+      - name: MapLibre (CSP build) and the glyph files
+        run: |
+          npm pack "maplibre-gl@${MAPLIBRE}" --silent
+          mkdir mapl && tar -xzf maplibre-gl-*.tgz -C mapl
+          cp mapl/package/dist/maplibre-gl-csp.js mapl/package/dist/maplibre-gl-csp-worker.js mapl/package/dist/maplibre-gl.css out/
+          cp mapl/package/LICENSE.txt out/maplibre-LICENSE.txt
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets fonts-src
+          for font in "Noto Sans Regular" "Noto Sans Medium" "Noto Sans Italic"; do
+            mkdir -p "out/fonts/$font"
+            for range in 0-255 256-511 512-767 7680-7935 8192-8447 8448-8703; do cp "fonts-src/fonts/$font/$range.pbf" "out/fonts/$font/"; done
+          done
+          ls -l out out/fonts/*
+      - name: Pack and publish
+        run: |
+          tar -cf tuner-data.tar -C out .
+          ls -l tuner-data.tar
+          gh release view tiles >/dev/null 2>&1 || { echo "release tiles does not exist"; exit 1; }
+          gh release upload tiles tuner-data.tar --clobber

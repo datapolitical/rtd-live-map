@@ -35,6 +35,7 @@ test("every local reference in dist exists and none names an unhashed script or 
     const rel = path.relative(dist, file);
     for (const ref of refs(readFileSync(file, "utf8"))) {
       if (!/^(\/(?!\/)|\.\.?\/)/.test(ref)) continue;
+      if (ref.startsWith("/tuner-data/")) { assert.equal(rel, "dark-tuner.html", `${rel} may not use /tuner-data/ (only the tuner page loads the map library)`); continue; } // fetched into dist after the build, on the tuner page only
       const target = ref.startsWith("/") ? path.join(dist, ref) : path.join(path.dirname(file), ref);
       assert.ok(existsSync(target), `${rel} references ${ref}, which is not in dist`);
       checked++;
