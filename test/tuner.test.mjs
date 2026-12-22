@@ -15,10 +15,10 @@ test("the Before preset gives the baseline dark style byte for byte, and the lig
   assert.deepEqual(settingsToPalette(BEFORE), PALETTES.darkBaseline);
   assert.equal(JSON.stringify(settingsToStyle(BEFORE, makeStyle, urls)), JSON.stringify(makeStyle("dark", { ...urls, palette: PALETTES.darkBaseline })));
   const light = JSON.stringify(makeStyle("light", urls), null, 1);
-  assert.equal(createHash("sha256").update(light).digest("hex"), "3efe4980e712aa9d85af6ca244f680bdb03a2c07cb49cc3fb6d779fcacc7eb1a");
-  // the dark style as it was before the tuner existed: the baseline
+  assert.equal(createHash("sha256").update(light).digest("hex"), "cd8f035e67a66996ac7c73c44adcdbe8d1175d6e24cb9152ad35d1cd0a676046");
+  // the dark style as it was before the tuner existed: the baseline (hashes renewed when the street-name text-max-angle went from 55 to 30)
   const dark = JSON.stringify(makeStyle("dark", { ...urls, palette: PALETTES.darkBaseline }), null, 1);
-  assert.equal(createHash("sha256").update(dark).digest("hex"), "9959cd8d58314845081a9c0796603658a131f1b4f6a6198f6d64cbaa23cc0f69");
+  assert.equal(createHash("sha256").update(dark).digest("hex"), "e9767be838fbb45bfc1c36e73204085cab69fd75cc2dbe4ade6799f69be9b922");
 });
 
 test("the dark map that is drawn is the tuner's output for the chosen settings, layer by layer", () => {

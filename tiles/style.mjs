@@ -134,7 +134,7 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette, smooth
       layout: {
         "symbol-placement": "line", "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "name"],
         "text-font": [tier === "local" && c.streetFontLocal ? c.streetFontLocal : t.font], "text-size": (t.size + (c.labelBoost || 0)) * (c.labelScale || 1), "text-letter-spacing": 0.01,
-        "text-padding": 1, "symbol-spacing": t.spacing, "text-max-angle": +(process.env.ANGLE_STREET || 55)
+        "text-padding": 1, "symbol-spacing": t.spacing, "text-max-angle": 30
       },
       paint: { "text-color": tier === "arterial" ? ["case", ["==", ["get", "kind"], "highway"], c.labelHighway, c.labelRoad] : c.labelRoad, "text-halo-color": c.halo, "text-halo-width": c.haloW || 1.5, ...(c.haloBlur ? { "text-halo-blur": c.haloBlur } : {}) }
     };
@@ -231,13 +231,13 @@ export function makeStyle(name, { tilesUrl, glyphsUrl, stopsUrl, palette, smooth
     {
       id: "road-refs", type: "symbol", source: "pm", "source-layer": roadsLabelLayer, minzoom: z(11),
       filter: ["all", ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]], notTunnel, notLink, ["has", "ref"], ["!", ["has", "name"]]],
-      layout: { "symbol-placement": "line", "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "ref"], "text-font": ["Noto Sans Medium"], "text-size": 11.5, "text-padding": 4, "symbol-spacing": 300, "text-max-angle": +(process.env.ANGLE_REF || 30) },
+      layout: { "symbol-placement": "line", "symbol-sort-key": ["get", "min_zoom"], "text-field": ["get", "ref"], "text-font": ["Noto Sans Medium"], "text-size": 11.5, "text-padding": 4, "symbol-spacing": 300, "text-max-angle": 30 },
       paint: { "text-color": c.labelHighway, "text-halo-color": c.halo, "text-halo-width": 1.4 }
     },
     {
       id: "water-names", type: "symbol", source: "pm", "source-layer": waterLabelLayer, minzoom: z(14),
       filter: ["all", ["==", ["geometry-type"], "LineString"], hasName, ["in", ["get", "kind"], ["literal", ["river", "stream", "canal"]]]],
-      layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-letter-spacing": 0.05, "symbol-spacing": 300, "text-padding": 1, "text-max-angle": +(process.env.ANGLE_WATER || 45) },
+      layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 11, "text-letter-spacing": 0.05, "symbol-spacing": 300, "text-padding": 1, "text-max-angle": 30 },
       paint: { "text-color": c.waterLabel, "text-halo-color": c.haloSoft, "text-halo-width": 1.3 }
     },
     // Stops: rail stations are squares (drawn by the renderer's styleimagemissing hook), no names. Placed last; the bus

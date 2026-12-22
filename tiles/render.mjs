@@ -123,7 +123,6 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
-const labelSeen = {};
 const stats = {}; // stats[style][z] = {n, bytes}
 const bump = (style, zoom, bytes) => { const s = ((stats[style] ||= {})[zoom] ||= { n: 0, bytes: 0 }); s.n++; s.bytes += bytes; };
 const encode = (tile) => tile.clone().webp({ quality: 80, effort: 5, smartSubsample: true }).toBuffer();
@@ -146,13 +145,6 @@ async function renderCombo(styleName, dpr = DPR) {
     const lng = x2lon(meta.mx * META + META / 2, meta.z);
     const lat = y2lat(meta.my * META + META / 2, meta.z);
     await page.evaluate(([a, b, c]) => window.view(a, b, c), [lng, lat, meta.z - 1]);
-    if (process.env.LABEL_REPORT) {
-      const seen = await page.evaluate(() => {
-        const ids = map.getStyle().layers.filter((l) => /^(street-names-|road-refs|water-names)/.test(l.id)).map((l) => l.id);
-        return map.queryRenderedFeatures(undefined, { layers: ids }).map((f) => f.layer.id + "|" + (f.properties.name || f.properties.ref));
-      });
-      (labelSeen[styleName] ||= []).push(...seen.map((x) => `${meta.z}|${x}`));
-    }
     const shot = await page.screenshot({ type: "png" });
     const img = sharp(shot);
     for (const t of meta.tiles) {
@@ -176,7 +168,6 @@ async function renderCombo(styleName, dpr = DPR) {
 await Promise.all(STYLES.map((s) => renderCombo(s)));
 await browser.close();
 server.close();
-if (process.env.LABEL_REPORT) fs.writeFileSync(path.join(outDir, `labels-${shardIndex}.json`), JSON.stringify(Object.fromEntries(Object.entries(labelSeen).map(([k, v]) => [k, Object.entries(v.reduce((m, x) => ((m[x] = (m[x] || 0) + 1), m), {}))]))));
 const renderSeconds = Math.round((Date.now() - started) / 1000);
 
 const metrics = { renderSeconds, tilesInCoverage: wanted.length, dataTilesServed: served, dataTilesMissing: missing, avgBytesByStyleZoom: Object.fromEntries(Object.entries(stats).map(([st, byZ]) => [st, Object.fromEntries(Object.entries(byZ).map(([z, v]) => [z, Math.round(v.bytes / v.n)]))])) };
