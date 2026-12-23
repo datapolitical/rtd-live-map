@@ -25,7 +25,7 @@ let step = "start";
 const at = (name) => { step = name; console.log("step: " + name); };
 setTimeout(() => { console.log(`FAIL: the check stalled at "${step}"`); process.exit(1); }, 9 * 60_000).unref();
 
-const WIDE_ID = "22291"; // stops whose photos are wide and tall (a real wide picture, a real portrait one)
+const WIDE_ID = "26149"; // stops whose photos are wide and tall (a real wide picture, a real portrait one)
 const TALL_ID = "21181";
 const photoFile = JSON.parse(fs.readFileSync(new URL("../public/stop-photos.json", import.meta.url), "utf8"));
 const places = JSON.parse(fs.readFileSync(new URL("../public/near-stops.json", import.meta.url), "utf8")).groups;

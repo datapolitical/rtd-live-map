@@ -27,7 +27,7 @@ export function photoFor(list, stopId) {
 
 /** The single line under the photo: the stop's name and which way vehicles there travel. */
 export function captionFor(photo) {
-  return photo.dir ? `${photo.name} · vehicles here travel ${photo.dir}` : photo.name;
+  return photo.dir ? `${photo.name} · heading ${photo.dir}` : photo.name;
 }
 
 /**

@@ -34,7 +34,7 @@ test("the photo list: anything that is not the format is refused", () => {
 });
 
 test("the caption is one short line: name, then the way vehicles travel when RTD names one", () => {
-  assert.equal(captionFor(photoFor(list, "100")), "Main St & 1st Ave · vehicles here travel west");
+  assert.equal(captionFor(photoFor(list, "100")), "Main St & 1st Ave · heading west");
   assert.equal(captionFor(photoFor(list, "200")), "Main St & 2nd Ave");
 });
 
