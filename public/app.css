@@ -1744,3 +1744,71 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 .map-find-chip-clear:active {
   color: var(--text-bright);
 }
+
+/* Arrival minutes: a small gold bubble off the badge's top-right corner ("4m", "now"), the direction
+   tip turning gold; a slow glow at two minutes or less. Only on buses with a real prediction. */
+.arr-coming {
+  --gold: #ffd43b;
+  --gold-hi: #fff1a8;
+}
+
+.arr-coming .vehicle-direction-bulge::before {
+  background: var(--gold);
+}
+
+.arr-dot {
+  position: absolute;
+  z-index: 2;
+  top: calc(-9px * var(--bus-scale, 1));
+  right: calc(-8px * var(--bus-scale, 1));
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-width: calc(16px * var(--bus-scale, 1));
+  height: calc(16px * var(--bus-scale, 1));
+  padding: 0 calc(3px * var(--bus-scale, 1));
+  background: var(--gold);
+  color: #0b0a09;
+  border: calc(1.5px * var(--bus-scale, 1)) solid #0b0a09;
+  border-radius: calc(9px * var(--bus-scale, 1));
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-size: calc(10.5px * var(--bus-scale, 1));
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.arr-soon .vehicle-direction-bulge {
+  animation: arr-tip-glow 2.6s ease-in-out infinite;
+}
+
+.arr-soon .vehicle-direction-bulge::before {
+  animation: arr-tip-fill 2.6s ease-in-out infinite;
+}
+
+@keyframes arr-tip-glow {
+  0%, 100% { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+  50% { filter: drop-shadow(0 0 5px rgba(255, 212, 59, 1)) drop-shadow(0 0 9px rgba(255, 212, 59, 0.8)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+}
+
+@keyframes arr-tip-fill {
+  0%, 100% { background: var(--gold); }
+  50% { background: var(--gold-hi); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arr-soon .vehicle-direction-bulge,
+  .arr-soon .vehicle-direction-bulge::before {
+    animation: none;
+  }
+
+  .arr-soon .vehicle-direction-bulge {
+    filter: drop-shadow(0 0 5px rgba(255, 212, 59, 1)) drop-shadow(0 0 8px rgba(255, 212, 59, 0.7)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  }
+
+  .arr-soon .vehicle-direction-bulge::before {
+    background: var(--gold-hi);
+  }
+}

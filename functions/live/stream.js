@@ -17,10 +17,12 @@ export function onRequest({ request, env }) {
   if (!env.LIVE_ROOM) return json({ error: "The live relay is not set up" }, 503);
   const room = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName("rtd"));
   // gz=1: the page can gunzip binary frames. all=1: also the vehicles with no trip,
-  // with the relay's route guess for each. Nothing else is passed on.
+  // with the relay's route guess for each. for=card: predictions for the stops the page names. Nothing else is passed on.
   const incoming = new URL(request.url).searchParams;
   const params = new URLSearchParams();
   if (incoming.get("gz") === "1") params.set("gz", "1");
   if (incoming.get("all") === "1") params.set("all", "1");
+  // for=card: the small socket that carries predicted times for a few stops (the arrival minutes on buses).
+  if (incoming.get("for") === "card") params.set("for", "card");
   return room.fetch(new Request(`https://live-room.internal/stream${params.size ? `?${params}` : ""}`, request));
 }
