@@ -1,0 +1,186 @@
+/* Verbatim marker rules from public/app.css (nearby-cap c717f5f): badge, direction pointer, arrival bubble. */
+.vehicle-marker-wrap {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(34px * var(--bus-scale, 1));
+  height: calc(34px * var(--bus-scale, 1));
+  transform: translate(-50%, -50%);
+  isolation: isolate;
+}
+
+.vehicle-badge {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(22px * var(--bus-scale, 1));
+  padding: calc(2px * var(--bus-scale, 1)) calc(6px * var(--bus-scale, 1));
+  min-width: calc(10px * var(--bus-scale, 1));
+  text-align: center;
+  border: calc(1.5px * var(--bus-scale, 1)) solid #0b0a09;
+  border-radius: calc(10px * var(--bus-scale, 1));
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-weight: 700;
+  font-size: calc(11px * var(--bus-scale, 1));
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.vehicle-badge-shell {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 0;
+  display: inline-flex;
+  width: max-content;
+  height: calc(22px * var(--bus-scale, 1));
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  isolation: isolate;
+}
+
+.vehicle-unassigned .vehicle-badge-shell {
+  transform: translate(-50%, -50%) scale(0.7);
+}
+
+.vehicle-direction-bulge {
+  position: absolute;
+  z-index: 0;
+  box-sizing: border-box;
+  background: #0b0a09;
+  clip-path: var(--pointer-outer);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+}
+
+.vehicle-direction-bulge::before {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  clip-path: var(--pointer-inner);
+  content: "";
+}
+
+.vehicle-direction-east .vehicle-direction-bulge,
+.vehicle-direction-west .vehicle-direction-bulge {
+  top: calc(50% - calc(8px * var(--bus-scale, 1)));
+  width: calc(13px * var(--bus-scale, 1));
+  height: calc(16px * var(--bus-scale, 1));
+}
+
+.vehicle-direction-north .vehicle-direction-bulge,
+.vehicle-direction-south .vehicle-direction-bulge {
+  left: calc(50% - calc(8px * var(--bus-scale, 1)));
+  width: calc(16px * var(--bus-scale, 1));
+  height: calc(13px * var(--bus-scale, 1));
+}
+
+.vehicle-direction-east .vehicle-direction-bulge {
+  right: calc(-9px * var(--bus-scale, 1));
+  --pointer-outer: polygon(0 0, 100% 50%, 0 100%);
+  --pointer-inner: polygon(0 11%, 78% 50%, 0 89%);
+}
+
+.vehicle-direction-west .vehicle-direction-bulge {
+  left: calc(-9px * var(--bus-scale, 1));
+  --pointer-outer: polygon(100% 0, 0 50%, 100% 100%);
+  --pointer-inner: polygon(100% 11%, 22% 50%, 100% 89%);
+}
+
+.vehicle-direction-north .vehicle-direction-bulge {
+  top: calc(-9px * var(--bus-scale, 1));
+  --pointer-outer: polygon(0 100%, 50% 0, 100% 100%);
+  --pointer-inner: polygon(11% 100%, 50% 22%, 89% 100%);
+}
+
+.vehicle-direction-south .vehicle-direction-bulge {
+  bottom: calc(-9px * var(--bus-scale, 1));
+  --pointer-outer: polygon(0 0, 50% 100%, 100% 0);
+  --pointer-inner: polygon(11% 0, 50% 78%, 89% 0);
+}
+
+.vehicle-marker-wrap.vehicle-faded {
+  opacity: 0.9;
+  transition: opacity 0.2s ease;
+}
+
+.vehicle-marker-wrap.vehicle-gone {
+  opacity: 0.4;
+}
+
+.vehicle-marker-wrap {
+  transition: opacity 0.2s ease;
+}
+
+.arr-coming {
+  --gold: #ffd43b;
+  --gold-hi: #fff1a8;
+}
+
+.arr-coming .vehicle-direction-bulge::before {
+  background: var(--gold);
+}
+
+.arr-dot {
+  position: absolute;
+  z-index: 2;
+  /* Clear of the route number: the bubble ends above the digits, and starts at the badge's right corner so a wide
+     one ("now", "10m") grows away from the badge instead of across a short number. */
+  top: calc(-13px * var(--bus-scale, 1));
+  left: calc(100% - calc(9px * var(--bus-scale, 1)));
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-width: calc(16px * var(--bus-scale, 1));
+  height: calc(16px * var(--bus-scale, 1));
+  padding: 0 calc(3px * var(--bus-scale, 1));
+  background: var(--gold);
+  color: #0b0a09;
+  border: calc(1.5px * var(--bus-scale, 1)) solid #0b0a09;
+  border-radius: calc(9px * var(--bus-scale, 1));
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  font-size: calc(10.5px * var(--bus-scale, 1));
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.arr-soon .vehicle-direction-bulge {
+  animation: arr-tip-glow 2.6s ease-in-out infinite;
+}
+
+.arr-soon .vehicle-direction-bulge::before {
+  animation: arr-tip-fill 2.6s ease-in-out infinite;
+}
+
+@keyframes arr-tip-glow {
+  0%, 100% { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+  50% { filter: drop-shadow(0 0 5px rgba(255, 212, 59, 1)) drop-shadow(0 0 9px rgba(255, 212, 59, 0.8)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+}
+
+@keyframes arr-tip-fill {
+  0%, 100% { background: var(--gold); }
+  50% { background: var(--gold-hi); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arr-soon .vehicle-direction-bulge,
+  .arr-soon .vehicle-direction-bulge::before {
+    animation: none;
+  }
+
+  .arr-soon .vehicle-direction-bulge {
+    filter: drop-shadow(0 0 5px rgba(255, 212, 59, 1)) drop-shadow(0 0 8px rgba(255, 212, 59, 0.7)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  }
+
+  .arr-soon .vehicle-direction-bulge::before {
+    background: var(--gold-hi);
+  }
+}
