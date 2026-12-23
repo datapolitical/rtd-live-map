@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slideBadges, badgesOverlap, SLIDE_CAP_PX, MIN_OVERLAP_PX } from "../public/badge-slide.mjs";
+import { slideBadges, stackOrder, badgesOverlap, SLIDE_CAP_PX, MIN_OVERLAP_PX } from "../public/badge-slide.mjs";
 
 // A badge with minutes: 22 high, about 45 wide, centred on its number, so the box reaches further right than left.
 const bus = (key, x, y, extra = {}) => ({ key, x, y, left: -14, right: 31, top: -11, bottom: 11, ...extra });
@@ -103,4 +103,82 @@ test("offsets are rounded to a tenth of a pixel and never negative zero", () => 
     assert.equal(dx, Math.round(dx * 10) / 10);
     assert.ok(!Object.is(dy, -0));
   }
+});
+
+// Draw order: stackOrder. A pointer is a small box beside the badge; `tip` is its box as offsets from the true point.
+const down = { left: -9, right: 9, top: 11, bottom: 20 }; // pointing down, under the number
+const up = { left: -9, right: 9, top: -20, bottom: -11 };
+const order = (items, offsets) => stackOrder(items, offsets);
+
+test("a pointer that lands on another badge goes under it, even when the pointing bus arrives sooner", () => {
+  // g (3 min) points down onto a (5 min), 24 px lower: the badges do not overlap, the pointer reaches 7 px into a's top.
+  const g = bus("g", 0, 0, { seconds: 180, tip: down });
+  const a = bus("a", 0, 24, { seconds: 300 });
+  assert.ok(!badgesOverlap(g, a));
+  const m = order([g, a]);
+  assert.ok(m.get("a") < m.get("g"), "a (pointed at) is on top");
+});
+
+test("two in a column, both pointing up: the lower one's pointer goes under the upper badge", () => {
+  const upper = bus("upper", 0, 0, { seconds: 300, tip: up });
+  const lower = bus("lower", 0, 24, { seconds: 120, tip: up });
+  const m = order([upper, lower]);
+  assert.ok(m.get("upper") < m.get("lower"));
+});
+
+test("two that point at each other: the sooner is on top", () => {
+  const m = order([bus("a", 0, 0, { seconds: 200, tip: down }), bus("b", 0, 24, { seconds: 100, tip: up })]);
+  assert.ok(m.get("b") < m.get("a"));
+  const m2 = order([bus("a", 0, 0, { seconds: 100, tip: down }), bus("b", 0, 24, { seconds: 200, tip: up })]);
+  assert.ok(m2.get("a") < m2.get("b"));
+});
+
+test("where the badges still overlap, the sooner is on top whatever the pointers do", () => {
+  const a = bus("a", 0, 0, { seconds: 100, tip: down });
+  const b = bus("b", 0, 10, { seconds: 200 });
+  assert.ok(badgesOverlap(a, b));
+  const m = order([a, b]);
+  assert.ok(m.get("a") < m.get("b"));
+});
+
+test("a chain: each pointer goes under the next badge", () => {
+  // x points down onto y, y points down onto z: z on top, then y, then x, though x arrives soonest.
+  const x = bus("x", 0, 0, { seconds: 60, tip: down });
+  const y = bus("y", 0, 24, { seconds: 120, tip: down });
+  const z = bus("z", 0, 48, { seconds: 240 });
+  const m = order([x, y, z]);
+  assert.ok(m.get("z") < m.get("y") && m.get("y") < m.get("x"));
+});
+
+test("a ring of pointers still gives every badge its own place, the sooner bus first", () => {
+  // a points at b, b at c, c back at a: nothing satisfies all three.
+  const a = bus("a", 0, 0, { seconds: 100, tip: { left: 90, right: 100, top: -9, bottom: 9 } });
+  const b = bus("b", 100, 0, { seconds: 200, tip: { left: 95, right: 110, top: -9, bottom: 9 } });
+  const c = bus("c", 200, 0, { seconds: 300, tip: { left: -210, right: -190, top: -9, bottom: 9 } });
+  const m = order([c, b, a]);
+  assert.deepEqual([...m.values()].sort(), [0, 1, 2]);
+  assert.equal(m.get("a"), 0);
+  assert.deepEqual([...order([a, b, c]).entries()].sort(), [...m.entries()].sort());
+});
+
+test("nothing pointing, nothing overlapping: the order of arrival; the same answer twice and in any order", () => {
+  const items = [bus("c", 0, 0, { seconds: 300 }), bus("a", 100, 0, { seconds: 100 }), bus("b", 200, 0, { seconds: 100 })];
+  const m = order(items);
+  assert.deepEqual([...m.entries()].sort(), [["a", 0], ["b", 1], ["c", 2]], "ties by key");
+  assert.deepEqual([...order(items).entries()], [...m.entries()]);
+  assert.deepEqual([...order([...items].reverse()).entries()], [...m.entries()]);
+  const pair = [bus("g", 0, 0, { seconds: 180, tip: down }), bus("a", 0, 24, { seconds: 300 })];
+  assert.deepEqual([...order(pair).entries()].sort(), [...order([...pair].reverse()).entries()].sort());
+});
+
+test("the offsets from sliding are taken into account", () => {
+  // Overlapping at their true positions, so the sooner (a) is on top; slid 3 px apart they only touch, a's pointer is on b, so b is on top.
+  const a = bus("a", 0, 10, { seconds: 100, tip: down });
+  const b = bus("b", 0, 26, { seconds: 200 });
+  assert.ok(badgesOverlap(a, b));
+  assert.ok(order([a, b]).get("a") < order([a, b]).get("b"));
+  const slid = new Map([["a", { dx: 0, dy: -3 }], ["b", { dx: 0, dy: 3 }]]);
+  assert.ok(!badgesOverlap(a, b, slid.get("a"), slid.get("b")));
+  const m = order([a, b], slid);
+  assert.ok(m.get("b") < m.get("a"));
 });

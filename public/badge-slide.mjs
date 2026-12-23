@@ -87,3 +87,61 @@ export function badgesOverlap(a, b, offsetA = { dx: 0, dy: 0 }, offsetB = { dx: 
   const oy = Math.min(a.y + offsetA.dy + a.bottom, b.y + offsetB.dy + b.bottom) - Math.max(a.y + offsetA.dy + a.top, b.y + offsetB.dy + b.top);
   return ox > MIN_OVERLAP_PX && oy > MIN_OVERLAP_PX;
 }
+
+export const POINTER_MIN_PX = 1; // a pointer counts as landing on a badge when it reaches into it by more than this, across and up and down
+
+/**
+ * The order in which badges carrying minutes are drawn, from `slideBadges`' offsets. `items`: as for slideBadges, each with the
+ * `seconds` until the bus arrives and, if it has one, its heading pointer's `tip` box ({ left, right, top, bottom }, offsets from the
+ * true point like the badge's own). Returns Map key -> place, 0 for the badge drawn on top.
+ *   - Where two badges still overlap each other, the one arriving sooner is on top.
+ *   - Where they do not, but one's pointer lands on the other's badge, the badge being pointed at is on top, so the pointer tucks
+ *     under it and never covers a number or the minutes. If each points at the other, the sooner is on top.
+ *   - Everything else is left to the order of arrival, sooner on top.
+ * Places follow these rules through a chain of pointers; a ring of them (nothing could satisfy all) gives way at the sooner bus.
+ * Same input, same answer, in any order of the items.
+ */
+export function stackOrder(items, offsets = new Map()) {
+  const keyOf = (item) => String(item.key);
+  const sooner = (a, b) => a.seconds - b.seconds || (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0);
+  const list = [...items].sort(sooner);
+  const moved = (item) => offsets.get(item.key) ?? { dx: 0, dy: 0 };
+  const boxOf = (item, box) => {
+    const o = moved(item);
+    return { l: item.x + o.dx + box.left, r: item.x + o.dx + box.right, t: item.y + o.dy + box.top, b: item.y + o.dy + box.bottom };
+  };
+  const lands = (from, onto) => {
+    if (!from.tip) return false;
+    const p = boxOf(from, from.tip);
+    const q = boxOf(onto, onto);
+    return Math.min(p.r, q.r) - Math.max(p.l, q.l) > POINTER_MIN_PX && Math.min(p.b, q.b) - Math.max(p.t, q.t) > POINTER_MIN_PX;
+  };
+
+  // above.get(k): the badges that must be drawn above k.
+  const above = new Map(list.map((item) => [item.key, new Set()]));
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i]; // arrives sooner
+      const b = list[j];
+      let top = a;
+      if (!badgesOverlap(a, b, moved(a), moved(b))) {
+        const aOnB = lands(a, b);
+        const bOnA = lands(b, a);
+        if (aOnB && !bOnA) top = b;
+        else if (!aOnB && !bOnA) continue;
+      }
+      above.get(top === a ? b.key : a.key).add(top.key);
+    }
+  }
+
+  // The top place goes to the sooner of the badges with nothing that must be above them; round a ring, to the sooner of all left.
+  const placed = new Map();
+  const left = [...list];
+  while (left.length) {
+    let pick = left.findIndex((item) => [...above.get(item.key)].every((k) => placed.has(k)));
+    if (pick < 0) pick = 0;
+    placed.set(left[pick].key, placed.size);
+    left.splice(pick, 1);
+  }
+  return placed;
+}

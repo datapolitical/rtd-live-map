@@ -413,6 +413,21 @@ for (const scheme of ["dark", "light"]) {
     }
     if (slid < 4) fail(tag(`${what}: only ${slid} badges slid, the pairs and the pile should`));
     if (all.some((b) => !b.badgeHasSign && (b.nudge.x || b.nudge.y))) fail(tag(`${what}: a bus without minutes was slid`));
+    // A pointer never covers another coming bus: where one lands on the badge of another that it does not overlap, that badge is above it
+    // (unless that one points back, when the sooner is on top).
+    const zOf = (b) => b.z;
+    for (const p of signs) {
+      for (const q of signs) {
+        if (p === q || !p.tipBox || !p.tipShown) continue;
+        const bp = boxOf(p), bq = boxOf(q);
+        if (Math.min(bp.r, bq.r) - Math.max(bp.l, bq.l) > 1.6 && Math.min(bp.b, bq.b) - Math.max(bp.t, bq.t) > 1.6) continue; // the badges overlap: the sooner is on top
+        const t = p.tipBox;
+        const lands = (tip, box) => Math.min(tip.r, box.r) - Math.max(tip.l, box.l) > 1.6 && Math.min(tip.b, box.b) - Math.max(tip.t, box.t) > 1.6;
+        if (!lands(t, bq)) continue;
+        const back = q.tipBox && q.tipShown && lands(q.tipBox, bp);
+        if (!back && !(zOf(q) > zOf(p))) fail(tag(`${what}: the pointer of ${p.label} ${p.dot} lands on ${q.label} ${q.dot} but is not under it`));
+      }
+    }
     console.log(tag(`${what}: ${signs.length} signs, ${slid} slid apart, farthest ${Math.max(...signs.map((b) => Math.hypot(b.nudge.x, b.nudge.y))).toFixed(1)}px`));
     return all;
   };
@@ -427,6 +442,17 @@ for (const scheme of ["dark", "light"]) {
   // Of two that overlap, the one arriving sooner is on top ("48 now" over "43 3m").
   const b43 = all.find((b) => b.label === "43" && b.badgeHasSign), b48 = all.find((b) => b.label === "48" && b.dir === "south");
   if (!(b48?.z > b43?.z)) fail(tag(`48 (now) is not above 43 (3m): ${b48?.z} vs ${b43?.z}`));
+  // The G Line's pointer (south) lands above the A: the top of the A's number belongs to the A's badge, not to the pointer.
+  const bG = all.find((b) => b.label === "G" && b.badgeHasSign), bA = all.find((b) => b.label === "A" && b.badgeHasSign);
+  if (!bG || !bA) fail(tag("no G/A pair in the crowd"));
+  else {
+    const covered = await page.evaluate(([x, y, index]) => {
+      const hit = document.elementFromPoint(x, y)?.closest(".vehicle-marker-wrap");
+      return hit ? [...document.querySelectorAll(".vehicle-marker-wrap")].indexOf(hit) !== index : true;
+    }, [(bA.numBox.l + bA.numBox.r) / 2, bA.numBox.t + (bA.numBox.b - bA.numBox.t) * 0.3, all.indexOf(bA)]);
+    if (covered) fail(tag("the top of the A's number is covered by another badge or pointer"));
+    if (!(bA.z > bG.z)) fail(tag(`the A (${bA.z}) is not above the G (${bG.z}), whose pointer lands on it`));
+  }
   at("crowd screenshot");
   await page.screenshot({ path: `${out}/crowd-${scheme}.png`, animations: "disabled", timeout: 30_000 });
   await page.screenshot({ path: `${out}/crowd-close-${scheme}.png`, animations: "disabled", timeout: 30_000, clip: { x: 0, y: 90, width: 402, height: 640 } });

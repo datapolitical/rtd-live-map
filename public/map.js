@@ -5,7 +5,7 @@
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
 import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, pickBubbles, MAX_BUBBLES, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
-import { slideBadges, SLIDE_CAP_PX } from "/badge-slide.mjs";
+import { slideBadges, stackOrder, SLIDE_CAP_PX } from "/badge-slide.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
@@ -1878,8 +1878,9 @@ const UNROUTED_Z_OFFSET = -1_000_000;
 // A vehicle carrying arrival minutes goes over every vehicle without them. Each step is taller than a screen, so
 // the row never decides between two steps: vehicle 0, combined badge 1000, minutes 3000, then stations and the picked one.
 const ARRIVING_Z_OFFSET = 3000;
-// Among the vehicles carrying minutes the one arriving sooner is on top: each place in the order is a step of this, far more than
-// the rows of two badges that overlap differ by, and the twelve of them stay clear of the garage and picked offsets.
+// Among the vehicles carrying minutes the order is badge-slide.mjs' stackOrder (the sooner on top where two overlap, a badge a pointer lands
+// on above that pointer's own): each place in it is a step of this, far more than the rows of two badges that touch differ by, and the
+// twelve of them stay clear of the garage and picked offsets.
 const ARRIVING_Z_STEP = 100;
 const GARAGE_Z_OFFSET = 5900;
 const STATION_Z_OFFSET = 6000;
@@ -2332,6 +2333,7 @@ function applyArrivalBubbles() {
     setArrivalBubble(wrap, wrap.querySelector(".vehicle-badge"), result);
     marker._arriving = Boolean(result);
     marker._arrivalRank = result ? rank.get(key) : 0;
+    marker._arrivalSeconds = result ? result.seconds : null;
     if (single && key !== selected?.key) setMarkerZOffset(marker, baseZOffset(marker));
   }
   slideArrivalBadges();
@@ -2353,7 +2355,11 @@ function slideArrivalBadges() {
     const at = map.latLngToContainerPoint(marker.getLatLng());
     const b = badge.getBoundingClientRect();
     const s = sign.getBoundingClientRect();
-    items.push({ key, x: at.x, y: at.y, left: -b.width / 2, right: -b.width / 2 + (s.right - b.left), top: -b.height / 2, bottom: b.height / 2, fixed: key === selected?.key });
+    // the heading pointer's box, as offsets from the vehicle's point like the badge's: eastbound it is inside the sign
+    const tipEl = sign.querySelector(".vehicle-direction-bulge") ?? wrap.querySelector(".vehicle-badge-shell > .vehicle-direction-bulge");
+    const t = tipEl?.getBoundingClientRect();
+    const tip = t && t.width > 0 ? { left: -b.width / 2 + (t.left - b.left), right: -b.width / 2 + (t.right - b.left), top: -b.height / 2 + (t.top - b.top), bottom: -b.height / 2 + (t.bottom - b.top) } : null;
+    items.push({ key, x: at.x, y: at.y, left: -b.width / 2, right: -b.width / 2 + (s.right - b.left), top: -b.height / 2, bottom: b.height / 2, fixed: key === selected?.key, seconds: marker._arrivalSeconds ?? 0, tip });
   }
   const { offsets, axes } = slideBadges(items, { cap: SLIDE_CAP_PX * busScale, axes: slideAxes });
   slideAxes = axes;
@@ -2370,6 +2376,15 @@ function slideArrivalBadges() {
     }
     const item = itemOf.get(key);
     marker._arrivalBox = item ? { left: item.left + dx, right: item.right + dx, top: item.top + dy, bottom: item.bottom + dy, dx, dy } : null;
+  }
+  // The drawing order, now the badges are where they end up: the one arriving sooner on top where two overlap, and a badge a
+  // pointer lands on above the pointer's own (badge-slide.mjs). The layers around them stay as they are.
+  const places = stackOrder(items, offsets);
+  for (const [key, place] of places) {
+    const { marker, wrap } = parts.get(key);
+    marker._arrivalRank = place;
+    const single = !marker._combinedMembers && !marker._combinedLabel && wrap?.style.display !== "none";
+    if (single && key !== selected?.key) setMarkerZOffset(marker, baseZOffset(marker));
   }
 }
 
