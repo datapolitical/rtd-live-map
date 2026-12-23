@@ -16,11 +16,12 @@ In the order they should be merged:
 | [#45](https://github.com/datapolitical/rtd-live-map/pull/45) | Find a stop by name or number: what comes next there, and minutes on those buses, with no location needed |
 | [#47](https://github.com/datapolitical/rtd-live-map/pull/47) | From a stop in a bus's list to everything coming there, and the gate or track of each line at every station |
 | [#48](https://github.com/datapolitical/rtd-live-map/pull/48) | "Show me the stop" on a stop's own card, for a stop that has a photo |
+| [#49](https://github.com/datapolitical/rtd-live-map/pull/49) | Saved stops: a star on a stop's card, listed in the search while nothing is typed |
 
-## To decide
+## Rule for new features
 
-- **Saved stops.** One tap to the stop somebody uses every day. It is close to "remembering a search between visits", which was
-  decided against, so it needs a fresh decision first.
+They must not overpower the map. A new feature goes where somebody already is (a card, the search) before it goes on the map, and
+costs nothing to look at for somebody who does not use it.
 
 ## In the relay (rtd-system-map)
 
@@ -37,7 +38,8 @@ In the order they should be merged:
 
 ## Decided against
 
-Bunching flags, sharing a bus, a wall-display mode, frequent-buses-bright mode, and remembering a search between visits.
+Bunching flags, sharing a bus, a wall-display mode, frequent-buses-bright mode, and remembering a search between visits
+(saved stops, #49, are kept because somebody asked for them by tapping a star).
 
 Also not worth doing: reading Union Station's and Civic Center's departures from `stops.json` and dropping `station-trips.json`.
 It would be one file less to make, but someone at a station would download about 129 KB instead of 42 KB.
