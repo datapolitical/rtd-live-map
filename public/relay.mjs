@@ -22,7 +22,6 @@ import { dataAgeSeconds, OLD_DATA_S } from "./live-status.mjs";
 //   12 headsign, 13 GraphQL's direction name, 14-16 the route guess for a bus with no trip,
 //   17 tripSource (set when a bus's trip was found in RTD's feeds, so the row's route and trip are known),
 //   18-19 at a garage / which yard, 20 FreeRide end, 21 seconds late (negative early), 22 position has no fix time.
-// A row shorter than 18 is an older relay's: the page then works those out itself (marked TODO in map.js).
 export const COL = { id: 0, route: 1, trip: 2, direction: 3, lon: 4, lat: 5, bearing: 6, at: 7, occupancy: 8, stop: 9, status: 10, seq: 11, headsign: 12, directionName: 13, inferredRoute: 14, inferredHeadsign: 15, evidence: 16, tripSource: 17, atGarage: 18, garageName: 19, freeRideTarget: 20, delaySec: 21, positionUncertain: 22 };
 
 // GTFS-RT OccupancyStatus order, with the wording riders see.
@@ -136,24 +135,6 @@ export function tripStopsFrom(message) {
     .sort((a, b) => a.stopSequence - b.stopSequence);
 }
 
-/**
- * TODO(relay PR #1031): the relay sends delay per vehicle (column 21); this is the fallback
- * for an older relay, where a bus whose stops are loaded (a tapped one) gets it from them.
- * How late the trip is running, in whole minutes (negative is early), from the
- * first stop that has both a predicted and a scheduled arrival. Null when no
- * stop has both.
- */
-export function tripDelayMinutes(stops, nowMs = Date.now()) {
-  for (const s of stops) {
-    const eta = s.predictedArrivalTime ?? null;
-    const plan = s.scheduledArrivalTime ?? null;
-    if (eta == null || plan == null || (s.scheduledArrivalTime ?? 0) < nowMs - 30 * 60_000) continue;
-    if (eta < nowMs - 60_000) continue; // already passed
-    return Math.round((eta - plan) / 60_000);
-  }
-  return null;
-}
-
 /** A relay row as the page's vehicle object (what the card and markers read). */
 export function vehicleFromRow(row, { uncertain = null } = {}) {
   const id = String(row[COL.id]);
@@ -175,9 +156,7 @@ export function vehicleFromRow(row, { uncertain = null } = {}) {
     inferredRouteId: row[COL.inferredRoute] ? String(row[COL.inferredRoute]) : "",
     inferredHeadsign: row[COL.inferredHeadsign] || "",
     inference: row[COL.evidence] && typeof row[COL.evidence] === "object" ? row[COL.evidence] : null,
-    // The relay's own work (PR #1031). `fromRelay` is false on an older relay, and the page's
-    // fallbacks in map.js apply; TODO: delete them when #1031 is merged and deployed.
-    fromRelay: row.length > COL.tripSource,
+    // The relay works these out itself (rtd-system-map PR #1031); the page only shows them.
     knownTrip: Boolean(row[COL.tripSource]),
     atGarage: Boolean(row[COL.atGarage]),
     garageName: row[COL.garageName] || "",

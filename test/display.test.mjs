@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_COLOUR, DELAY_COLOURS, DIM_COLOUR, NO_ROUTE_COLOUR, badgeStyle, cardBarHtml, cardHeadHtml, delayBand, delayText, destinationLabel,
+  DEFAULT_COLOUR, DELAY_COLOURS, DIM_COLOUR, NO_ROUTE_COLOUR, badgeStyle, cardBarHtml, cardHeadHtml, cardTripId, clockTime, delayBand, delayText, destinationLabel,
   displayRouteId, guessedFreeRideEnd, inferenceEvidenceText, inferredRouteOf, isGuessed, isRail, lightState, markerLook, routeColours, routeLineLatLngs, routeLongName, routeNamesFrom
 } from "../public/display.mjs";
 import { ROUTE_COLOURS } from "../public/routes.mjs";
@@ -59,7 +59,7 @@ test("the bar: route badge, destination, lateness, next stop and its time", () =
   assert.match(cardBarHtml(bus({ delayMin: 0 }), { now: 100_000 }), /vehicle-card-delay-ontime">On time</);
   assert.match(cardBarHtml(bus({ headsign: "" }), { longName: "Colfax Avenue", now: 100_000 }), /title">Colfax Avenue</);
   assert.match(cardBarHtml(bus({ headsign: "" }), { details: { destination: "Aurora" }, now: 100_000 }), /title">Aurora</);
-  assert.match(cardBarHtml(bus({ routeId: "", headsign: "" }), { now: 100_000 }), /Unassigned vehicle.*Vehicle 1515/);
+  assert.match(cardBarHtml(bus({ routeId: "", headsign: "" }), { now: 100_000 }), /No route given.*Vehicle 1515/);
   assert.match(cardBarHtml(bus(), { loading: true, now: 100_000 }), /Loading stops/);
   assert.doesNotMatch(cardBarHtml(bus({ headsign: "<b>x</b>" }), { next: { name: "<b>y</b>", time: "" } }), /<b>/, "relay text is escaped");
 });
@@ -88,10 +88,24 @@ test("an inferred bus: the bar says likely, the opened card gives the relay's ev
   const html = cardHeadHtml(guessed(), { now: 100_000 });
   assert.match(html, /vehicle-card-inference/);
   assert.match(html, /Its last trip was Route 15; the next trip in that block is this Route 101E trip, which starts in 3 min, and the bus is at it\./);
-  assert.doesNotMatch(html, /Unassigned/);
+  assert.doesNotMatch(html, /isn't saying/);
   assert.match(inferenceEvidenceText(guessed({ inference: { source: "gtfs-rt-tripupdate", fleet: "7712" } })), /lists bus 7712 on this Route 101E trip/);
   assert.match(inferenceEvidenceText(guessed({ inference: { source: "movement", followedKm: 2.4, deviationMin: -3, tripHasNoVehicle: true } })), /followed Route 101E for 2\.4 km, 3 min early on a trip with no bus/);
   assert.match(inferenceEvidenceText(guessed({ inference: null })), /some distance, on schedule/);
+});
+
+test("a vehicle RTD gives no route: the card says so in words, and no stops are asked for", () => {
+  assert.match(cardHeadHtml(bus({ routeId: "" }), { now: 100_000 }), /RTD isn't saying which route this vehicle is on\./);
+  assert.doesNotMatch(cardHeadHtml(bus(), { now: 100_000 }), /isn't saying/);
+  assert.equal(cardTripId(bus({ tripId: "t1" })), "t1");
+  assert.equal(cardTripId(bus({ routeId: "", tripId: "t1" })), "", "RTD has no stops for a trip it gives no route for");
+  assert.equal(cardTripId(guessed({ tripId: "t1" })), "");
+  assert.equal(cardTripId(null), "");
+});
+
+test("stop times are Denver's, summer and winter, wherever the phone is", () => {
+  assert.equal(clockTime(Date.UTC(2026, 11, 23, 23, 5)).replace(/\s/g, " "), "4:05 PM");
+  assert.equal(clockTime(Date.UTC(2026, 6, 1, 23, 5)).replace(/\s/g, " "), "5:05 PM");
 });
 
 test("rail headsigns lose the line prefix", () => {
