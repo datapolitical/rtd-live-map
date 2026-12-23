@@ -5,7 +5,7 @@
 
 No times: only who (trip id), which route and destination, and which gate or track. A trip that ends at the
 station, or that cannot be boarded there (pickup_type 1), is left out. The page takes every time from the live
-feed and uses this file only to name what the feed's trip ids are.
+feed and uses this file only to name what the feed's trip ids are. `ends` lists the trips that only arrive (or cannot be boarded), so the page can tell "ends here" from "not in this file".
 """
 import csv, json, re, sys, os
 
@@ -50,6 +50,7 @@ def idx(table, lst, v):
     return table[v]
 
 rows = []
+ends = set()
 gates = {}
 for t, visits in at.items():
     tr = trips.get(t)
@@ -57,6 +58,7 @@ for t, visits in at.items():
         continue
     for seq, sid, pickup in visits:
         if seq == last[t] or pickup == "1":
+            ends.add(t)
             continue
         station = station_of[sid]
         gates[sid] = gate(stops[sid])
@@ -64,6 +66,6 @@ for t, visits in at.items():
 feed = next(rd("feed_info.txt")).get("feed_version", "")
 doc = {"v": 1, "feed": feed, "routes": route_list, "heads": heads,
        "stations": {k: sorted(sid for sid in {r[1] for r in rows} if station_of[sid] == k) for k in STATIONS},
-       "gates": {sid: g for sid, g in gates.items() if g}, "trips": rows}
+       "gates": {sid: g for sid, g in gates.items() if g}, "ends": sorted(ends - {r[0] for r in rows}), "trips": rows}
 json.dump(doc, open(out, "w"), separators=(",", ":"))
 print(len(rows), "boardings;", {k: len(v) for k, v in doc["stations"].items()}, "stop ids;", os.path.getsize(out), "bytes")

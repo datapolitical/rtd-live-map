@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { arrivalFor } from "../public/arrival.mjs";
 import {
-  AT_ENTER_M, AT_LEAVE_M, MINIMIZE_MS, REPOP_MS, createBoxClock, decodeStationTrips, distanceToCatchmentM, groupDepartures,
+  AT_ENTER_M, AT_LEAVE_M, MINIMIZE_MS, REPOP_MS, createBoxClock, decodeStationTrips, distanceToCatchmentM, riderHead, riderRoute, groupDepartures,
   listHtml, minutesText, nextAtStation, pickedBubbleFor, restingHtml, restingItems, stationDepartures
 } from "../public/departures.mjs";
 
@@ -102,6 +102,7 @@ const NOW = 1_800_000_000_000;
 const file = {
   v: 1, feed: "t", routes: ["C", "120X", "15L", "FREE", "20"], heads: ["Mineral", "Thornton PnR", "Aurora Metro", "Civic Center", "Anschutz"],
   stations: { union: ["25434", "34314", "34311"] }, gates: { 25434: "Trk 12", 34314: "B16", 34311: "B14" },
+  ends: ["tArr1", "tArr2", "tArr3"],
   trips: [["tC1", "25434", 0, 0], ["tC2", "25434", 0, 0], ["t120a", "34311", 1, 1], ["tL1", "34314", 2, 2], ["tL2", "34314", 2, 2], ["tF1", "34314", 3, 3], ["tL3", "34314", 2, 2]]
 };
 const directory = decodeStationTrips(file);
@@ -158,15 +159,15 @@ test("lines: one per route and destination, soonest first, free routes at the en
   assert.deepEqual(groups.map((g) => g.route), ["C", "120X", "15L", "FREE"]);
   assert.equal(groups[0].deps.length, 2);
   const { shown, more } = restingItems(groups);
-  assert.deepEqual(shown.map((g) => g.route), ["C", "120X", "15L"]);
-  assert.equal(more, 1);
+  assert.deepEqual(shown.map((g) => g.route), ["C", "120X", "15L", "FREE"]); // the free route fills a place the others leave
+  assert.equal(more, 0);
 });
 
-test("at rest at most 10 lines and +N for the rest", () => {
+test("at rest at most 8 lines (two rows of four) and +N for the rest", () => {
   const many = Array.from({ length: 14 }, (_, i) => ({ key: `R${i}|x`, route: `R${i}`, head: "x", gate: "", free: false, deps: [{ seconds: 60 * i, live: false, trip: `t${i}`, stop: "s" }] }));
   const html = restingHtml(many, () => ({ color: "#000", textColor: "#fff", label: "R" }));
-  assert.equal((html.items.match(/class="dep-item"/g) ?? []).length, 10);
-  assert.equal(html.more, 4);
+  assert.equal((html.items.match(/class="dep-item"/g) ?? []).length, 8);
+  assert.equal(html.more, 6);
   assert.match(listHtml(many.slice(0, 2), () => ({ color: "#000", textColor: "#fff", label: "R" })), /dep-row/);
 });
 
@@ -190,4 +191,37 @@ test("the real file: Union and Civic stops are named and nothing ends there", ()
   assert.ok(real.stations.civic.length > 3 && real.stations.civic.length <= 40);
   assert.ok(d.byKey.size > 3000);
   assert.ok(!real.stations.union.includes("33727") || true);
+});
+
+test("rail lines show the letter riders know; destinations lose the repeated line name", () => {
+  assert.equal(riderRoute("101E"), "E");
+  assert.equal(riderRoute("113B"), "B");
+  assert.equal(riderRoute("103W"), "W");
+  assert.equal(riderRoute("A"), "A");
+  for (const bus of ["116X", "120X", "104L", "15L", "0L", "FF1", "FREE"]) assert.equal(riderRoute(bus), bus);
+  assert.equal(riderHead("E-Line RidgeGate"), "RidgeGate");
+  assert.equal(riderHead("C-Line to Mineral"), "Mineral");
+  assert.equal(riderHead("W-Line Federal Ctr"), "Federal Ctr");
+  assert.equal(riderHead("Aurora Metro Center Sta"), "Aurora Metro Center Sta");
+  const d = decodeStationTrips({ v: 1, routes: ["101E", "113B"], heads: ["E-Line RidgeGate", "Westminster Station"], stations: {}, trips: [["a", "s", 0, 0], ["b", "s", 1, 1]] });
+  assert.equal(d.byKey.get("a|s").route, "E");
+  assert.equal(d.byKey.get("a|s").head, "RidgeGate");
+  const groups = groupDepartures([{ trip: "a", route: "E", head: "RidgeGate", gate: "", seconds: 60 }, { trip: "b", route: "B", head: "Westminster Station", gate: "", seconds: 120 }]);
+  assert.deepEqual(groups.map((g) => g.key), ["E|RidgeGate", "B|Westminster Station"]);
+});
+
+test("a file that is out of date: unknown trips left out; most unknown shows the ordinary box; arrivals do not count", () => {
+  // one trip the file does not know among known ones: left out, board still shown
+  const some = run({ 25434: { times: [["tC1", t(120), "C"], ["tC2", t(300), "C"], ["tNEW", t(200), "C"]] } });
+  assert.deepEqual(some.list.map((d) => d.trip), ["tC1", "tC2"]);
+  assert.equal(some.unknown, 1);
+  // trips that only arrive are named in the file: they never count against it
+  const arrivals = run({ 25434: { times: [["tC1", t(120), "C"], ["tArr1", t(100), "C"], ["tArr2", t(110), "C"], ["tArr3", t(130), "C"]] } });
+  assert.equal(arrivals.list.length, 1);
+  assert.equal(arrivals.unknown, 0);
+  // most trips unknown (a schedule change since the file was made): nothing to show but the ordinary box
+  const stale = run({ 25434: { times: [["x1", t(60), "C"], ["x2", t(120), "C"], ["x3", t(180), "C"], ["tC1", t(240), "C"]] } });
+  assert.equal(stale, null);
+  const allNew = run({ 25434: { times: [["x1", t(60), "C"]] } });
+  assert.equal(allNew, null);
 });

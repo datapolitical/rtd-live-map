@@ -10,7 +10,7 @@ export const AT_LEAVE_M = 180; // and not "away" until this far, so the box does
 export const MAX_ACCURACY_M = 100; // a position less sure than this changes nothing
 export const MINIMIZE_MS = 15_000; // away: the open box folds to the slim line after this
 export const REPOP_MS = 180_000; // and opens by itself again only after the station was off screen this long
-export const RESTING_ITEMS = 10; // at rest: two rows of five
+export const RESTING_ITEMS = 8; // at rest: two rows of four
 export const LEFT_GRACE_S = 300; // a departure whose time has passed stays (as "now") while its bus is still in the station, up to this long
 export const FREE_ROUTES = new Set(["FREE", "FMR"]); // FreeRide and MetroRide: last in the list, not in the resting rows
 
@@ -94,11 +94,25 @@ export function createBoxClock() {
 // --- At: the departures ---------------------------------------------------------------
 
 /** station-trips.json as lookups: `${trip}|${stop}` -> { route, head, gate }. */
+const RAIL_IDS = new Set(["101C", "101D", "101E", "101T", "103W", "107R", "113B", "113G", "117N"]);
+
+/** RTD's internal rail ids (101E, 113B ...) are the letter riders know (E, B ...). Buses and anything else keep their id. */
+export function riderRoute(id) {
+  const m = /^1\d\d([A-Z])$/.exec(String(id ?? ""));
+  return m && RAIL_IDS.has(m[0]) ? m[1] : String(id ?? "");
+}
+
+/** "E-Line RidgeGate" and "C-Line to Mineral" -> "RidgeGate", "Mineral": the badge already says the line. */
+export function riderHead(head) {
+  const h = String(head ?? "").trim();
+  return h.replace(/^[A-Z]-Line\s+(?:to\s+)?/, "").trim() || h;
+}
+
 export function decodeStationTrips(file) {
   if (!file || file.v !== 1 || !Array.isArray(file.trips)) return null;
   const byKey = new Map();
-  for (const [trip, stop, r, h] of file.trips) byKey.set(`${trip}|${stop}`, { route: file.routes[r], head: file.heads[h], gate: file.gates?.[stop] ?? "", stop });
-  return { stations: file.stations ?? {}, byKey, feed: file.feed ?? "" };
+  for (const [trip, stop, r, h] of file.trips) byKey.set(`${trip}|${stop}`, { route: riderRoute(file.routes[r]), head: riderHead(file.heads[h]), gate: file.gates?.[stop] ?? "", stop });
+  return { stations: file.stations ?? {}, byKey, ends: new Set(file.ends ?? []), feed: file.feed ?? "" };
 }
 
 /**
@@ -113,7 +127,7 @@ export function stationDepartures({ directory, stopIds, message, nowMs, liveTrip
   const nowS = relayNowS(message, nowMs);
   if (nowS === null || !directory) return null;
   const list = [];
-  let unknown = 0;
+  let unknown = 0, knownCount = 0;
   const seen = new Set();
   for (const stop of stopIds) {
     const entry = message.stops[stop];
@@ -121,7 +135,8 @@ export function stationDepartures({ directory, stopIds, message, nowMs, liveTrip
     const skipped = new Set(entry.skipped ?? []);
     for (const [trip, time] of entry.times ?? []) {
       const known = directory.byKey.get(`${trip}|${stop}`);
-      if (!known) { unknown++; continue; }
+      if (!known) { if (!directory.ends?.has(trip)) unknown++; continue; }
+      knownCount++;
       if (skipped.has(trip) || seen.has(`${trip}|${stop}|${time}`)) continue;
       let seconds = time - nowS;
       if (seconds < 0) {
@@ -133,6 +148,7 @@ export function stationDepartures({ directory, stopIds, message, nowMs, liveTrip
       list.push({ trip, route: known.route, head: known.head, gate: known.gate, stop, seconds, live: liveTrips.has(trip) });
     }
   }
+  if (unknown > knownCount) return null; // most of this station's trips are not in the file (it is out of date): show the ordinary box
   list.sort((a, b) => a.seconds - b.seconds);
   return { list, unknown };
 }
@@ -149,10 +165,9 @@ export function groupDepartures(list) {
   return [...out.filter((g) => !g.free), ...out.filter((g) => g.free)];
 }
 
-/** The resting rows: the first RESTING_ITEMS lines (never a free route) and how many lines are left. */
+/** The resting rows: the first RESTING_ITEMS lines (free routes only when the others leave places empty) and how many lines are left. */
 export function restingItems(groups) {
-  const own = groups.filter((g) => !g.free);
-  const shown = own.slice(0, RESTING_ITEMS);
+  const shown = groups.slice(0, RESTING_ITEMS); // free routes come last, so they only fill places the others leave
   return { shown, more: groups.length - shown.length };
 }
 
@@ -170,7 +185,7 @@ const badge = (route, look) => {
   return `<span class="dep-badge" style="background:${color};color:${textColor}">${hubEscape(label || route)}</span>`;
 };
 
-/** At rest: two rows of five, soonest first; the gate small under each. `more` is the "+N". */
+/** At rest: two rows of four, soonest first; the gate small under each. `more` is the "+N". */
 export function restingHtml(groups, look) {
   const { shown, more } = restingItems(groups);
   const items = shown.map((g) => `<span class="dep-item" data-dep-key="${hubEscape(g.key)}">${badge(g.route, look)}${when(g.deps[0])}<span class="dep-gate">${hubEscape(g.gate)}</span></span>`).join("");

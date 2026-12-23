@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import { webkit } from "playwright";
 import { useFixedFeed, row, nowS } from "./test-feed.mjs";
+import { riderRoute } from "../public/departures.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) { console.log("No PREVIEW_URL: nothing to check."); process.exit(0); }
@@ -68,12 +69,12 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
   const metres = (la, lo) => Math.hypot((la - here[0]) * 111320, (lo - here[1]) * 85000);
   // a stop the page really watches that is not the station's and not near it: a bus coming to it keeps its bubble
   const byId = new Map(NEAR.groups.flatMap((g) => g[2].map((id) => [id, { la: g[0] / 1e5, lo: g[1] / 1e5, id }])));
-  const pickFar = (ids) => { sc0.far ??= ids.map((id) => byId.get(id)).find((g) => g && !stationStops.has(g.id) && metres(g.la, g.lo) > 330 && metres(g.la, g.lo) < 800); };
+  const pickFar = (ids) => { sc0.far ??= ids.map((id) => byId.get(id)).filter((g) => g && !stationStops.has(g.id)).sort((a, b) => metres(b.la, b.lo) - metres(a.la, a.lo))[0]; };
   const rowsOf = () => {
     const rows = [];
     // vehicles inside the catchment (they fold into the station's count), and the live lines' buses just outside it, coming in
     pointsIn(POLY[key], 5).forEach(([la, lo], i) => rows.push(row({ id: `31${i}`, route: "20", trip: `inside${i}`, lat: la, lng: lo })));
-    liveLines.forEach((li, i) => rows.push(row({ id: `32${i}`, route: chosen[li].route, trip: chosen[li].trips[0], lat: INSIDE[key][0] + 0.0014 + 0.00045 * i, lng: INSIDE[key][1] + 0.0016 - 0.0004 * (i % 2) })));
+    liveLines.forEach((li, i) => rows.push(row({ id: `32${i}`, route: riderRoute(chosen[li].route), trip: chosen[li].trips[0], lat: INSIDE[key][0] + 0.0014 + 0.00045 * i, lng: INSIDE[key][1] + 0.0016 - 0.0004 * (i % 2) })));
     if (sc0.far) {
       const nearRow = row({ id: "3390", route: "9", trip: "tNear", lat: sc0.far.la - 0.00035, lng: sc0.far.lo });
       nearRow[13] = "Northbound";
@@ -86,7 +87,7 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
     const stops = {};
     const put = (id, trip, sec, route) => { (stops[id] ??= { times: [] }).times.push([trip, nowS() + Math.round(sc0.skew / 1000) + sec, route]); };
     if (ids.length && ids.every((id) => stationStops.has(id))) {
-      chosen.forEach((g, i) => { const first = g.route === "FREE" || g.route === "FMR" ? 40 : 100 + 55 * i; put(g.stop, g.trips[0], first, g.route); put(g.stop, g.trips[1], first + 900, g.route); });
+      chosen.forEach((g, i) => { const first = g.route === "FREE" || g.route === "FMR" ? 40 : 100 + 70 * i; put(g.stop, g.trips[0], first, g.route); put(g.stop, g.trips[1], first + 900, g.route); });
       // one trip with no time in the feed (the second of the fourth line) is simply not sent
       stops[chosen[3].stop].times = stops[chosen[3].stop].times.filter((t) => t[0] !== chosen[3].trips[1]);
     } else {
@@ -100,9 +101,9 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
   return Object.assign(sc0, { chosen, rowsOf, build, key, position });
 }
 
-async function open(scheme, sc, { viewZoom = 16, geolocation = true } = {}) {
+async function open(scheme, sc, { viewZoom = 16, geolocation = true, width = 402 } = {}) {
   const context = await browser.newContext({
-    viewport: { width: 402, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme,
+    viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme,
     ...(geolocation && sc.position ? { geolocation: { latitude: sc.position[0], longitude: sc.position[1] }, permissions: ["geolocation"] } : {})
   });
   const page = await context.newPage();
@@ -123,7 +124,7 @@ async function open(scheme, sc, { viewZoom = 16, geolocation = true } = {}) {
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
   await page.evaluate(([la, lo, z]) => window.__leafletMap.setView([la, lo, ].slice(0, 2), z, { animate: false }), [INSIDE[sc.key][0], INSIDE[sc.key][1], viewZoom]);
-  return { context, page, watched, shot: (name) => page.screenshot({ path: `${out}/${name}-${scheme}.png`, animations: "disabled", timeout: 20_000 }) };
+  return { context, page, watched, shot: (name) => page.screenshot({ path: `${out}/${name}-${width}-${scheme}.png`, animations: "disabled", timeout: 20_000 }) };
 }
 
 const read = (page) => page.evaluate(() => {
@@ -140,7 +141,13 @@ const read = (page) => page.evaluate(() => {
     names: [...strip.querySelectorAll(".map-hub-fold-name, .map-hub-name")].map((e) => e.textContent),
     card: document.getElementById("departure-card").hidden ? null : { text: document.getElementById("departure-card").innerText.replace(/\s+/g, " "), box: r(document.getElementById("departure-card")) },
     dots: [...document.querySelectorAll(".vehicle-marker-wrap")].map((w) => ({ label: w.querySelector(".vehicle-badge")?.childNodes[0]?.textContent?.trim(), dot: w.querySelector(".arr-dot")?.textContent ?? null })).filter((x) => x.dot),
-    vh: innerHeight
+    badges: [...strip.querySelectorAll(".dep-badge")].map((e) => e.textContent),
+    touching: [...strip.querySelectorAll(".dep-item")].map((it) => {
+      const b = it.querySelector(".dep-badge").getBoundingClientRect(), w = it.querySelector(".dep-when").getBoundingClientRect(), cell = it.getBoundingClientRect();
+      return { label: it.querySelector(".dep-badge").textContent, gap: Math.round((w.left - b.right) * 10) / 10, over: Math.round((w.right - cell.right) * 10) / 10, wText: it.querySelector(".dep-when").textContent };
+    }).filter((x) => x.gap < 3 || x.over > 0.5),
+    items8: strip.querySelectorAll(".dep-item").length,
+    vh: innerHeight, vw: innerWidth
   };
 });
 const adv = async (page, sc, ms) => { sc.skew += ms; await page.clock.runFor(ms); };
@@ -197,8 +204,10 @@ for (const scheme of ["dark", "light"]) {
     await until(page, () => document.querySelectorAll(".dep-item").length > 0, null, tag("union: no departures"), 25_000);
     await settle(page, 2000, sc);
     let d = await read(page);
-    if (d.items !== 10) fail(tag(`union: ${d.items} items at rest, expected 10`));
-    if (d.more !== "+3") fail(tag(`union: more is "${d.more}", expected +3 (13 lines, 10 shown, the free route counted)`));
+    if (d.items !== 8) fail(tag(`union: ${d.items} items at rest, expected 8`));
+    if (d.more !== "+5") fail(tag(`union: more is "${d.more}", expected +5 (13 lines, 8 shown)`));
+    if (d.badges.some((b) => /^1\d\d[A-Z]$/.test(b) && !/X$/.test(b))) fail(tag(`union: rail badges show internal ids: ${d.badges.join(",")}`));
+    if (d.touching.length) fail(tag(`union: badge and minutes touch: ${JSON.stringify(d.touching)}`));
     const gold = d.colours.filter((x) => x === "gold").length;
     if (gold !== 3) fail(tag(`union: ${gold} gold minutes, expected 3 (only trips whose bus is reporting): ${d.colours.join(",")}`));
     if (!d.gates.some((g) => g)) fail(tag("union: no gate under the items"));
@@ -231,7 +240,7 @@ for (const scheme of ["dark", "light"]) {
     if (d.names.some((n) => /·|toward|Gate|Trk/.test(n))) fail(tag(`union: the slim line repeats the route or gate: ${d.names.join(" / ")}`));
     if (!d.card || !/toward/.test(d.card.text) || !/\d+m|now/.test(d.card.text)) fail(tag(`union: the info box reads "${d.card?.text}"`));
     const b2 = d.dots.map((x) => x.label).sort();
-    const pickedRoute = sc.chosen[2].route;
+    const pickedRoute = riderRoute(sc.chosen[2].route);
     if (b2.length !== 1 || b2[0] !== pickedRoute) fail(tag(`union: bubbles with a line picked: ${JSON.stringify(d.dots)}, expected one on ${pickedRoute}`));
     await shot("5-union-picked");
     // a gray line picked: no bubble at all (no bus of its trips on the map)
@@ -278,12 +287,32 @@ for (const scheme of ["dark", "light"]) {
     await settle(page, 2000, sc);
     const d = await read(page);
     console.log(tag(`civic at rest: ${d.items} items, more "${d.more}", gates ${d.gates.join("/")}`));
-    if (d.items < 3) fail(tag(`civic: ${d.items} items`));
+    if (d.items !== 7 || d.more) fail(tag(`civic: ${d.items} items and "${d.more}"; expected all 7 lines in the two rows and no +N`));
+    if (d.touching.length) fail(tag(`civic: badge and minutes touch: ${JSON.stringify(d.touching)}`));
     await shot("7-civic-rest");
     await page.locator(".map-hub-section-dep .dep-grid").first().tap();
     await page.waitForTimeout(600);
     await shot("8-civic-open");
     await context.close();
+  }
+  // ---- The same two stations at 375 and 430 wide: badge and minutes never touch, screenshots of each.
+  for (const width of [375, 430]) {
+    for (const key of ["union", "civic"]) {
+      at(`${key} ${width}`);
+      const sc = scenario({ key, position: INSIDE[key], liveLines: [0, 1], lineCount: key === "union" ? 12 : 6 });
+      const { context, page, shot } = await open(scheme, sc, { width });
+      await until(page, () => document.querySelectorAll(".dep-item").length > 0, null, tag(`${key} ${width}: no departures`), 25_000);
+      await settle(page, 2000, sc);
+      let d = await read(page);
+      if (d.touching.length) fail(tag(`${key} ${width}: badge and minutes touch or run out of their place: ${JSON.stringify(d.touching)}`));
+      if (d.badges.some((b) => /^1\d\d[A-Z]$/.test(b) && !/X$/.test(b))) fail(tag(`${key} ${width}: internal rail ids on badges: ${d.badges.join(",")}`));
+      console.log(tag(`${key} ${width}: ${d.items} items, more "${d.more}", badges ${d.badges.join(",")}`));
+      await shot(`rest-${key}`);
+      await page.locator(".map-hub-section-dep .dep-grid").first().tap();
+      await page.waitForTimeout(700);
+      await shot(`open-${key}`);
+      await context.close();
+    }
   }
 }
 
