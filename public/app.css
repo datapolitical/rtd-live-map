@@ -1812,3 +1812,164 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
     background: var(--gold-hi);
   }
 }
+
+/* "Show me the stop": one small button under the vehicle card's bar, present only when the card's bus is coming to one of
+   the person's nearby stops that has a photo (stop-photos.mjs). Hidden, it takes no room. */
+.vehicle-card-photo {
+  flex: none;
+  padding: 0 10px 6px;
+}
+
+.vehicle-card-photo[hidden] {
+  display: none;
+}
+
+.stop-photo-button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-bright);
+  font: 600 13px/26px "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The photo, over the map: as wide as the phone, the whole picture, the stop's name and direction beneath. */
+.stop-photo {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.stop-photo[hidden] {
+  display: none;
+}
+
+.stop-photo-dialog {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 900px;
+  background: #0b0a09;
+  color: var(--text-bright);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+}
+
+.stop-photo-close {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 26px;
+  line-height: 44px;
+  cursor: pointer;
+}
+
+.stop-photo-frame {
+  position: relative;
+  width: 100%;
+  background: #1a1815;
+}
+
+.stop-photo-frame[data-state="loading"],
+.stop-photo-frame[data-state="failed"] {
+  aspect-ratio: 3 / 2;
+}
+
+.stop-photo-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: calc(100dvh - 120px);
+  object-fit: contain;
+}
+
+.stop-photo-frame:not([data-state="ready"]) img {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+}
+
+.stop-photo-failed {
+  display: none;
+  position: absolute;
+  inset: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 15px;
+}
+
+.stop-photo-frame[data-state="failed"] .stop-photo-failed {
+  display: flex;
+}
+
+.stop-photo-caption {
+  margin: 0;
+  padding: 10px 14px 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.stop-photo-credit {
+  margin: 0;
+  padding: 2px 14px calc(10px + env(safe-area-inset-bottom));
+  font-size: 11px;
+  line-height: 16px;
+  opacity: 0.7;
+}
+
+.stop-photo-credit a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stop-photo-frame[data-state="ready"] img {
+    animation: stop-photo-in 160ms ease-out;
+  }
+}
+
+@keyframes stop-photo-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* In the stops list's header, "Show me the stop" sits beside "Back to bus" at the same height, so the card does not grow. */
+.vehicle-card-stops-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+}
+
+.vehicle-card-stops-header .stop-photo-button {
+  height: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: normal;
+}
+
+.vehicle-card-stops-label {
+  min-width: 0;
+  white-space: nowrap;
+}
