@@ -108,6 +108,24 @@ the build still run; staging and the browser checks are skipped. Leave it untick
 To deploy by hand: `npm run build && npx wrangler pages deploy dist --project-name rtd-live-map`.
 (that serves the page without map tiles; the CI deploy adds them).
 
+## Show me the stop
+
+Someone waiting may not know which side of the street or which corner their stop is on. In the card of a vehicle that is
+coming to one of the person's nearby stops (the stop its minutes bubble is for), a small button, "Show me the stop", opens a
+photo of that stop over the map, with the stop's name and which way vehicles there travel. The button is there only when
+the position is known and that stop has a photo; the photo is fetched only on the tap.
+
+- `public/stop-photos.json` lists the stops that have photos (ids, names, directions, and the address the photos are served
+  from). It is loaded once, after the first vehicles and `near-stops.json`. `scripts/make-stop-photos.py` makes it, and the
+  web copies of the photos (WebP, at most 1200 px on the longest side, no metadata), from a folder of source photos and RTD's
+  GTFS; the paths are arguments.
+- The photos are not in this repository or in the site's deploy. They are static files in their own Cloudflare Pages
+  project, `rtd-live-map-stops` (a Pages site holds up to 20,000 files; the tiles take most of this one), under `/v1/`,
+  with a year's cache. Deploy them with `wrangler pages deploy <dir> --project-name rtd-live-map-stops`, where `<dir>`
+  holds `v1/` and a `_headers` file. A changed photo gets a new folder (`v2/`) and a new list.
+- `public/stop-photos.mjs` has the logic (which stop the button is for, the list's format) and the dialog;
+  `test/stop-photos.test.mjs` and `scripts/stop-photo-check.mjs` (the `stop-photo` CI job) check them.
+
 ## Map tiles
 
 The map draws its own tiles, in a light and a dark style that follow the phone's setting
