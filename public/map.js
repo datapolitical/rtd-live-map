@@ -2230,8 +2230,14 @@ function setArrivalBubble(wrap, badge, result) {
   wrap.classList.toggle("arr-soon", result.soon);
 }
 
+// Union Station and Civic Center: dozens of buses share a few gates and most end their trip there, so minutes to the
+// gates pile up unreadably. The station's own gates carry no bubbles; the street stops around it keep theirs.
+const NO_BUBBLE_HUBS = HUBS.filter((hub) => hub.id === "union" || hub.id === "civic");
+const bubblePlaces = () => (arrivalChosen?.ordered ?? []).filter((place) => !NO_BUBBLE_HUBS.some((hub) => pointInCatchment(place, hub)));
+
 function applyArrivalBubbles() {
-  const live = arrivalActive() && arrivalMessage && arrivalChosen?.ordered.length > 0;
+  const places = bubblePlaces();
+  const live = arrivalActive() && arrivalMessage && places.length > 0;
   if (!live && !arrivalShown) return; // nothing drawn, nothing to take off: no work on the first paint
   arrivalShown = Boolean(live);
   const now = Date.now();
@@ -2240,7 +2246,7 @@ function applyArrivalBubbles() {
     if (!wrap) continue;
     const vehicle = marker._vehicle;
     const single = !marker._combinedMembers && !marker._combinedLabel && wrap.style.display !== "none";
-    const result = live && single && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, arrivalChosen.ordered, arrivalMessage, now) : null;
+    const result = live && single && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, places, arrivalMessage, now) : null;
     setArrivalBubble(wrap, wrap.querySelector(".vehicle-badge"), result);
     marker._arriving = Boolean(result);
     if (single && key !== selected?.key) setMarkerZOffset(marker, baseZOffset(marker));

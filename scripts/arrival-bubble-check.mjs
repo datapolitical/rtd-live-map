@@ -27,6 +27,9 @@ const SPOTS = {
   "Union Station": [39.7530, -104.9996]
 };
 
+const nearStops = JSON.parse(fs.readFileSync(new URL("../public/near-stops.json", import.meta.url), "utf8")).groups;
+const STATION_GATES = { "Civic Center": nearStops.find((g) => g[2].includes("35032"))?.[2] ?? [], "Union Station": nearStops.find((g) => g[2].includes("34321"))?.[2] ?? [] };
+
 // One bus per case, each on its own route so its badge says which it is. `at` is seconds from now of the prediction.
 const CASES = [
   { route: "20", expect: "4m", at: 242 },
@@ -205,12 +208,18 @@ for (const scheme of ["dark", "light"]) {
     const centre = SPOTS[spot];
     at(`crowded ${spot}`);
     const s = await scenario({ scheme, spot, rows: crowdRows(centre, 36) });
+    // The station's own gates carry no bubbles; the street stops around it do.
+    const gates = new Set(STATION_GATES[spot]);
+
     s.state.fill = (stops, ids) => crowdRows(centre, 36).forEach((r, i) => { const id = ids[i % ids.length]; (stops[id] ??= { times: [] }).times.push([r[2], nowS() + 40 + 50 * (i % 11), r[1]]); });
     await s.page.waitForFunction(() => document.querySelectorAll(".arr-dot").length > 0, null, { timeout: 25_000 }).catch(() => fail(tag(`${spot}: no bubble appeared`)));
     await s.page.waitForTimeout(1500);
     const badges = await readBadges(s.page);
     const shown = badges.filter((b) => b.dot).length;
     console.log(tag(`${spot}: ${badges.length} badges drawn, ${shown} with a bubble; watching ${s.state.watch?.length} stop ids`));
+    if (!s.state.watch?.some((id) => gates.has(id))) fail(tag(`${spot}: the station's gates are not among the watched stops, so this proves nothing`));
+    const most = crowdRows(centre, 36).filter((_, i) => !gates.has(s.state.watch[i % s.state.watch.length])).length;
+    if (!(shown > 0 && shown <= most)) fail(tag(`${spot}: ${shown} bubbles, expected 1 to ${most} (buses for the station's own gates carry none)`));
     await s.shot(name);
     await s.context.close();
   }
