@@ -1,5 +1,5 @@
 // Finding a stop by its name or number, and what comes there next.
-// The file (public/stops.json, made by scripts/make-stops.py from RTD's schedule; fetched only when somebody searches) says
+// The file (public/stops.json, made by scripts/make-stops.py from RTD's schedule; fetched only when somebody searches or picks a stop) says
 // where the stops are and what each trip is: its route, its destination and where it ends. Every time comes from the live
 // feed. Never a wrong indication: a trip that ends at the stop, lets nobody board there, or is not in the file is left out.
 // Pure functions and strings, so Node's tests can run them. The page's side is in find-ui.mjs (the search) and map.js.
@@ -16,8 +16,8 @@ const natural = (a, b) => a.localeCompare(b, "en", { numeric: true });
 /** stops.json as { places, runs, patterns, ... }; null for anything the page cannot read. */
 export function decodeStops(file) {
   if (!file || file.v !== 1 || !Array.isArray(file.places) || !Array.isArray(file.trips)) return null;
-  const places = file.places.map(([name, dir, lat, lng, ids, routes]) => ({
-    id: ids[0], name: file.names[name], dir: file.dirs[dir] ?? "", lat: lat / 1e5, lng: lng / 1e5, ids, routes: [...new Set(routes.map((r) => riderRoute(file.routes[r])))].sort(natural)
+  const places = file.places.map(([name, dir, lat, lng, ids, routes, where]) => ({
+    id: ids[0], name: file.names[name], dir: file.dirs[dir] ?? "", lat: lat / 1e5, lng: lng / 1e5, ids, where: new Map(ids.map((id, i) => [id, where?.[i] ?? ""])), routes: [...new Set(routes.map((r) => riderRoute(file.routes[r])))].sort(natural)
   }));
   const patterns = file.patterns.map(([route, head, last, closed]) => ({ route: file.routes[route], head: riderHead(file.heads[head]), last, closed: new Set(closed) }));
   const runs = []; // [first trip, last trip, pattern], in order
@@ -104,7 +104,7 @@ export function stopRowHtml(row) {
 /**
  * What a rider can board at `place`, soonest first, from the relay's `stops` message. Null when there is nothing to go by: no
  * fresh message, or most of the trips due there are not in the file (it is older than RTD's schedule). Otherwise
- * [{ trip, route, head, stop, seconds, live }], live meaning the trip's own vehicle is reporting.
+ * [{ trip, route, head, gate, stop, seconds, live }], gate being its gate, track or street at a station, live meaning the trip's own vehicle is reporting.
  */
 export function stopDepartures({ stops, place, message, nowMs, liveTrips = new Set(), maxMinutes = LIST_MINUTES }) {
   const nowS = relayNowS(message, nowMs);
@@ -123,7 +123,7 @@ export function stopDepartures({ stops, place, message, nowMs, liveTrips = new S
       known++;
       const seconds = time - nowS;
       if (skipped.has(trip) || what.closed.has(stop) || lastCall.get(trip) === time || seconds < 0 || seconds > maxMinutes * 60) continue;
-      list.push({ trip, route: riderRoute(what.route), head: what.head, gate: "", stop, seconds, live: liveTrips.has(trip) });
+      list.push({ trip, route: riderRoute(what.route), head: what.head, gate: place.where.get(stop) ?? "", stop, seconds, live: liveTrips.has(trip) });
     }
   }
   if (unknown > known) return null;
@@ -140,13 +140,13 @@ export function stopCardHtml(place, departures, look) {
   if (departures === undefined) return `${head}<p class="stop-card-note">Loading arrivals…</p>`;
   if (departures === null) return `${head}<p class="stop-card-note">Arrivals aren't available for this stop right now.</p>`;
   if (!departures.length) return `${head}<p class="stop-card-note">RTD's live feed has nothing coming here yet.</p>`;
-  const rows = groupDepartures(departures).map((g) => {
+  const rows = groupDepartures(departures, { byGate: true }).map((g) => {
     const { color, textColor, label } = look(g.route);
     const next = g.deps.find((d) => d.live);
-    const text = `<span class="dep-badge" style="background:${color};color:${textColor}">${hubEscape(label || g.route)}</span><span class="dep-dest"><span class="dep-head">${hubEscape(g.head || g.route)}</span></span><span class="dep-times">${g.deps.slice(0, TIMES_SHOWN).map(when).join("")}</span>`;
+    const text = `<span class="dep-badge" style="background:${color};color:${textColor}">${hubEscape(label || g.route)}</span><span class="dep-dest"><span class="dep-head">${hubEscape(g.head || g.route)}</span>${g.gate ? `<span class="dep-gate">${hubEscape(g.gate)}</span>` : ""}</span><span class="dep-times">${g.deps.slice(0, TIMES_SHOWN).map(when).join("")}</span>`;
     // A line whose bus is on the map opens that bus.
     return next
-      ? `<button type="button" class="dep-row" data-stop-trip="${hubEscape(next.trip)}" aria-label="${hubEscape(`${g.route} to ${g.head}, ${g.deps.slice(0, TIMES_SHOWN).map((d) => minutesText(d.seconds)).join(", ")}: show the vehicle`)}">${text}</button>`
+      ? `<button type="button" class="dep-row" data-stop-trip="${hubEscape(next.trip)}" aria-label="${hubEscape(`${g.route} to ${g.head}, ${g.gate ? `${g.gate}, ` : ""}${g.deps.slice(0, TIMES_SHOWN).map((d) => minutesText(d.seconds)).join(", ")}: show the vehicle`)}">${text}</button>`
       : `<div class="dep-row">${text}</div>`;
   });
   return `${head}<div class="dep-list">${rows.join("")}</div>`;

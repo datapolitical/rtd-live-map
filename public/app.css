@@ -1148,6 +1148,27 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   box-shadow: inset 3px 0 0 var(--text-bright);
 }
 
+.vehicle-card-stop-all {
+  display: block;
+  width: calc(100% + 12px);
+  min-height: 40px;
+  margin: 2px -6px 4px;
+  padding: 8px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-bright);
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.stop-card .dep-gate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .vehicle-card-stop-selected .vehicle-card-stop-name,
 .vehicle-card-stop-selected .vehicle-card-stop-time {
   color: var(--text-bright);

@@ -7,7 +7,7 @@
 // what belongs to the search: the results, the chip, the route's line and the view to go back to.
 import { delayBand, displayRouteId, routeLineLatLngs, routeLongName } from "./display.mjs";
 import { MAX_TRIPS, buildCatalog, countOut, dataIsLive, findResults, firstPickable, outWords, resultsHtml, routeFilterFor, tripGroupKey, tripsToRequest } from "./find.mjs";
-import { decodeStops, searchStops } from "./stops.mjs";
+import { searchStops } from "./stops.mjs";
 
 // What the fit leaves clear, in pixels: the button column on the right, the bar and credit along the bottom.
 const FIT_PAD_TOP_LEFT = [24, 24];
@@ -39,7 +39,7 @@ export function createFindUi(host) {
   let listHtml = "";
   let chipSig = "";
 
-  let stops = null; // stops.json, decoded; fetched when something is typed
+  let stops = null; // the stop file (map.js, loadStopsFile); fetched when something is typed
   let stopsLoading = false;
 
   const live = () => dataIsLive(host.status());
@@ -50,12 +50,7 @@ export function createFindUi(host) {
   async function loadStops() {
     if (stops || stopsLoading) return;
     stopsLoading = true;
-    try {
-      const response = await fetch("/stops.json");
-      stops = response.ok ? decodeStops(await response.json()) : null;
-    } catch {
-      stops = null; // offline: routes and buses still work, and the next letter typed tries again
-    }
+    stops = await host.loadStops(); // null offline: routes and buses still work, and the next letter typed tries again
     stopsLoading = false;
     if (host.panelOpen()) renderResults();
   }
@@ -288,5 +283,5 @@ export function createFindUi(host) {
 
   if (input.value.trim()) loadStops(); // text typed before this file arrived
   renderResults();
-  return { refresh, tick, tripReply, selectionChanged: showLines };
+  return { refresh, tick, tripReply, clearFilter, selectionChanged: showLines };
 }

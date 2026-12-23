@@ -158,11 +158,14 @@ export function stationDepartures({ directory, stopIds, message, nowMs, liveTrip
   return { list, unknown };
 }
 
-/** One line per route and destination: its departures, soonest first. Free routes last; the rest by their first departure. */
-export function groupDepartures(list) {
+/**
+ * One line per route and destination: its departures, soonest first. Free routes last; the rest by their first departure.
+ * `byGate`: also a line for each gate they leave from, so the gate shown is every time's.
+ */
+export function groupDepartures(list, { byGate = false } = {}) {
   const groups = new Map();
   for (const d of list) {
-    const key = `${d.route}|${d.head}`;
+    const key = byGate ? `${d.route}|${d.head}|${d.gate}` : `${d.route}|${d.head}`;
     if (!groups.has(key)) groups.set(key, { key, route: d.route, head: d.head, gate: d.gate, free: FREE_ROUTES.has(d.route), deps: [] });
     groups.get(key).deps.push(d);
   }

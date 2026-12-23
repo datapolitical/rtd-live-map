@@ -128,8 +128,11 @@ The search takes a stop's name ("colfax broadway", "union station") or its numbe
 the middle of the map come first. Picking one marks it, puts minutes on its own buses only, and lists what comes next: route,
 destination and minutes, gold when that trip's own vehicle is reporting. Tapping a line opens its bus.
 
-- `public/stops.json` (`scripts/make-stops.py`) has the stops, and the route, destination and last stop of every RTD trip. It is
-  fetched when somebody types in the search box, never before.
+The same card opens from a bus: pick a stop in its list, then "See everything coming here". At a station each line says which gate,
+track or street it leaves from; a route that leaves from two has a line for each.
+
+- `public/stops.json` (`scripts/make-stops.py`) has the stops, the gates of the stations, and the route, destination and last stop
+  of every RTD trip. It is fetched when somebody types in the search box or picks a stop on a bus's card, never before.
 - `public/stops.mjs` has the logic; `find-ui.mjs` and `map.js` the page's side. Times come only from the live feed.
 - A trip that ends at the stop, lets nobody board there, is canceled, or is not in the file is left out.
 - `test/stops.test.mjs` and `scripts/find-stop-check.mjs` (the `find-stop` CI job) check it.

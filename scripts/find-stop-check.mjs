@@ -1,6 +1,7 @@
 // Finding a stop (WebKit, scripted feed and predictions, no position at all): typed by name and by number, picked, its card
 // lists what comes next with its own destination, only its buses carry minutes, a line opens its bus and closing the bus
-// brings the stop back; "nothing coming", no answer, and a route picked afterwards.
+// brings the stop back; "nothing coming", no answer, and a route picked afterwards. From a bus: a stop picked in its list
+// leads to everything coming there, with the gate at a station.
 // Usage: PREVIEW_URL=https://... node scripts/find-stop-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
@@ -19,7 +20,9 @@ const stops = decodeStops(await (await fetch(`${url.replace(/\/$/, "")}/stops.js
 const QUERY = "colfax broadway station";
 const place = stops.places.find((p) => p.name === "Colfax & Broadway Station");
 const other = stops.places.find((p) => p.ids.length === 1 && p.id === "10007");
-if (!place || !other) { console.log("FAIL: the stops this check uses are not in the file"); process.exit(1); }
+const station = stops.places.find((p) => p.name === "Englewood Station");
+const gateStop = station?.ids.find((id) => /^Gate/.test(station.where.get(id)));
+if (!place || !other || !gateStop) { console.log("FAIL: the stops this check uses are not in the file"); process.exit(1); }
 // Trips of route 15 as the file has them: two destinations that can be boarded here, and one that ends here is made of neither.
 const [stopId] = place.ids;
 const runs = stops.runs.filter(([, , what]) => what.route === "15" && !place.ids.includes(what.last) && !what.closed.has(stopId));
@@ -33,8 +36,16 @@ const vehicles = () => [
   row({ id: "1502", route: "15", trip: "elsewhere", lat: place.lat + 0.002, lng: place.lng + 0.002 }),
   row({ id: "2001", route: "20", trip: "t20", lat: place.lat - 0.002, lng: place.lng + 0.001 })
 ];
+// The live bus's own stops: one on the street, one at a station's gate, and one nobody boards at (in no list of stops).
+const eta = (minutes) => ({ status: null, predictedArrival: Date.now() + minutes * 60_000, predictedDeparture: null, scheduledArrival: Date.now() + minutes * 60_000, scheduledDeparture: null });
+const tripStops = (trip) => trip !== LIVE ? null : [
+  { stopId: other.id, stopName: other.name, stopSequence: 1, lat: other.lat, lng: other.lng, ...eta(3) },
+  { stopId: gateStop, stopName: "Englewood Station", stopSequence: 2, lat: station.lat, lng: station.lng, ...eta(9) },
+  { stopId: "0", stopName: "The end", stopSequence: 3, lat: station.lat + 0.01, lng: station.lng, ...eta(20) }
+];
 const predictions = (ids) => {
   const at = {};
+  if (ids.includes(gateStop)) at[gateStop] = { times: [[LIVE, nowS() + 545, "15"], [PLAN, nowS() + 480, "15"]] };
   if (ids.includes(stopId)) at[stopId] = { times: [[LIVE, nowS() + 245, "15"], [PLAN, nowS() + 480, "15"], [LATER, nowS() + 1210, "15"], ["1", nowS() + 100, "15"]] };
   return { v: 2, kind: "stops", at: Date.now(), feed: nowS() - 10, stops: at };
 };
@@ -45,7 +56,7 @@ async function open(scheme, width, { answers = true } = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   page.on("pageerror", (e) => fail(`${scheme} ${width}: page error: ${String(e.message).slice(0, 200)}`));
-  await useFixedFeed(context, page, vehicles);
+  await useFixedFeed(context, page, vehicles, { stopsOf: tripStops });
   const watched = [];
   await page.routeWebSocket(/for=card/, (ws) => {
     let timer = null;
@@ -74,7 +85,7 @@ const read = (page) => page.evaluate(() => {
   const mark = document.querySelector("path.found-stop")?.getBoundingClientRect();
   return {
     shown: !card.hidden, name: card.querySelector(".stop-card-name")?.textContent, sub: card.querySelector(".stop-card-sub")?.textContent, note: card.querySelector(".stop-card-note")?.textContent ?? "",
-    rows: [...card.querySelectorAll(".dep-row")].map((r) => ({ badge: r.querySelector(".dep-badge").textContent, head: r.querySelector(".dep-head").textContent, times: [...r.querySelectorAll(".dep-when")].map((t) => t.textContent + (t.classList.contains("dep-live") ? "*" : "")).join(" "), tap: r.tagName === "BUTTON", h: Math.round(r.getBoundingClientRect().height) })),
+    rows: [...card.querySelectorAll(".dep-row")].map((r) => ({ badge: r.querySelector(".dep-badge").textContent, head: r.querySelector(".dep-head").textContent, gate: r.querySelector(".dep-gate")?.textContent ?? "", times: [...r.querySelectorAll(".dep-when")].map((t) => t.textContent + (t.classList.contains("dep-live") ? "*" : "")).join(" "), tap: r.tagName === "BUTTON", h: Math.round(r.getBoundingClientRect().height) })),
     fits: box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, wide: document.documentElement.scrollWidth > innerWidth,
     mark: mark ? { inView: mark.top > 0 && mark.bottom < box.top && mark.left > 0 && mark.right < innerWidth } : null,
     signs: [...document.querySelectorAll(".vehicle-badge")].filter((b) => b.querySelector(".arr-sign")).map((b) => b.querySelector(".arr-text").dataset.label),
@@ -136,6 +147,53 @@ async function run(scheme, width) {
   await context.close();
 }
 
+async function fromBus(scheme, width) {
+  const tag = (m) => `${scheme} ${width}, from a bus: ${m}`;
+  const { context, page, watched, shot } = await open(scheme, width);
+  let asked = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/stops.json")) asked++; });
+  // the map shows only route 15, and its bus is open
+  await type(page, "15");
+  await page.locator('[data-route="15"]').tap();
+  await page.waitForFunction(() => document.body.classList.contains("map-filtered"));
+  await type(page, "1501");
+  await page.locator('[data-vehicle="1501"]').tap();
+  const row = (n) => page.locator(`#vehicle-card [data-stop-seq="${n}"]`);
+  await page.locator("#vehicle-card-bar").tap(); // the slim bar opens to the stops
+  await row(3).waitFor();
+  if (await page.locator("[data-open-stop]").count()) fail(tag("the button is there with no stop picked"));
+  await row(3).tap();
+  await page.waitForTimeout(500);
+  if (await page.locator("[data-open-stop]").count()) fail(tag("a stop nobody boards at offers what comes there"));
+  await row(2).tap();
+  const button = page.locator("[data-open-stop]");
+  await button.waitFor();
+  const at = await page.evaluate(() => {
+    const b = document.querySelector("[data-open-stop]"), box = b.getBoundingClientRect(), list = b.parentElement.getBoundingClientRect();
+    return { text: b.textContent, h: box.height, under: b.previousElementSibling?.dataset.stopSeq, seen: box.top >= list.top - 1 && box.bottom <= list.bottom + 1, wide: b.scrollWidth > b.clientWidth };
+  });
+  if (at.under !== "2" || !at.seen || at.wide || at.h < 40) fail(tag(`the button: ${JSON.stringify(at)}`));
+  await page.waitForTimeout(1200); // the map flies to the stop
+  const label = await page.evaluate((name) => {
+    const tip = [...document.querySelectorAll(".leaflet-tooltip")].find((t) => t.textContent.startsWith(name))?.getBoundingClientRect();
+    return tip ? { top: tip.top, bottom: tip.bottom, card: document.getElementById("vehicle-card").getBoundingClientRect().top } : null;
+  }, station.name);
+  if (!label || label.top < 0 || label.bottom > label.card) fail(tag(`the picked stop is not in view above the card: ${JSON.stringify(label)}`));
+  await shot("4-bus-stop");
+  await button.tap();
+  await page.waitForFunction(() => document.querySelectorAll("#stop-card .dep-row").length > 0);
+  const s = await read(page);
+  await shot("5-station");
+  console.log(tag(JSON.stringify(s.rows)));
+  if (!s.shown || s.vehicleCard || s.name !== station.name) fail(tag(`the station's card: ${JSON.stringify(s)}`));
+  if (s.rows.length !== 2 || s.rows.some((r) => r.gate !== station.where.get(gateStop))) fail(tag(`the gates: ${JSON.stringify(s.rows)}, expected ${station.where.get(gateStop)}`));
+  if (!s.fits || s.wide || !s.mark?.inView) fail(tag(`the station's card or ring is out of view: ${JSON.stringify(s)}`));
+  if (await page.evaluate(() => document.body.classList.contains("map-filtered"))) fail(tag("the route filter stays on behind the stop"));
+  if (watched.at(-1)?.join() !== station.ids.join()) fail(tag(`the relay was asked for ${JSON.stringify(watched.at(-1))}`));
+  if (asked > 1) fail(tag(`the stop file was fetched ${asked} times`));
+  await context.close();
+}
+
 async function silent() {
   const { context, page } = await open("dark", 375, { answers: false });
   await type(page, other.id);
@@ -145,7 +203,7 @@ async function silent() {
   await context.close();
 }
 
-await Promise.all([run("dark", 402), run("light", 375), run("dark", 430), silent()].map((p) => p.catch((e) => fail(String(e.message).slice(0, 400)))));
+await Promise.all([run("dark", 402), run("light", 375), run("dark", 430), fromBus("dark", 402), fromBus("light", 375), silent()].map((p) => p.catch((e) => fail(String(e.message).slice(0, 400)))));
 await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 5000))]);
 console.log(failed ? "find stop check FAILED" : "find stop check passed");
 process.exit(failed ? 1 : 0);

@@ -2,16 +2,18 @@
 Usage: python3 scripts/make-stops.py <gtfs dir> <near-stops.json> <out.json>
 Writes public/stops.json (public/stops.mjs reads it; it is fetched only when somebody searches):
   {"v":1,"feed":..., "routes":[...], "heads":[...], "names":[...], "dirs":["","eastbound",...],
-   "places":[[name, dir, lat*1e5, lng*1e5, [stop ids], [route, ...]], ...],
+   "places":[[name, dir, lat*1e5, lng*1e5, [stop ids], [route, ...], [where, ...]], ...],
    "patterns":[[route, head, last stop id, [stops where nobody may board]], ...],
    "trips":[gap, count, pattern, ...]}
  - names, dirs, routes, heads and patterns are given by their place in their list;
  - places are the ones near-stops.json has (a station's gates and platforms are one place), less the stops where every trip
    ends or lets nobody board; a place of one stop also says which way its buses travel;
+ - where: for a place of several stops, what tells each of them apart ("Gate B", "Track 2", "S Broadway & W Alameda Ave"), in the
+   order of the ids; "" when RTD gives nothing but the station's own name. Left out when all are "";
  - trips: RTD numbers its trips, and those of one route and destination mostly run in sequence. Each three numbers are a run:
    how far its first trip is past the end of the run before, how many trips follow each other, and their pattern.
    A number in no run is a trip this file does not know."""
-import collections, csv, json, os, sys
+import collections, csv, json, os, re, sys
 
 gtfs, near_file, out = sys.argv[1:4]
 rows = lambda name: csv.DictReader(open(os.path.join(gtfs, name), encoding="utf-8-sig", newline=""))
@@ -53,6 +55,24 @@ def heading(stop):
     way = stop["stop_desc"].replace("Vehicles Travelling", "").strip().lower()
     return f"{way}bound" if way in ("north", "south", "east", "west", "northeast", "northwest", "southeast", "southwest") else ""
 
+SIDES = {"N": "Northbound", "S": "Southbound", "E": "Eastbound", "W": "Westbound"}
+PLAIN = {"n", "s", "e", "w", "st", "ave", "av", "blvd", "rd", "dr", "pkwy", "way", "ct", "pl", "street", "station", "stn", "pnr", "light", "rail"}
+bare = lambda name: {w for w in re.split(r"[^a-z0-9]+", name.lower()) if w and w not in PLAIN}
+
+def where(stop, station):
+    """What tells one stop of a station from the others: its gate or track, or the street it is on."""
+    name = " ".join(stop["stop_name"].split())
+    m = re.search(r"\b(Gate|Track) ([A-Z]?\d+|[A-Z])$", name)
+    if m:
+        return f"{m[1]} {m[2]}"
+    m = re.search(r"\b([NSEW])-Bound$", name)
+    if m:
+        return SIDES[m[1]]
+    m = re.search(r"\b(?:Station|Stn|PnR) (.+)$", name) # "Center Track", "Loop"
+    if m:
+        return m[1]
+    return "" if re.search(r"\b(?:Station|Stn|PnR)$", name) or bare(name) == bare(station) else name
+
 places = []
 for lat, lng, ids, _ in near["groups"]:
     ids = [i for i in ids if board.get(i)]
@@ -63,7 +83,8 @@ for lat, lng, ids, _ in near["groups"]:
     name = (parent or first)["stop_name"].strip()
     way = heading(first) if len(ids) == 1 else ""
     served = sorted({r for i in ids for r in board[i]})
-    places.append([names(name), dirs(way), lat, lng, ids, [routes(r) for r in served]])
+    spots = [where(stops[i], name) for i in ids] if len(ids) > 1 else []
+    places.append([names(name), dirs(way), lat, lng, ids, [routes(r) for r in served]] + ([spots] if any(spots) else []))
 
 runs, end = [], 0
 for number, trip in sorted((int(t), t) for t in trips if t.isdigit() and t in last):
