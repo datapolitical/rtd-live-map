@@ -184,9 +184,9 @@ async function fromBus(scheme, width) {
   await button.waitFor();
   const at = await page.evaluate(() => {
     const b = document.querySelector("[data-open-stop]"), box = b.getBoundingClientRect(), list = b.parentElement.getBoundingClientRect();
-    return { text: b.textContent, h: box.height, under: b.previousElementSibling?.dataset.stopSeq, seen: box.top >= list.top - 1 && box.bottom <= list.bottom + 1, wide: b.scrollWidth > b.clientWidth };
+    return { text: b.textContent, h: box.height, row: document.querySelector('#vehicle-card [data-stop-seq="3"]').getBoundingClientRect().height, under: b.previousElementSibling?.dataset.stopSeq, seen: box.top >= list.top - 1 && box.bottom <= list.bottom + 1, wide: b.scrollWidth > b.clientWidth };
   });
-  if (at.under !== "2" || !at.seen || at.wide || at.h < 40) fail(tag(`the button: ${JSON.stringify(at)}`));
+  if (at.under !== "2" || !at.seen || at.wide || at.h < 32 || at.h < at.row - 0.5) fail(tag(`the button: ${JSON.stringify(at)}`));
   await page.waitForTimeout(1200); // the map flies to the stop
   const label = await page.evaluate((name) => {
     const tip = [...document.querySelectorAll(".leaflet-tooltip")].find((t) => t.textContent.startsWith(name))?.getBoundingClientRect();

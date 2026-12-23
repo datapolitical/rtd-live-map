@@ -128,7 +128,7 @@ The search takes a stop's name ("colfax broadway", "union station") or its numbe
 the middle of the map come first. Picking one marks it, puts minutes on its own buses only, and lists what comes next: route,
 destination and minutes, gold when that trip's own vehicle is reporting. Tapping a line opens its bus.
 
-The same card opens from a bus: pick a stop in its list, then "See everything coming here". At a station each line says which gate,
+The same card opens from a bus: pick a stop in its list, then "All arrivals here". At a station each line says which gate,
 track or street it leaves from; a route that leaves from two has a line for each. A stop on the street that has a photo has the
 "Show me the stop" button too.
 
