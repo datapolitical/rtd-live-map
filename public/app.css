@@ -1164,6 +1164,11 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   cursor: pointer;
 }
 
+.stop-card-head .stop-photo-button {
+  align-self: flex-start;
+  margin: 8px 0 6px;
+}
+
 .stop-card .dep-gate {
   overflow: hidden;
   text-overflow: ellipsis;

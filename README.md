@@ -129,7 +129,8 @@ the middle of the map come first. Picking one marks it, puts minutes on its own 
 destination and minutes, gold when that trip's own vehicle is reporting. Tapping a line opens its bus.
 
 The same card opens from a bus: pick a stop in its list, then "See everything coming here". At a station each line says which gate,
-track or street it leaves from; a route that leaves from two has a line for each.
+track or street it leaves from; a route that leaves from two has a line for each. A stop on the street that has a photo has the
+"Show me the stop" button too.
 
 - `public/stops.json` (`scripts/make-stops.py`) has the stops, the gates of the stations, and the route, destination and last stop
   of every RTD trip. It is fetched when somebody types in the search box or picks a stop on a bus's card, never before.
