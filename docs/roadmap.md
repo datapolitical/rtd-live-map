@@ -14,14 +14,16 @@ In the order they should be merged:
 | [#42](https://github.com/datapolitical/rtd-live-map/pull/42) | Departures at Union Station and Civic Center: route, destination, gate and minutes |
 | [#44](https://github.com/datapolitical/rtd-live-map/pull/44) | The stop and station files are made from RTD's current schedule at every deploy, and checked daily |
 | [#45](https://github.com/datapolitical/rtd-live-map/pull/45) | Find a stop by name or number: what comes next there, and minutes on those buses, with no location needed |
+| [#47](https://github.com/datapolitical/rtd-live-map/pull/47) | From a stop in a bus's list to everything coming there, and the gate or track of each line at every station |
 
 ## Next
 
-1. **From a bus to its stop.** Pick a stop in a bus's card and see everything else coming there, using the stop card from #45.
-2. **Gates and tracks at every station.** The stop card lists what leaves a station but not from where. RTD's schedule names the
-   gates and tracks, so the card can too.
-3. **One schedule file less.** `stops.json` (#45) already says what every trip is, in far less space than `station-trips.json`.
-   Union Station and Civic Center can read it as well.
+1. **The stop's photo on its card.** "Show me the stop" is offered from a bus's list. The stop card from #45 should offer it too.
+
+## To decide
+
+- **Saved stops.** One tap to the stop somebody uses every day. It is close to "remembering a search between visits", which was
+  decided against, so it needs a fresh decision first.
 
 ## In the relay (rtd-system-map)
 
@@ -39,3 +41,6 @@ In the order they should be merged:
 ## Decided against
 
 Bunching flags, sharing a bus, a wall-display mode, frequent-buses-bright mode, and remembering a search between visits.
+
+Also not worth doing: reading Union Station's and Civic Center's departures from `stops.json` and dropping `station-trips.json`.
+It would be one file less to make, but someone at a station would download about 129 KB instead of 42 KB.
