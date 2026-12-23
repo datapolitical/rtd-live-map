@@ -60,9 +60,11 @@ export function createStopPhotoUi(els, doc = document) {
     img.removeAttribute("hidden");
     img.src = tries === 0 ? photo.url : `${photo.url}?retry=${tries}`;
   };
-  img.addEventListener("load", () => setState("ready"));
+  // The Try again button goes away once it is tapped; focus must not fall out of the dialog with it.
+  const keepFocusInside = () => { if (!root.hidden && (!dialog.contains(doc.activeElement) || doc.activeElement === retry)) close.focus({ preventScroll: true }); };
+  img.addEventListener("load", () => { setState("ready"); keepFocusInside(); });
   img.addEventListener("error", () => { if (photo) setState("failed"); });
-  retry.addEventListener("click", () => { tries += 1; load(); });
+  retry.addEventListener("click", () => { tries += 1; load(); keepFocusInside(); });
 
   function open(next, from) {
     photo = next;
