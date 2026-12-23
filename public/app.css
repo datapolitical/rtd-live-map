@@ -1371,8 +1371,16 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   height: calc(22px * var(--bus-scale, 1));
   align-items: center;
   justify-content: center;
-  transform: translate(-50%, -50%);
+  /* --nudge-x / --nudge-y (map.js, badge-slide.mjs): a badge carrying minutes slid off a neighbour's; 0 for every other bus. */
+  transform: translate(calc(-50% + var(--nudge-x, 0px)), calc(-50% + var(--nudge-y, 0px)));
+  transition: transform 0.2s ease-out;
   isolation: isolate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vehicle-badge-shell {
+    transition: none;
+  }
 }
 
 .vehicle-unassigned .vehicle-badge-shell {
@@ -1745,8 +1753,10 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   color: var(--text-bright);
 }
 
-/* Arrival minutes: a small gold bubble off the badge's top-right corner ("4m", "now"), the direction
-   tip turning gold; a slow glow at two minutes or less. Only on buses with a real prediction. */
+/* Arrival minutes, the bus sign: the badge grows to the right with a dark inset holding the minutes ("4m", "now"); the route number
+   stays where it was, centred on the vehicle's point. The sign is a child of .vehicle-badge placed from the number's right edge,
+   so it takes no room in the badge's own layout. The heading pointer turns gold, with a slow glow at two minutes or less. Only
+   on buses with a real prediction, never on a guessed or uncertain one. All sizes follow --bus-scale like the badge's. */
 .arr-coming {
   --gold: #ffd43b;
   --gold-hi: #fff1a8;
@@ -1756,30 +1766,101 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   background: var(--gold);
 }
 
-.arr-dot {
+/* The number's own badge is flat at its right end: the sign carries on from it with the same outline and route colour. */
+.arr-coming .vehicle-badge {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.arr-sign {
   position: absolute;
-  z-index: 2;
-  /* Clear of the route number: the bubble ends above the digits, and starts at the badge's right corner so a wide
-     one ("now", "10m") grows away from the badge instead of across a short number. */
-  top: calc(-13px * var(--bus-scale, 1));
-  left: calc(100% - calc(9px * var(--bus-scale, 1)));
+  top: calc(-1.5px * var(--bus-scale, 1));
+  left: calc(100% - 6px * var(--bus-scale, 1)); /* the number's right edge: the badge's padding-box width less its right padding */
   box-sizing: border-box;
-  display: grid;
-  place-items: center;
-  min-width: calc(16px * var(--bus-scale, 1));
-  height: calc(16px * var(--bus-scale, 1));
-  padding: 0 calc(3px * var(--bus-scale, 1));
-  background: var(--gold);
-  color: #0b0a09;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  height: calc(22px * var(--bus-scale, 1));
+  /* 6.6px from the sign's start to the text: 3.6px to the inset, then 3px inside it. 5px from the text to the outer edge, 1.5px of it outline. */
+  padding: 0 calc(3.5px * var(--bus-scale, 1)) 0 calc(6.6px * var(--bus-scale, 1));
+  background: var(--vehicle-color);
   border: calc(1.5px * var(--bus-scale, 1)) solid #0b0a09;
-  border-radius: calc(9px * var(--bus-scale, 1));
-  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
-  font-size: calc(10.5px * var(--bus-scale, 1));
-  font-weight: 800;
-  line-height: 1;
+  border-left: 0;
+  border-radius: 0 calc(10px * var(--bus-scale, 1)) calc(10px * var(--bus-scale, 1)) 0;
+  font-size: calc(11px * var(--bus-scale, 1));
   white-space: nowrap;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   pointer-events: none;
+}
+
+/* The inset: 3px in from the outer edge all round, straight on the left, round on the right; the route colour shows as the rim. */
+.arr-sign::before {
+  content: "";
+  position: absolute;
+  top: calc(1.5px * var(--bus-scale, 1));
+  right: calc(1.5px * var(--bus-scale, 1));
+  bottom: calc(1.5px * var(--bus-scale, 1));
+  left: calc(3.6px * var(--bus-scale, 1));
+  background: #0b0a09;
+  border-radius: 0 calc(7.2px * var(--bus-scale, 1)) calc(7.2px * var(--bus-scale, 1)) 0;
+}
+
+/* The badge's shadow (and, when selected, its rings) around the sign. Behind it, and starting at the number badge's right end,
+   so nothing of it falls on the route number. */
+.arr-sign::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(-1.5px * var(--bus-scale, 1));
+  right: calc(-1.5px * var(--bus-scale, 1));
+  bottom: calc(-1.5px * var(--bus-scale, 1));
+  left: calc(7.5px * var(--bus-scale, 1));
+  border-radius: 0 calc(10px * var(--bus-scale, 1)) calc(10px * var(--bus-scale, 1)) 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.vehicle-selected .arr-sign {
+  border-color: var(--text-bright, #f5efe6);
+}
+
+.vehicle-selected .arr-sign::after {
+  box-shadow:
+    0 0 0 calc(2px * var(--bus-scale, 1)) rgba(11, 10, 9, 0.9),
+    0 0 0 calc(4px * var(--bus-scale, 1)) var(--text-bright, #f5efe6);
+}
+
+/* The digits at the badge's own size and weight, the "m" smaller on the same baseline. */
+.arr-text {
+  position: relative;
+  font-size: calc(11px * var(--bus-scale, 1));
+  font-weight: 700;
+  line-height: 1.4;
+  color: #ffcf3f;
+}
+
+.arr-m {
+  margin-left: calc(0.3px * var(--bus-scale, 1));
+  font-size: calc(8px * var(--bus-scale, 1));
+}
+
+/* "now": the inset turns solid gold with dark text. */
+.arr-now .arr-sign::before {
+  background: var(--gold);
+}
+
+.arr-now .arr-text {
+  font-size: calc(9.5px * var(--bus-scale, 1));
+  color: #0b0a09;
+}
+
+/* Heading east, the pointer is at the right end of the whole badge: it moves into the sign (map.js) and the one on the
+   number's own badge is not drawn. Under the sign's body, like the badge's own pointer. */
+.arr-coming.vehicle-direction-east .vehicle-badge-shell > .vehicle-direction-bulge {
+  display: none;
+}
+
+.arr-sign .vehicle-direction-bulge {
+  z-index: -1;
+  right: calc(-10.5px * var(--bus-scale, 1)); /* 9px past the sign's outer edge, which is 1.5px past its padding box */
 }
 
 .arr-soon .vehicle-direction-bulge {
