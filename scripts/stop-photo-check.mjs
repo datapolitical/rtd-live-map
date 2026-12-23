@@ -130,7 +130,7 @@ async function scenario({ scheme, width, photoId, geolocation = true, listWithou
 
 async function waitVehiclesAndBubble(s, tag) {
   await s.page.waitForFunction(() => window.__perf?.firstVehicle != null, null, { timeout: 30_000 }).catch(() => fail(tag("no vehicles drawn")));
-  await s.page.waitForFunction(() => document.querySelectorAll(".arr-dot").length > 0, null, { timeout: 25_000 }).catch(() => fail(tag("no bubble appeared")));
+  await s.page.waitForFunction(() => document.querySelectorAll(".arr-sign").length > 0, null, { timeout: 25_000 }).catch(() => fail(tag("no bubble appeared")));
   await s.page.waitForFunction(() => performance.getEntriesByType("resource").some((r) => /stop-photos\.json/.test(r.name)), null, { timeout: 15_000 }).catch(() => fail(tag("the stop-photos list was never fetched")));
   await s.page.waitForTimeout(800);
 }
