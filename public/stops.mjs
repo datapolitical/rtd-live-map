@@ -136,10 +136,10 @@ const when = (d) => `<span class="dep-when ${d.live ? "dep-live" : "dep-plan"}">
 
 /**
  * The stop's card. `departures`: a list from stopDepartures, null when there is none to trust, undefined while it is on its way.
- * `photo`: there is a photo of the stop, so the card has its button (map.js opens it, stop-photos.mjs).
+ * `photo`: there is a photo of the stop, so the line under the name ends with a link to it (map.js opens it, stop-photos.mjs).
  */
 export function stopCardHtml(place, departures, look, { photo = false } = {}) {
-  const head = `<div class="stop-card-head"><span class="stop-card-name">${hubEscape(place.name)}</span><span class="stop-card-sub">${hubEscape(stopSubText(place))}</span>${photo ? '<button type="button" class="stop-photo-button" data-stop-photo>Show me the stop</button>' : ""}</div>`;
+  const head = `<div class="stop-card-head"><span class="stop-card-name">${hubEscape(place.name)}</span><span class="stop-card-sub">${hubEscape(stopSubText(place))}${photo ? '<button type="button" class="stop-card-photo" data-stop-photo aria-label="See a photo of this stop">See photo ›</button>' : ""}</span></div>`;
   if (departures === undefined) return `${head}<p class="stop-card-note">Loading arrivals…</p>`;
   if (departures === null) return `${head}<p class="stop-card-note">Arrivals aren't available for this stop right now.</p>`;
   if (!departures.length) return `${head}<p class="stop-card-note">RTD's live feed has nothing coming here yet.</p>`;

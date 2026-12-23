@@ -867,7 +867,7 @@ function stopsListHtml(upcoming) {
       return `<button type="button" class="${classes.join(" ")}" data-stop-seq="${t.stopSequence}">
           <span class="vehicle-card-stop-name">${hubEscape(t.stopName || "Unnamed stop")}</span>
           <span class="vehicle-card-stop-time">${clockTime(t.eta)}</span>
-        </button>${t.stopSequence === stopView.selectedSeq && stopsFile?.byStop.has(t.stopId) ? '<button type="button" class="vehicle-card-stop-all" data-open-stop>See everything coming here</button>' : ""}`;
+        </button>${t.stopSequence === stopView.selectedSeq && stopsFile?.byStop.has(t.stopId) ? '<button type="button" class="vehicle-card-stop-all" data-open-stop>All arrivals here ›</button>' : ""}`;
     })
     .join("");
   // A picked stop with a photo gets "Show me the stop" beside "Back to bus" (no position or nearby-stop rule); the label

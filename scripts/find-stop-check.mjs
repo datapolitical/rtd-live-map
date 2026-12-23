@@ -1,7 +1,7 @@
 // Finding a stop (WebKit, scripted feed and predictions, no position at all): typed by name and by number, picked, its card
 // lists what comes next with its own destination, only its buses carry minutes, a line opens its bus and closing the bus
 // brings the stop back; "nothing coming", no answer, and a route picked afterwards. From a bus: a stop picked in its list
-// leads to everything coming there, with the gate at a station. "Show me the stop" on the card of a stop that has a photo.
+// leads to everything coming there, with the gate at a station. "See photo" on the card of a stop that has one.
 // Saved stops: the star on the card, the list in the search's empty box after a reload, and nothing of them anywhere else.
 // Usage: PREVIEW_URL=https://... node scripts/find-stop-check.mjs [outDir]
 import fs from "node:fs";
@@ -140,6 +140,11 @@ async function run(scheme, width) {
   const show = page.locator("[data-stop-photo]");
   await show.waitFor();
   await shot("3-nothing");
+  const link = await page.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect(), b = box("[data-stop-photo]"), sub = box(".stop-card-sub");
+    return { h: b.height, oneLine: sub.height < 26, inside: b.right <= box("#stop-card").right - 44 };
+  });
+  if (link.h < 40 || !link.oneLine || !link.inside) fail(tag(`the photo's link is not on the line with the stop's number: ${JSON.stringify(link)}`));
   if (photos.length) fail(tag(`a photo was fetched before the tap: ${photos}`));
   await show.tap();
   await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "ready").catch(() => fail(tag("the stop's photo does not open")));
@@ -185,9 +190,9 @@ async function fromBus(scheme, width) {
   await button.waitFor();
   const at = await page.evaluate(() => {
     const b = document.querySelector("[data-open-stop]"), box = b.getBoundingClientRect(), list = b.parentElement.getBoundingClientRect();
-    return { text: b.textContent, h: box.height, under: b.previousElementSibling?.dataset.stopSeq, seen: box.top >= list.top - 1 && box.bottom <= list.bottom + 1, wide: b.scrollWidth > b.clientWidth };
+    return { text: b.textContent, h: box.height, row: document.querySelector('#vehicle-card [data-stop-seq="3"]').getBoundingClientRect().height, under: b.previousElementSibling?.dataset.stopSeq, seen: box.top >= list.top - 1 && box.bottom <= list.bottom + 1, wide: b.scrollWidth > b.clientWidth };
   });
-  if (at.under !== "2" || !at.seen || at.wide || at.h < 40) fail(tag(`the button: ${JSON.stringify(at)}`));
+  if (at.under !== "2" || !at.seen || at.wide || at.h < 32 || at.h < at.row - 0.5) fail(tag(`the button: ${JSON.stringify(at)}`));
   await page.waitForTimeout(1200); // the map flies to the stop
   const label = await page.evaluate((name) => {
     const tip = [...document.querySelectorAll(".leaflet-tooltip")].find((t) => t.textContent.startsWith(name))?.getBoundingClientRect();

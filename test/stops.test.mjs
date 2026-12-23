@@ -93,7 +93,7 @@ test("the card and the search row: words for every case, RTD's text escaped", ()
   assert.doesNotMatch(html, /Aurora <b>/);
   assert.doesNotMatch(stopCardHtml(at("20001"), due("20001", { 20001: { times: [["110", NOW + 20, "15"]] } }), look), /data-stop-trip/, "no bus on the map, nothing to open");
   assert.doesNotMatch(html, /data-stop-photo/, "no photo, no button");
-  assert.match(stopCardHtml(at("20001"), list, look, { photo: true }), /stop 20001<\/span><button type="button" class="stop-photo-button" data-stop-photo>Show me the stop</);
+  assert.match(stopCardHtml(at("20001"), list, look, { photo: true }), /stop 20001<button type="button" class="stop-card-photo" data-stop-photo aria-label="See a photo of this stop">See photo ›<\/button><\/span>/);
   assert.equal(stopSubText(at("30")), "", "a station of several stops has no one number");
   assert.equal(stopSubText(at("30"), { routes: 1 }), "15 …");
   assert.match(stopRowHtml({ place: at("30") }), /data-stop="30".*Broadway Station.*15, E/s);
