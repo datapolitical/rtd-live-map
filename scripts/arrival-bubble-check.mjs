@@ -246,9 +246,9 @@ for (const scheme of ["dark"]) {
   const spot = "16th & Stout", centre = SPOTS[spot];
   at(`cap at ${spot}`);
   const routesHere = ["15", "19", "0", "48", "52", "6", "20", "1", "10", "9", "FREE", "ART", "49", "83L", "43", "38", "28", "32", "44", "8"];
+  // A grid, so no two buses sit close enough to be folded into one marker.
   const mk = () => Array.from({ length: 40 }, (_, i) => {
-    const a = i * 2.4, rad = 0.0002 + 0.0001 * (i % 9);
-    const r = row({ id: `90${String(i).padStart(2, "0")}`, route: routesHere[i % routesHere.length], trip: `tz${i}`, lat: centre[0] + rad * Math.sin(a) * 0.7, lng: centre[1] + rad * Math.cos(a) });
+    const r = row({ id: `90${String(i).padStart(2, "0")}`, route: routesHere[i % routesHere.length], trip: `tz${i}`, lat: centre[0] + 0.003 * (Math.floor(i / 5) - 3.5), lng: centre[1] + 0.004 * ((i % 5) - 2) });
     r[13] = ["Eastbound", "Westbound", "Northbound", "Southbound"][i % 4];
     return r;
   });
