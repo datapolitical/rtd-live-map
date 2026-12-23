@@ -2364,6 +2364,20 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
   font-size: 13px;
 }
 
+/* On the line with the stop's number, so a photo costs the card no height; the padding is there for the finger. */
+.stop-card-photo {
+  position: relative;
+  margin: -13px 0;
+  padding: 13px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-bright);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .stop-card-note {
   margin: 0;
   padding: 10px 0;
