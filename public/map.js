@@ -4,7 +4,8 @@
 // with the relay's first message, and the map moves when a location arrives.
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
-import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
+import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, pickBubbles, MAX_BUBBLES, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
+import { slideBadges, stackOrder, SLIDE_CAP_PX } from "/badge-slide.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createStopPhotoUi, decodePhotoList, photoFor, stopPhotoFor } from "/stop-photos.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
@@ -1048,6 +1049,7 @@ function closeCard() {
   cardBodyEl.innerHTML = "";
   layOutMarkerBadges();
   applySelectionHighlight();
+  slideArrivalBadges(); // the bus that was held at its true position may be slid again
   paintVehicles(); // a marker drawn only for the card (a vehicle that left, or one the options hide) goes with it
 }
 
@@ -1068,6 +1070,7 @@ function openCard(key, marker) {
   updateStopPhotoButton();
   layOutMarkerBadges();
   applySelectionHighlight();
+  slideArrivalBadges(); // the selected bus is not slid: whoever overlapped it moves, it stays at its true position
   keepSelectedInView();
 }
 
@@ -1733,6 +1736,19 @@ function vehicleMarkerBox(point, vehicle) {
   return { left: point.x - half, right: point.x + half, top: point.y - half, bottom: point.y + half };
 }
 
+// The tap area of a badge carrying minutes: the box it is drawn in (measured, as offsets from the vehicle's true position,
+// the slide included) with the same margin and pointer room as any badge's.
+function arrivalTapBox(point, drawn, vehicle) {
+  const { direction } = vehicleIconStyle(vehicle);
+  const pointer = DIRECTION_BULGE_EXTENSION_PX * busScale;
+  return {
+    left: point.x + drawn.left - BADGE_GAP_PX - (direction === "west" ? pointer : 0),
+    right: point.x + drawn.right + BADGE_GAP_PX + (direction === "east" ? pointer : 0),
+    top: point.y + drawn.top - BADGE_GAP_PX - (direction === "north" ? pointer : 0),
+    bottom: point.y + drawn.bottom + BADGE_GAP_PX + (direction === "south" ? pointer : 0)
+  };
+}
+
 function boxesIntersect(a, b) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
@@ -1777,9 +1793,11 @@ function markerStackAtPoint(point, anchorMarker = null) {
     const vehicle = marker._vehicle;
     if (!vehicle) continue;
     const markerPoint = map.latLngToContainerPoint(marker.getLatLng());
-    const box = vehicleMarkerBox(markerPoint, vehicle);
+    // A badge carrying minutes is wider than the number's own and may be slid off its true position: the tap area is where it is drawn.
+    const drawn = marker._arrivalBox ? { x: markerPoint.x + marker._arrivalBox.dx, y: markerPoint.y + marker._arrivalBox.dy } : markerPoint;
+    const box = marker._arrivalBox ? arrivalTapBox(markerPoint, marker._arrivalBox, vehicle) : vehicleMarkerBox(markerPoint, vehicle);
     if (point.x < box.left || point.x > box.right || point.y < box.top || point.y > box.bottom) continue;
-    entries.set(key, { key, marker, distance: Math.hypot(markerPoint.x - point.x, markerPoint.y - point.y) });
+    entries.set(key, { key, marker, distance: Math.hypot(drawn.x - point.x, drawn.y - point.y) });
   }
 
   // When badge combining is enabled, the leader still represents every
@@ -1901,12 +1919,16 @@ const UNROUTED_Z_OFFSET = -1_000_000;
 // A vehicle carrying arrival minutes goes over every vehicle without them. Each step is taller than a screen, so
 // the row never decides between two steps: vehicle 0, combined badge 1000, minutes 3000, then stations and the picked one.
 const ARRIVING_Z_OFFSET = 3000;
+// Among the vehicles carrying minutes the order is badge-slide.mjs' stackOrder (the sooner on top where two overlap, a badge a pointer lands
+// on above that pointer's own): each place in it is a step of this, far more than the rows of two badges that touch differ by, and the
+// twelve of them stay clear of the garage and picked offsets.
+const ARRIVING_Z_STEP = 100;
 const GARAGE_Z_OFFSET = 5900;
 const STATION_Z_OFFSET = 6000;
 const PICKED_Z_OFFSET = 6000;
 function baseZOffset(marker) {
   if (isUnrouted(marker._vehicle)) return UNROUTED_Z_OFFSET;
-  return marker._arriving ? ARRIVING_Z_OFFSET : 0;
+  return marker._arriving ? ARRIVING_Z_OFFSET + (MAX_BUBBLES - (marker._arrivalRank ?? 0)) * ARRIVING_Z_STEP : 0;
 }
 
 function setMarkerZOffset(marker, offset) {
@@ -2197,6 +2219,7 @@ let arrivalChosen = null;
 let arrivalMessage = null;
 let arrivalFeed = null;
 let arrivalShown = false;
+let arrivalWinners = new Set(); // the buses that carry a bubble now (the cap keeps them while others are barely closer)
 window.__arrivalStops = [];
 
 const arrivalActive = () =>
@@ -2267,7 +2290,7 @@ function syncArrivals() {
     loadArrivalPlaces();
     return;
   }
-  arrivalChosen = choosePlaces(arrivalPlaces.places, { lat: personFix[0], lng: personFix[1] }, arrivalChosen);
+  arrivalChosen = choosePlaces(arrivalPlaces.places, { lat: personFix[0], lng: personFix[1] }, arrivalChosen, arrivalPlaces.routes);
   window.__arrivalStops = arrivalChosen.ids;
   if (!arrivalChosen.ids.length) {
     arrivalFeed?.stop();
@@ -2286,21 +2309,62 @@ function syncArrivals() {
   applyArrivalBubbles();
 }
 
+// The bus sign: the minutes sit in a dark inset at the right end of the badge, which grows to the right only, so the route
+// number stays where it was. The sign is a child of the badge (absolutely placed, so it takes no room in the badge's own layout);
+// app.css draws it. Eastbound, the heading pointer moves into the sign so it stays at the right end of the whole badge.
+// The badge's outline is drawn at whole device pixels (1.5px comes out as 1.33px on a 3x screen), so the sign takes the width the
+// badge really has: its own outline then matches the badge's, and the inset stays 3px in from the outer edge all round.
+let arrBorderKey = "";
+let arrBorderPx = "";
+function arrivalBorderPx(badge) {
+  const key = `${busScale}|${window.devicePixelRatio}`;
+  if (key !== arrBorderKey) {
+    const width = parseFloat(getComputedStyle(badge).borderTopWidth);
+    arrBorderKey = key;
+    arrBorderPx = width > 0 ? `${width}px` : "";
+  }
+  return arrBorderPx;
+}
+
 function setArrivalBubble(wrap, badge, result) {
-  let dot = badge?.querySelector(".arr-dot") ?? null;
+  let sign = badge?.querySelector(":scope > .arr-sign") ?? null;
   if (!result || !badge) {
-    dot?.remove();
-    wrap.classList.remove("arr-coming", "arr-soon");
+    sign?.remove();
+    wrap.classList.remove("arr-coming", "arr-soon", "arr-now");
     return;
   }
-  if (!dot) {
-    dot = document.createElement("span");
-    dot.className = "arr-dot";
-    badge.append(dot);
+  if (!sign) {
+    sign = document.createElement("span");
+    sign.className = "arr-sign";
+    sign.setAttribute("role", "img");
+    if (wrap.classList.contains("vehicle-direction-east")) {
+      const tip = document.createElement("span");
+      tip.className = "vehicle-direction-bulge";
+      tip.setAttribute("aria-hidden", "true");
+      sign.append(tip);
+    }
+    const text = document.createElement("span");
+    text.className = "arr-text";
+    sign.append(text);
+    badge.append(sign);
   }
-  if (dot.textContent !== result.label) dot.textContent = result.label;
+  const border = arrivalBorderPx(badge);
+  if (border && sign.style.getPropertyValue("--arr-b") !== border) sign.style.setProperty("--arr-b", border);
+  const text = sign.querySelector(":scope > .arr-text");
+  if (text.dataset.label !== result.label) {
+    text.dataset.label = result.label;
+    text.textContent = result.label === "now" ? "now" : result.label.slice(0, -1);
+    if (result.label !== "now") {
+      const unit = document.createElement("span");
+      unit.className = "arr-m";
+      unit.textContent = result.label.slice(-1);
+      text.append(unit);
+    }
+    sign.setAttribute("aria-label", result.label === "now" ? "arriving now" : `${result.label.slice(0, -1)} ${result.label === "1m" ? "minute" : "minutes"}`);
+  }
   wrap.classList.add("arr-coming");
   wrap.classList.toggle("arr-soon", result.soon);
+  wrap.classList.toggle("arr-now", result.label === "now");
 }
 
 // Union Station and Civic Center: dozens of buses share a few gates and most end their trip there, so minutes to the
@@ -2315,14 +2379,85 @@ function applyArrivalBubbles() {
   if (!live && !arrivalShown) return; // nothing drawn, nothing to take off: no work on the first paint
   arrivalShown = Boolean(live);
   const now = Date.now();
+  // Every drawn bus that qualifies; then the cap: the MAX_BUBBLES whose stop is closest get a bubble.
+  const results = new Map();
+  const candidates = [];
   for (const [key, marker] of markers) {
     const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
     if (!wrap) continue;
     const vehicle = marker._vehicle;
     const single = !marker._combinedMembers && !marker._combinedLabel && wrap.style.display !== "none";
-    const result = live && single && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, places, arrivalMessage, now) : null;
+    // a marker with no badge (the small grey dots) cannot show a bubble, so it must not use up a slot
+    const result = live && single && wrap.querySelector(".vehicle-badge") && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, places, arrivalMessage, now) : null;
+    if (result) {
+      results.set(key, result);
+      candidates.push({ key, distance: result.distance ?? 0, seconds: result.seconds });
+    }
+  }
+  const winners = pickBubbles(candidates, arrivalWinners);
+  arrivalWinners = winners;
+  // Of two that overlap the one arriving sooner is on top: its place in the order of arrival is its step in the layering.
+  const order = [...winners].sort((a, b) => results.get(a).seconds - results.get(b).seconds || (a < b ? -1 : a > b ? 1 : 0));
+  const rank = new Map(order.map((key, i) => [key, i]));
+  for (const [key, marker] of markers) {
+    const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
+    if (!wrap) continue;
+    const single = !marker._combinedMembers && !marker._combinedLabel && wrap.style.display !== "none";
+    const result = winners.has(key) ? results.get(key) : null;
     setArrivalBubble(wrap, wrap.querySelector(".vehicle-badge"), result);
     marker._arriving = Boolean(result);
+    marker._arrivalRank = result ? rank.get(key) : 0;
+    marker._arrivalSeconds = result ? result.seconds : null;
+    if (single && key !== selected?.key) setMarkerZOffset(marker, baseZOffset(marker));
+  }
+  slideArrivalBadges();
+}
+
+// Badges carrying minutes that overlap slide apart (badge-slide.mjs), as a transform on the badge's shell: the marker's own
+// latitude and longitude never change. It runs where the minutes are applied (every poll, every ten seconds, each zoom), once per
+// run, never per frame, and at most MAX_BUBBLES badges are in it. The measuring is one read of the badges' boxes after all the writes.
+let slideAxes = new Map();
+function slideArrivalBadges() {
+  const items = [];
+  const parts = new Map();
+  for (const [key, marker] of markers) {
+    const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
+    const badge = marker._arriving ? wrap?.querySelector(".vehicle-badge") : null;
+    const sign = badge?.querySelector(":scope > .arr-sign");
+    parts.set(key, { marker, wrap, sign });
+    if (!sign) continue;
+    const at = map.latLngToContainerPoint(marker.getLatLng());
+    const b = badge.getBoundingClientRect();
+    const s = sign.getBoundingClientRect();
+    // the heading pointer's box, as offsets from the vehicle's point like the badge's: eastbound it is inside the sign
+    const tipEl = sign.querySelector(".vehicle-direction-bulge") ?? wrap.querySelector(".vehicle-badge-shell > .vehicle-direction-bulge");
+    const t = tipEl?.getBoundingClientRect();
+    const tip = t && t.width > 0 ? { left: -b.width / 2 + (t.left - b.left), right: -b.width / 2 + (t.right - b.left), top: -b.height / 2 + (t.top - b.top), bottom: -b.height / 2 + (t.bottom - b.top) } : null;
+    items.push({ key, x: at.x, y: at.y, left: -b.width / 2, right: -b.width / 2 + (s.right - b.left), top: -b.height / 2, bottom: b.height / 2, fixed: key === selected?.key, seconds: marker._arrivalSeconds ?? 0, tip });
+  }
+  const { offsets, axes } = slideBadges(items, { cap: SLIDE_CAP_PX * busScale, axes: slideAxes });
+  slideAxes = axes;
+  const itemOf = new Map(items.map((item) => [item.key, item]));
+  for (const [key, { marker, wrap, sign }] of parts) {
+    const offset = sign ? offsets.get(key) : null;
+    const dx = offset?.dx ?? 0;
+    const dy = offset?.dy ?? 0;
+    if (wrap) {
+      const x = `${dx}px`;
+      const y = `${dy}px`;
+      if (wrap.style.getPropertyValue("--nudge-x") !== x) wrap.style.setProperty("--nudge-x", x);
+      if (wrap.style.getPropertyValue("--nudge-y") !== y) wrap.style.setProperty("--nudge-y", y);
+    }
+    const item = itemOf.get(key);
+    marker._arrivalBox = item ? { left: item.left + dx, right: item.right + dx, top: item.top + dy, bottom: item.bottom + dy, dx, dy } : null;
+  }
+  // The drawing order, now the badges are where they end up: the one arriving sooner on top where two overlap, and a badge a
+  // pointer lands on above the pointer's own (badge-slide.mjs). The layers around them stay as they are.
+  const places = stackOrder(items, offsets);
+  for (const [key, place] of places) {
+    const { marker, wrap } = parts.get(key);
+    marker._arrivalRank = place;
+    const single = !marker._combinedMembers && !marker._combinedLabel && wrap?.style.display !== "none";
     if (single && key !== selected?.key) setMarkerZOffset(marker, baseZOffset(marker));
   }
 }

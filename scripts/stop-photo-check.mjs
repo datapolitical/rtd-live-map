@@ -29,7 +29,15 @@ const WIDE_ID = "26149"; // stops whose photos are wide and tall (a real wide pi
 const TALL_ID = "21181";
 const WELTON_ID = "17711"; // 17th St & Welton St, route 15 toward Billings: the stop Chris tried in the preview
 const photoFile = JSON.parse(fs.readFileSync(new URL("../public/stop-photos.json", import.meta.url), "utf8"));
-const places = JSON.parse(fs.readFileSync(new URL("../public/near-stops.json", import.meta.url), "utf8")).groups;
+const nearStops = JSON.parse(fs.readFileSync(new URL("../public/near-stops.json", import.meta.url), "utf8"));
+const places = nearStops.groups;
+// Minutes go to a bus on the stops its own route was chosen for (nearest stop within 400 m for each route and direction), so the bus
+// coming to the photo's stop has to be a route that runs there: route 15 where the stop is one of its own, else the stop's first route.
+const routeAt = (id) => {
+  const g = places.find((p) => p[2].includes(id));
+  const names = [...new Set((g?.[3] ?? []).map((c) => nearStops.routes[c >> 1]))];
+  return names.includes(CASES.A.route) ? CASES.A.route : names[0] ?? CASES.A.route;
+};
 const centreOf = (id) => { const g = places.find((p) => p[2].includes(id)); return g ? [g[0] / 1e5, g[1] / 1e5] : null; };
 const photoUrl = (id) => `${photoFile.base}${id}.webp`;
 const nameOf = (id) => photoFile.names[photoFile.ids.indexOf(Number(id))];
@@ -41,8 +49,8 @@ const CASES = {
   C: { route: "20", trip: "tc", dlat: 0, dlng: 0.0016 }, // no prediction
   E: { route: "16", trip: "te", dlat: -0.0012, dlng: 0, guessed: true } // a guessed route
 };
-const caseRows = ([lat, lng]) => Object.entries(CASES).map(([k, c], i) => {
-  const r = row({ id: `91${i}0`, route: c.guessed ? "" : c.route, trip: c.guessed ? "" : c.trip, lat: lat + c.dlat, lng: lng + c.dlng });
+const caseRows = ([lat, lng], aRoute = CASES.A.route) => Object.entries(CASES).map(([k, c], i) => {
+  const r = row({ id: `91${i}0`, route: c.guessed ? "" : k === "A" ? aRoute : c.route, trip: c.guessed ? "" : c.trip, lat: lat + c.dlat, lng: lng + c.dlng });
   r[13] = "Eastbound";
   if (c.guessed) r[14] = c.route;
   return r;
@@ -52,6 +60,7 @@ const browser = await webkit.launch();
 
 async function scenario({ scheme, width, photoId, geolocation = true, listWithout = null, onPhoto = null, pickedStops = false }) {
   const centre = centreOf(photoId);
+  const aRoute = routeAt(photoId);
   if (!centre) throw new Error(`stop ${photoId} is not in near-stops.json`);
   const context = await browser.newContext({
     viewport: { width, height: 812 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme,
@@ -73,7 +82,7 @@ async function scenario({ scheme, width, photoId, geolocation = true, listWithou
       await route.fulfill({ contentType: "application/json", body: JSON.stringify(f) });
     });
   }
-  await useFixedFeed(context, page, () => caseRows(centre));
+  await useFixedFeed(context, page, () => caseRows(centre, aRoute));
   if (pickedStops) {
     // the bus's trip has three stops: one with a photo (wide), one without, one with a tall photo
     const at = (min) => Date.now() + min * 60_000;
@@ -82,7 +91,7 @@ async function scenario({ scheme, width, photoId, geolocation = true, listWithou
     ].map(([id, name, d], i) => ({ stopId: id, stopName: name, stopSequence: i + 1, status: null, predictedArrival: at(5 + 5 * i), predictedDeparture: null, scheduledArrival: at(5 + 5 * i), scheduledDeparture: null, lat: la + d, lng: lo }));
     await page.routeWebSocket(/\/live\/stream(?!.*for=card)/, (ws) => {
       let seq = 0;
-      const send = () => { try { ws.send(JSON.stringify(snap(++seq, caseRows(centre)))); } catch { /* closed */ } };
+      const send = () => { try { ws.send(JSON.stringify(snap(++seq, caseRows(centre, aRoute)))); } catch { /* closed */ } };
       ws.onMessage((raw) => {
         let m = null;
         try { m = JSON.parse(String(raw)); } catch { return; }
@@ -98,7 +107,7 @@ async function scenario({ scheme, width, photoId, geolocation = true, listWithou
     let timer = null;
     const send = () => {
       const stops = {};
-      if (state.ids.includes(String(photoId))) stops[photoId] = { times: [[CASES.A.trip, nowS() + 240, CASES.A.route]] };
+      if (state.ids.includes(String(photoId))) stops[photoId] = { times: [[CASES.A.trip, nowS() + 240, aRoute]] };
       try { ws.send(JSON.stringify({ v: 2, kind: "stops", at: Date.now(), feed: nowS() - 15, stops })); } catch { /* closed */ }
     };
     ws.onMessage((raw) => {
@@ -130,7 +139,7 @@ async function scenario({ scheme, width, photoId, geolocation = true, listWithou
 
 async function waitVehiclesAndBubble(s, tag) {
   await s.page.waitForFunction(() => window.__perf?.firstVehicle != null, null, { timeout: 30_000 }).catch(() => fail(tag("no vehicles drawn")));
-  await s.page.waitForFunction(() => document.querySelectorAll(".arr-dot").length > 0, null, { timeout: 25_000 }).catch(() => fail(tag("no bubble appeared")));
+  await s.page.waitForFunction(() => document.querySelectorAll(".arr-sign").length > 0, null, { timeout: 25_000 }).catch(() => fail(tag("no bubble appeared")));
   await s.page.waitForFunction(() => performance.getEntriesByType("resource").some((r) => /stop-photos\.json/.test(r.name)), null, { timeout: 15_000 }).catch(() => fail(tag("the stop-photos list was never fetched")));
   await s.page.waitForTimeout(800);
 }
