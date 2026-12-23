@@ -9,6 +9,7 @@ import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createStopPhotoUi, decodePhotoList, photoFor, stopPhotoFor } from "/stop-photos.mjs";
 import { createBoxClock, decodeStationTrips, groupDepartures, listHtml, nextAtStation, pickedBubbleFor, pickedCardHtml, restingHtml, stationDepartures } from "/departures.mjs";
 import { decodeStops, stopCardHtml, stopDepartures } from "/stops.mjs";
+import { SAVED_KEY, createSavedStops } from "/saved-stops.mjs";
 import { createRelay, hasPosition, parseFrame, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { targetFromDirectionName } from "/freeride.mjs";
@@ -2665,11 +2666,13 @@ function syncDepartures() {
 // while a bus's card is open the stop's card waits behind it.
 let stopFeed = null;
 const stopCardEl = document.getElementById("stop-card");
+const stopStarEl = document.getElementById("stop-card-star");
+const savedStops = createSavedStops((() => { try { return window.localStorage; } catch { return null; } })());
 const stopMarkLayer = L.layerGroup().addTo(map);
 const STOP_WAIT_MS = 12_000; // no answer from the relay for this long: say so instead of "Loading"
 
 // /stops.json, decoded, or null when it cannot be had now (the next call tries again). Fetched once, when somebody types in
-// the search box or picks a stop on a bus's card.
+// the search box, opens it with stops saved, or picks a stop on a bus's card.
 let stopsFileLoading = null;
 function loadStopsFile() {
   if (stopsFile) return Promise.resolve(stopsFile);
@@ -2738,9 +2741,22 @@ function syncStopCard() {
     const body = stopCardEl.querySelector(".stop-card-body");
     if (body.dataset.html !== html) { const top = body.scrollTop; body.innerHTML = html; body.dataset.html = html; body.scrollTop = top; }
   }
+  if (stopPick) stopStarEl.setAttribute("aria-pressed", String(savedStops.has(stopPick.place)));
   stopCardEl.hidden = !stopPick || Boolean(selected);
 }
 document.getElementById("stop-card-close").addEventListener("click", closeStop);
+
+// The star saves the stop on this phone; saved stops are listed in the search's panel while nothing is typed (find-ui.mjs).
+stopStarEl.addEventListener("click", () => {
+  if (!stopPick) return;
+  savedStops.toggle(stopPick.place);
+  syncStopCard();
+});
+window.addEventListener("storage", (event) => {
+  if (event.key !== SAVED_KEY && event.key !== null) return; // null: everything was cleared
+  savedStops.reload();
+  syncStopCard();
+});
 stopCardEl.addEventListener("click", (event) => {
   const showStop = event.target.closest("[data-stop-photo]");
   if (showStop) {
@@ -2958,6 +2974,7 @@ const findHost = {
   paint: paintVehicles,
   openVehicle: openVehicleFromFind,
   loadStops: loadStopsFile,
+  savedStops,
   openStop,
   selectedVehicle: () => (selected && markers.get(selected.key)?._vehicle) || null,
   cardLineDrawn: () => !cardEl.hidden && tripStopLayer.getLayers().length > 0,
@@ -3040,6 +3057,7 @@ function setFindOpen(open) {
     fitFindPanel();
     findInput.focus({ preventScroll: true });
     loadFind();
+    findUi?.opened();
   } else {
     findInput.blur();
   }

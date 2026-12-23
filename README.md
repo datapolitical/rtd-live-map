@@ -29,8 +29,8 @@ A magnifying-glass button in the lower right opens a search box. Type a route (`
 route: the map fits to its buses, its line is drawn in both directions, and the bar
 along the bottom says how many are out and clears the filter. Type a fleet number
 (`6142`, two digits or more) to jump to that bus, wherever it is, and open its card. The
-search works on what the page already has, makes no request of its own, and is never
-remembered: a fresh open always shows everything. It is loaded after the first vehicles
+search works on what the page already has (stops need one file, see "Finding a stop") and is never
+remembered: a fresh open always shows everything. Only a stop somebody saved with its star is kept. It is loaded after the first vehicles
 are drawn (or when the search button is first tapped), so it never delays them.
 
 It is built to be quick. The map draws at once at the last place you looked, or
@@ -132,8 +132,11 @@ The same card opens from a bus: pick a stop in its list, then "See everything co
 track or street it leaves from; a route that leaves from two has a line for each. A stop on the street that has a photo has the
 "Show me the stop" button too.
 
+The star on the card saves the stop. Saved stops are listed in the search while nothing is typed, and nowhere else: the map shows
+nothing of them. They are kept on that phone only (`localStorage`), never sent anywhere. `public/saved-stops.mjs` has the list.
+
 - `public/stops.json` (`scripts/make-stops.py`) has the stops, the gates of the stations, and the route, destination and last stop
-  of every RTD trip. It is fetched when somebody types in the search box or picks a stop on a bus's card, never before.
+  of every RTD trip. It is fetched when somebody types in the search box, opens it with stops saved, or picks a stop on a bus's card, never before.
 - `public/stops.mjs` has the logic; `find-ui.mjs` and `map.js` the page's side. Times come only from the live feed.
 - A trip that ends at the stop, lets nobody board there, is canceled, or is not in the file is left out.
 - `test/stops.test.mjs` and `scripts/find-stop-check.mjs` (the `find-stop` CI job) check it.

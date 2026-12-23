@@ -2337,6 +2337,61 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
   text-overflow: ellipsis;
 }
 
+/* Saved stops: the star on the stop's card, and in front of a saved stop's row in the search. */
+.stop-card-star {
+  position: absolute;
+  top: 0;
+  right: 44px;
+  width: 44px;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.stop-card-star:hover {
+  color: var(--text-bright);
+}
+
+.stop-card-star svg,
+.map-find-star {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.stop-card-star svg {
+  display: block;
+  margin: auto;
+}
+
+.stop-card-star[aria-pressed="true"] svg {
+  fill: #ffd83d;
+  stroke: #ffd83d;
+}
+
+.map-find-star {
+  flex: none;
+  margin: 0 4px;
+  fill: #ffd83d;
+  stroke: #ffd83d;
+}
+
+.map-find-stop.is-gone {
+  color: var(--muted);
+}
+
+.map-find-stop.is-gone .map-find-star {
+  fill: none;
+  stroke: var(--muted);
+}
+
 .stop-card-body {
   box-sizing: border-box;
   max-height: min(46dvh, 380px);
@@ -2350,7 +2405,7 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
   display: flex;
   flex-direction: column;
   min-height: 36px;
-  padding-right: 36px;
+  padding-right: 80px;
 }
 
 .stop-card-name {
