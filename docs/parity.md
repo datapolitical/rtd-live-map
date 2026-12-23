@@ -39,12 +39,12 @@ the page works without it and has a TODO at the spot).
 | --- | --- |
 | Vehicle card: a slim bar along the bottom (route, destination, how late, next stop); one tap opens vehicle number, how full, how old the position is and every stop | changed (route name from the relay's route table when it sends one; the page's list is the fallback) |
 | "Likely Route X to Y" and the evidence sentence for an inferred bus | kept |
-| How late or early, near which stop | kept (delay comes from the relay once it sends one; until then a bus whose stops are loaded gets it from them) |
+| How late or early, near which stop | kept (delay comes from the relay) |
 | Upcoming stops, all in one scrolling list in the opened card | changed (over the open socket, from the relay's trip request) |
 | Stops drawn on the map, tap a stop (list or map) to focus it, "Back to bus" | kept |
 | Route line drawn through the trip's stops | new |
 | Lights up the route of the tapped bus; other routes fade | new (Chris's version of route focus) |
-| Colour vehicles by delay (on time green, late red, early blue, unknown grey) | new, option (works for every bus once the relay sends delay per vehicle; until then only for buses whose stops are loaded) |
+| Colour vehicles by delay (on time green, late red, early blue, unknown grey) | new, option |
 
 ## Stations, yards, options
 
@@ -54,8 +54,8 @@ the page works without it and has a TODO at the spot).
 | Departures in the box at Union Station and Civic Center while the person is there; a picked line puts minutes on its own vehicles only | new |
 | Tap a station count marker (or its strip section) to draw every vehicle there as its own badge; tap again to fold back | added (per hub, resets on reload; counts stay the full set) |
 | Dashed station outlines | kept |
-| Garage checkbox ("Other vehicles parked at garages") | kept (which buses are parked comes from the relay's garage flag once it sends one; until then the page checks the yard outlines) |
-| Platte yard always folded into one count marker | kept (same note) |
+| Garage checkbox ("Other vehicles parked at garages") | kept (which buses are parked comes from the relay) |
+| Platte yard always folded into one count marker | kept (same) |
 | "Combine overlapping badges" option | kept |
 | Options remembered between visits | kept |
 
@@ -70,17 +70,3 @@ the page works without it and has a TODO at the spot).
 | Service alerts | not now (Chris: must be very unobtrusive and must never show a wrong indication, such as a stop "closed" when the bus uses another station at the same stop) |
 | Bunching flags, share a bus | not chosen |
 | Polling a server for the viewport's vehicles; reload-when-a-new-version-ships helper | replaced by the relay's socket (the page has no polling and no server of its own) |
-
-## Waiting on the relay
-
-These come from the relay change in rtd-system-map PR #1031 (worker rtd-system-map-923), open
-when this was written. The page already reads its columns and route table (`public/relay.mjs`,
-the only place that knows the wire format) and falls back to working them out itself while the
-relay doesn't send them; those fallbacks carry a TODO and go when #1031 is deployed:
-
-- trips known from RTD's feeds, shown as known rather than guessed
-- the guess sent in the first snapshot
-- garage flags
-- the FreeRide end
-- delay per vehicle
-- the route table (short name, long name, mode, aliases, Loop Extra divisions)
