@@ -2238,6 +2238,20 @@ function syncArrivals() {
 // The bus sign: the minutes sit in a dark inset at the right end of the badge, which grows to the right only, so the route
 // number stays where it was. The sign is a child of the badge (absolutely placed, so it takes no room in the badge's own layout);
 // app.css draws it. Eastbound, the heading pointer moves into the sign so it stays at the right end of the whole badge.
+// The badge's outline is drawn at whole device pixels (1.5px comes out as 1.33px on a 3x screen), so the sign takes the width the
+// badge really has: its own outline then matches the badge's, and the inset stays 3px in from the outer edge all round.
+let arrBorderKey = "";
+let arrBorderPx = "";
+function arrivalBorderPx(badge) {
+  const key = `${busScale}|${window.devicePixelRatio}`;
+  if (key !== arrBorderKey) {
+    const width = parseFloat(getComputedStyle(badge).borderTopWidth);
+    arrBorderKey = key;
+    arrBorderPx = width > 0 ? `${width}px` : "";
+  }
+  return arrBorderPx;
+}
+
 function setArrivalBubble(wrap, badge, result) {
   let sign = badge?.querySelector(":scope > .arr-sign") ?? null;
   if (!result || !badge) {
@@ -2260,6 +2274,8 @@ function setArrivalBubble(wrap, badge, result) {
     sign.append(text);
     badge.append(sign);
   }
+  const border = arrivalBorderPx(badge);
+  if (border && sign.style.getPropertyValue("--arr-b") !== border) sign.style.setProperty("--arr-b", border);
   const text = sign.querySelector(":scope > .arr-text");
   if (text.dataset.label !== result.label) {
     text.dataset.label = result.label;

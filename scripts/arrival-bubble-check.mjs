@@ -81,7 +81,9 @@ const crowdRows = (centre, n) => Array.from({ length: n }, (_, i) => {
 const browser = await webkit.launch();
 
 // What the page shows on each marker: its badge text and sign, and where everything is drawn (all boxes in CSS px).
-const readBadges = (page) => page.evaluate(() => {
+const readBadges = (page) => page.evaluate(async () => {
+  // A badge slides over 0.2s: read once the slides have finished, so the boxes are where the badges end up.
+  await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})));
   const box = (r) => ({ l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height });
   return [...document.querySelectorAll(".vehicle-marker-wrap")].map((w) => {
     const badge = w.querySelector(".vehicle-badge"), sign = badge?.querySelector(":scope > .arr-sign") ?? null;
@@ -121,7 +123,8 @@ const readBadges = (page) => page.evaluate(() => {
         insetLeft: parseFloat(pseudo.left), insetHeight: parseFloat(pseudo.height), insetBg: pseudo.backgroundColor,
         insetRight: parseFloat(pseudo.borderTopRightRadius), insetLeftRadius: parseFloat(pseudo.borderTopLeftRadius),
         signBg: getComputedStyle(sign).backgroundColor, vehicleColor: getComputedStyle(w).getPropertyValue("--vehicle-color").trim(), badgeBg: getComputedStyle(badge).backgroundColor,
-        borderColor: getComputedStyle(sign).borderTopColor, ring: getComputedStyle(sign, "::after").boxShadow
+        borderColor: getComputedStyle(sign).borderTopColor, ring: getComputedStyle(sign, "::after").boxShadow,
+        badgeBorderColor: getComputedStyle(badge).borderTopColor, badgeRing: getComputedStyle(badge).boxShadow
       } : null,
       badgeRadius: badge ? getComputedStyle(badge).borderTopRightRadius : null,
       baselines, badgeHasSign: Boolean(sign)
@@ -446,7 +449,9 @@ for (const scheme of ["dark", "light"]) {
     if (picked.length !== 1 || picked[0].label !== label || picked[0].dir !== dir) fail(tag(`tapping the ${label} heading ${dir} (slid ${target.nudge.x}, ${target.nudge.y}) selected ${picked.map((b) => `${b.label} ${b.dir}`).join(", ") || "nothing"}`));
     else {
       if (picked[0].nudge.x || picked[0].nudge.y) fail(tag(`the selected ${label} was slid (${picked[0].nudge.x}, ${picked[0].nudge.y})`));
-      if (picked[0].badgeHasSign && (picked[0].style.borderColor !== "rgb(245, 239, 230)" || !/245, 239, 230/.test(picked[0].style.ring))) fail(tag(`the selected ${label}'s sign lacks the selection outline (${picked[0].style.borderColor}; ${picked[0].style.ring})`));
+      // the sign wears the same outline and rings as the number's own badge
+      const st = picked[0].style;
+      if (picked[0].badgeHasSign && (st.borderColor !== st.badgeBorderColor || st.ring !== st.badgeRing || !/0px 0px 0px 4px/.test(st.ring))) fail(tag(`the selected ${label}'s sign lacks the selection outline (${st.borderColor} vs the badge's ${st.badgeBorderColor}; ${st.ring} vs ${st.badgeRing})`));
     }
     all = after;
   }

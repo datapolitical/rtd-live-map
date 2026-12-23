@@ -1773,18 +1773,20 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 }
 
 .arr-sign {
+  /* The outline's width: the badge's own as drawn (map.js sets --arr-b), else 1.5px. */
+  --arr-edge: var(--arr-b, calc(1.5px * var(--bus-scale, 1)));
   position: absolute;
-  top: calc(-1.5px * var(--bus-scale, 1));
+  top: calc(-1 * var(--arr-edge));
   left: calc(100% - 6px * var(--bus-scale, 1)); /* the number's right edge: the badge's padding-box width less its right padding */
   box-sizing: border-box;
   display: flex;
   align-items: center;
   width: max-content;
   height: calc(22px * var(--bus-scale, 1));
-  /* 6.6px from the sign's start to the text: 3.6px to the inset, then 3px inside it. 5px from the text to the outer edge, 1.5px of it outline. */
-  padding: 0 calc(3.5px * var(--bus-scale, 1)) 0 calc(6.6px * var(--bus-scale, 1));
+  /* 6.6px from the sign's start to the text: 3.6px to the inset, then 3px inside it. 5px from the text to the outer edge, the outline included. */
+  padding: 0 calc(5px * var(--bus-scale, 1) - var(--arr-edge)) 0 calc(6.6px * var(--bus-scale, 1));
   background: var(--vehicle-color);
-  border: calc(1.5px * var(--bus-scale, 1)) solid #0b0a09;
+  border: var(--arr-edge) solid #0b0a09;
   border-left: 0;
   border-radius: 0 calc(10px * var(--bus-scale, 1)) calc(10px * var(--bus-scale, 1)) 0;
   font-size: calc(11px * var(--bus-scale, 1));
@@ -1796,9 +1798,9 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 .arr-sign::before {
   content: "";
   position: absolute;
-  top: calc(1.5px * var(--bus-scale, 1));
-  right: calc(1.5px * var(--bus-scale, 1));
-  bottom: calc(1.5px * var(--bus-scale, 1));
+  top: calc(3px * var(--bus-scale, 1) - var(--arr-edge));
+  right: calc(3px * var(--bus-scale, 1) - var(--arr-edge));
+  bottom: calc(3px * var(--bus-scale, 1) - var(--arr-edge));
   left: calc(3.6px * var(--bus-scale, 1));
   background: #0b0a09;
   border-radius: 0 calc(7.2px * var(--bus-scale, 1)) calc(7.2px * var(--bus-scale, 1)) 0;
@@ -1810,9 +1812,9 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   content: "";
   position: absolute;
   z-index: -1;
-  top: calc(-1.5px * var(--bus-scale, 1));
-  right: calc(-1.5px * var(--bus-scale, 1));
-  bottom: calc(-1.5px * var(--bus-scale, 1));
+  top: calc(-1 * var(--arr-edge));
+  right: calc(-1 * var(--arr-edge));
+  bottom: calc(-1 * var(--arr-edge));
   left: calc(7.5px * var(--bus-scale, 1));
   border-radius: 0 calc(10px * var(--bus-scale, 1)) calc(10px * var(--bus-scale, 1)) 0;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -1860,7 +1862,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 
 .arr-sign .vehicle-direction-bulge {
   z-index: -1;
-  right: calc(-10.5px * var(--bus-scale, 1)); /* 9px past the sign's outer edge, which is 1.5px past its padding box */
+  right: calc(-9px * var(--bus-scale, 1) - var(--arr-edge)); /* 9px past the sign's outer edge, which is its outline past the padding box */
 }
 
 .arr-soon .vehicle-direction-bulge {
