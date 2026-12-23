@@ -3,29 +3,26 @@
 // location before the first draw: the map appears at once, vehicles arrive
 // with the relay's first message, and the map moves when a location arrives.
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
-import { isAtFacility } from "/facility.mjs";
 import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, pickBubbles, MAX_BUBBLES, MAX_WATCH_IDS, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
 import { slideBadges, stackOrder, SLIDE_CAP_PX } from "/badge-slide.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createStopPhotoUi, decodePhotoList, photoFor, stopPhotoFor } from "/stop-photos.mjs";
 import { createBoxClock, decodeStationTrips, groupDepartures, listHtml, nextAtStation, pickedBubbleFor, pickedCardHtml, restingHtml, stationDepartures } from "/departures.mjs";
 import { stopCardHtml, stopDepartures } from "/stops.mjs";
-import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
+import { createRelay, hasPosition, parseFrame, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
-import { createFreeRideTracker, targetFromDirectionName } from "/freeride.mjs";
+import { targetFromDirectionName } from "/freeride.mjs";
 import { offlineHelperState, retireOldWorkerWhenIdle, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
-import { FACILITIES } from "/facilities.mjs";
 import {
-  cardBarHtml, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, isUnrouted, markerLook, routeColours, statusPill,
+  cardBarHtml, cardHeadHtml as cardHeadHtmlFor, cardTripId, clockTime, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, isUnrouted, markerLook, routeColours, statusPill,
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
 // The map (early-map.js) and this file wait for the stylesheets, so sizes are measured with the styles applied.
 await window.__cssReady;
 
-// Route colours and the Platte yard outline are modules of this page (routes.mjs, facilities.mjs),
-// so nothing is fetched to colour a badge. Route names come from the relay (see onRelayState).
+// Route colours are a module of this page (routes.mjs), so nothing is fetched to colour a badge. Route names come from the relay (see onRelayState).
 
 // Performance marks (read by ?perf=1, see perf.mjs, and by scripts/perf-run.mjs). Each is one cheap call.
 if (!performance.getEntriesByName("leaflet-ready").length) performance.mark("leaflet-ready");
@@ -134,9 +131,7 @@ setInterval(() => { renderStatus(); refreshOpenCardAge(); findUi?.tick(); }, 100
 // zoomed-out map and none of what you opened it for. Platte is always folded
 // into one count marker; the checkbox controls the other known facilities.
 //
-// Which vehicles those are is decided in onRelayState below, against the
-// Platte yard outline built into the page (the same geometry the server uses,
-// public/shared/facility.mjs).
+// The relay says which vehicles those are and at which yard (relay.mjs, atGarage and garageName).
 const OPTIONS_STORAGE_KEY = "rtd-map-options";
 // combineBadges: fold badges whose rendered boxes would collide into one badge
 // listing the routes involved, hiding the folded-away vehicles' markers.
@@ -802,7 +797,7 @@ function cardHeadHtml(vehicle) {
 }
 
 function cardHtml(vehicle) {
-  const tripId = vehicle.tripId == null ? "" : String(vehicle.tripId);
+  const tripId = cardTripId(vehicle);
   return `
     <div class="vehicle-card-head">${cardHeadHtml(vehicle)}</div>
     ${
@@ -835,9 +830,6 @@ const tripStopsCache = new Map(); // tripId -> { times, createdAt }
 // above the server's 15s tripTimes cache.
 const TRIP_STOPS_REFRESH_MS = 30_000;
 
-function clockTime(ms) {
-  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(ms));
-}
 
 // The opened card lists every remaining stop, scrolling inside the list so
 // the card itself never grows past its fixed height. Each one is also drawn
@@ -1092,7 +1084,7 @@ function openCard(key, marker) {
 // The card's body and stop list for a vehicle's trip: on a tap, and again when the selected bus starts its next trip.
 function startCardTrip(vehicle) {
   resetStopView();
-  stopView.tripId = vehicle.tripId == null ? "" : String(vehicle.tripId);
+  stopView.tripId = cardTripId(vehicle);
   cardBodyEl.innerHTML = cardHtml(vehicle);
   paintCardBar();
   const cached = tripStopsCache.get(stopView.tripId);
@@ -1317,7 +1309,6 @@ function onTripReply(tripKey, result) {
   showStops(tripKey, result.stops);
   const vehicle = selected?.marker?._vehicle;
   if (vehicle) {
-    if (vehicle.delayMin == null) vehicle.delayMin = tripDelayMinutes(result.stops); // fallback for a relay with no delay
     patchOpenCardHead(openCardHead(vehicle));
   }
 }
@@ -1500,7 +1491,7 @@ function hubVehicleHtml(vehicle, hub, direction) {
   // and a listing shorter than the number above it reads as a broken box.
   // A guessed FreeRide with no end yet is one of these until the relay is sure.
   if (!label) {
-    const aria = inferred ? "Likely route FREE, from schedule match" : "Unassigned vehicle";
+    const aria = inferred ? "Likely route FREE, from schedule match" : "Vehicle with no route given";
     return `<span class="map-hub-vehicle" data-vehicle-key="${key}" aria-label="${aria}"><span class="map-hub-unassigned${ring}"></span></span>`;
   }
   if (inferred) {
@@ -2314,7 +2305,9 @@ function renderVehicles(allVehicles) {
   });
 
   if (selected && markers.has(selected.key)) selected.marker = markers.get(selected.key);
-  if (carried) { selectedRoute = displayRouteId(carried); startCardTrip(carried); }
+  // The open card starts its stops over when the bus begins its next trip, or when RTD names the route of one that had none.
+  const named = selected && !selected.gone && !stopView.tripId && cardTripId(selected.marker?._vehicle) ? selected.marker._vehicle : null;
+  if (carried || named) { selectedRoute = displayRouteId(carried || named); startCardTrip(carried || named); }
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
@@ -2725,32 +2718,10 @@ setInterval(() => { syncStopCard(); applyArrivalBubbles(); }, 10_000);
 // ones in view and redraws when it moves. The socket is opened by a small
 // script in the page head (so it is already connecting while this file loads)
 // and adopted here.
-const freeRide = createFreeRideTracker();
 const relayUrl = new URL("/live/stream", location.href);
 relayUrl.protocol = location.protocol === "https:" ? "wss:" : "ws:";
 if ("DecompressionStream" in globalThis) relayUrl.searchParams.set("gz", "1");
 relayUrl.searchParams.set("all", "1"); // also the buses with no trip: the relay guesses their route
-
-// TODO(relay PR #1031): delete this when the relay that sends garage flags, the FreeRide end and
-// delay per vehicle (row columns 18-21) is deployed. Until then the page works them out here.
-function applyFallbacks(vehicle, freeRideTargets) {
-  // A bus with no route (or direction Unknown) inside any yard is parked; Platte's buses are
-  // folded into one count marker whatever route they carry.
-  for (const facility of FACILITIES) {
-    if (!facility.platte && vehicle.routeId && vehicle.directionName !== "Unknown") continue;
-    if (!isAtFacility(vehicle.lat, vehicle.lng, facility)) continue;
-    vehicle.atGarage = true;
-    if (facility.platte) vehicle.garageName = "Platte";
-    break;
-  }
-  const target = freeRideTargets.get(vehicle.id);
-  if (target) vehicle.freeRideTarget = target;
-  // A tapped bus gets its delay from its loaded stops.
-  if (vehicle.delayMin == null && vehicle.tripId) {
-    const times = tripStopsCache.get(vehicle.tripId)?.times;
-    if (times) vehicle.delayMin = tripDelayMinutes(times);
-  }
-}
 
 let liveMarked = false;
 function onRelayState(state) {
@@ -2769,13 +2740,7 @@ function processRelayState(state) {
   const uncertain = new Set(state.vehicles.uncertain || []);
   if (state.routes) routeNames = routeNamesFrom(state.routes);
   // A row with no usable position is skipped on its own; the others still draw.
-  const vehicles = state.vehicles.list.filter(hasPosition).map((row) => vehicleFromRow(row, { uncertain }));
-  // TODO(relay PR #1031): the tracker is only the fallback for a relay without the FreeRide end.
-  const targets = freeRide.update(vehicles);
-  for (const vehicle of vehicles) {
-    if (!vehicle.fromRelay) applyFallbacks(vehicle, targets);
-  }
-  lastVehiclePayload = vehicles;
+  lastVehiclePayload = state.vehicles.list.filter(hasPosition).map((row) => vehicleFromRow(row, { uncertain }));
   paintVehicles();
 }
 

@@ -216,6 +216,13 @@ export function markerLook(vehicle, { byDelay = false, colours = ROUTE_COLOURS, 
 
 // --- Card --------------------------------------------------------------------
 
+const DENVER_CLOCK = new Intl.DateTimeFormat("en-US", { timeZone: "America/Denver", hour: "numeric", minute: "2-digit" });
+/** A stop's time on Denver's clock, whatever zone the phone is set to. */
+export const clockTime = (ms) => DENVER_CLOCK.format(new Date(ms));
+
+/** The trip whose stops the card can list, or "": RTD answers for no trip it gives no route for, so none is asked for. */
+export const cardTripId = (vehicle) => (vehicle?.routeId && vehicle.tripId != null ? String(vehicle.tripId) : "");
+
 const ageLabel = (timestampMs, now) => {
   const sec = Math.max(0, Math.round((now - timestampMs) / 1000));
   return sec < 60 ? `${sec}s ago` : `${Math.round(sec / 60)}m ago`;
@@ -240,7 +247,7 @@ export function cardBarHtml(vehicle, { longName = "", details = {}, next = null,
   const destination = destinationLabel(vehicle) || details.destination || "";
   const title = inferredRoute
     ? (vehicle.inferredHeadsign ? `Likely to ${vehicle.inferredHeadsign}` : `Likely Route ${inferredRoute}`)
-    : !vehicle.routeId ? "Unassigned vehicle" : destination || longName || `Route ${vehicle.routeId}`;
+    : !vehicle.routeId ? "No route given" : destination || longName || `Route ${vehicle.routeId}`;
   const { color, textColor, label } = badgeStyle(vehicle);
   const badge = label ? `<span class="vehicle-card-badge${inferredRoute ? " vehicle-card-badge-guess" : ""}" style="background:${color};color:${textColor}">${hubEscape(label)}</span>` : "";
   const old = !gone && !vehicle.positionUncertain && now - vehicle.timestamp >= BAR_OLD_MS;
@@ -273,6 +280,7 @@ export function cardHeadHtml(vehicle, { details = {}, now = Date.now(), gone = n
       ${facts}${details.near ? `<br />near ${hubEscape(details.near)}` : ""}
     </div>
     ${inferredRouteOf(vehicle) ? `<div class="vehicle-card-inference">${inferenceEvidenceText(vehicle)}</div>` : ""}
+    ${isUnrouted(vehicle) ? '<div class="vehicle-card-inference">RTD isn\'t saying which route this vehicle is on.</div>' : ""}
   `;
 }
 

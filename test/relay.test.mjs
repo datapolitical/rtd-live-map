@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import test from "node:test";
-import { COL, applyMessage, createRelay, parseFrame, tripDelayMinutes, tripStopsFrom, vehicleFromRow } from "../public/relay.mjs";
-import { createFreeRideTracker, targetFromHeadsign } from "../public/freeride.mjs";
+import { COL, applyMessage, createRelay, parseFrame, tripStopsFrom, vehicleFromRow } from "../public/relay.mjs";
 
 const row = (id, extra = {}) => [id, extra.route ?? "15", extra.trip ?? `trip-${id}`, null, extra.lon ?? -104.99, extra.lat ?? 39.74, 90, 1000, ("occ" in extra ? extra.occ : 1), "stop-1", null, 4, extra.headsign ?? "Union Station"];
 const snapshot = (seq, list, extra = {}) => ({ v: 2, kind: "snapshot", seq, at: 5000, vehicles: { at: 1000, list, ...extra } });
@@ -79,18 +78,6 @@ test("trip stops are renamed for the card, sorted, and times stay in millisecond
   assert.equal(stops[0].predictedArrivalTime, null);
   assert.equal(stops[0].lat, null);
   assert.deepEqual(tripStopsFrom({ error: "unavailable" }), []);
-});
-
-test("delay comes from the first stop that has both a predicted and a scheduled time", () => {
-  const now = 1_700_000_000_000;
-  const stops = [
-    { stopSequence: 1, predictedArrivalTime: now - 600_000, scheduledArrivalTime: now - 700_000 }, // already passed
-    { stopSequence: 2, predictedArrivalTime: null, scheduledArrivalTime: now + 60_000 },
-    { stopSequence: 3, predictedArrivalTime: now + 300_000, scheduledArrivalTime: now + 120_000 }
-  ];
-  assert.equal(tripDelayMinutes(stops, now), 3);
-  assert.equal(tripDelayMinutes([{ predictedArrivalTime: now + 60_000, scheduledArrivalTime: now + 180_000 }], now), -2);
-  assert.equal(tripDelayMinutes([{ predictedArrivalTime: null, scheduledArrivalTime: now + 1 }], now), null);
 });
 
 test("a relay row becomes the card's vehicle: fleet number, route, headsign, occupancy words, uncertainty", () => {
@@ -286,21 +273,6 @@ test("relay: close() stays closed until reopen()", () => {
   assert.equal(FakeSocket.all.length, 2);
 });
 
-test("FreeRide: the headsign names the end; otherwise the approach over a few positions does", () => {
-  assert.equal(targetFromHeadsign("Union Station"), "union");
-  assert.equal(targetFromHeadsign("Civic Center Station"), "civic");
-  assert.equal(targetFromHeadsign(""), null);
-  const tracker = createFreeRideTracker();
-  const free = (id, lat, lng, headsign = "") => ({ id, routeId: "FREE", lat, lng, headsign });
-  assert.equal(tracker.update([free("1", 39.74, -104.99, "Union Station")]).get("1"), "union");
-  // No headsign: moving from near Civic Center toward Union Station (north-west along 16th St).
-  tracker.update([free("2", 39.7395, -104.9905)], 1);
-  const targets = tracker.update([free("2", 39.7490, -104.9980)], 2);
-  assert.equal(targets.get("2"), "union");
-  assert.equal(tracker.update([{ id: "3", routeId: "15", lat: 1, lng: 1 }]).size, 0, "only FREE vehicles are tracked");
-});
-
-
 // --- The relay's route guess (columns 12-16, only on `?all=1` sockets) ---------------------------
 const guess = { source: "gtfs-block", confidence: "medium", tripId: "t9", startsInMin: 3, previousRouteId: "15" };
 const noTrip = (id, extra = {}) => [id, null, null, null, -104.99, 39.74, 90, 1000, 1, "", null, 0, "", "Unknown", "101E", "Union Station", guess, ...(extra.tail ?? [])];
@@ -343,7 +315,6 @@ test("a changed row on an all socket carries columns 12-22 whole; a row from ano
 test("the relay's own work reaches the vehicle: garage, FreeRide end, delay in minutes, position fix", () => {
   const full = (extra) => [...row("f1", { route: "FREE" }), "East", null, null, null, null, false, null, "union", null, false, ...[]].slice(0, 23).map((v, i) => (i in extra ? extra[i] : v));
   const v = vehicleFromRow(full({ 18: true, 19: "Platte", 20: "civic", 21: 150, 22: true }));
-  assert.equal(v.fromRelay, true);
   assert.equal(v.atGarage, true);
   assert.equal(v.garageName, "Platte");
   assert.equal(v.freeRideTarget, "civic");
@@ -352,7 +323,6 @@ test("the relay's own work reaches the vehicle: garage, FreeRide end, delay in m
   assert.equal(vehicleFromRow(full({ 21: -125 })).delayMin, -2);
   assert.equal(vehicleFromRow(full({ 21: null })).delayMin, null, "no delay: none is invented");
   const old = vehicleFromRow(row("f2"));
-  assert.equal(old.fromRelay, false, "an older relay: the page's fallbacks apply");
   assert.equal(old.atGarage, false);
 });
 

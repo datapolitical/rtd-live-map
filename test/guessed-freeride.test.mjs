@@ -2,7 +2,7 @@
 // position as a normal one once the relay has named its end, and exactly where it is while it has not.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { targetFromDirectionName, targetFromHeadsign } from "../public/freeride.mjs";
+import { targetFromDirectionName } from "../public/freeride.mjs";
 import { FREE_RIDE_SIDE_OFFSET_M, freeRideMapPosition } from "../public/map-core.mjs";
 import { guessedFreeRideEnd } from "../public/display.mjs";
 
@@ -14,9 +14,6 @@ test("direction names: eastbound ends at Civic Center, westbound at Union Statio
   assert.equal(targetFromDirectionName(""), null);
   assert.equal(targetFromDirectionName(undefined), null);
   // Live rows 2026-12-21: Eastbound "Free MallRide Civic Center" (1657, 1671, 1677), Westbound "Free MallRide Union Station" (1664, 1669, 1682).
-  for (const [name, headsign] of [["Eastbound", "Free MallRide Civic Center"], ["Westbound", "Free MallRide Union Station"]]) {
-    assert.equal(targetFromDirectionName(name), targetFromHeadsign(headsign));
-  }
 });
 
 const free = (extra) => ({ id: "1", routeId: "FREE", lat: 39.7473, lng: -104.99498, ...extra });

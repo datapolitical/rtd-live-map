@@ -57,9 +57,8 @@ page's WebSocket to the relay, and the Leaflet map library and the font are in
 
 The relay is documented in the "Live data" section of `DESIGN.md` in
 [datapolitical/rtd-system-map](https://github.com/datapolitical/rtd-system-map). The
-relay is the source of truth: when it changes, the page follows. Where the page
-still works something out itself because the relay doesn't send it yet, the spot
-carries a `TODO(relay PR #1031)` comment and `docs/parity.md` lists it.
+relay is the source of truth: when it changes, the page follows. Garages, the FreeRide's
+end, delays, route guesses and route names all come from it; the page only shows them.
 
 ## Tests
 
