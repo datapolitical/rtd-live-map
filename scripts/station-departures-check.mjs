@@ -57,7 +57,7 @@ function linesAt(key) {
 const browser = await webkit.launch();
 
 function scenario({ key, position, liveLines = [], lineCount = 12 }) {
-  const sc0 = { skew: 0 };
+  const sc0 = { skew: 0, far: null };
   const lines = linesAt(key);
   const free = lines.find((g) => g.route === "FREE" || g.route === "FMR");
   const own = lines.filter((g) => g !== free).slice(0, lineCount);
@@ -66,18 +66,19 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
   const stationStops = new Set(DIR.stations[key]);
   const here = INSIDE[key];
   const metres = (la, lo) => Math.hypot((la - here[0]) * 111320, (lo - here[1]) * 85000);
-  // the nearest stop 300 m to 700 m away that is not one of the station's: a bus coming to it keeps its bubble
-  const far = NEAR.groups.map((g) => ({ la: g[0] / 1e5, lo: g[1] / 1e5, id: g[2][0], ids: g[2] }))
-    .filter((g) => !g.ids.some((i) => stationStops.has(i)) && metres(g.la, g.lo) > 300 && metres(g.la, g.lo) < 700).sort((a, b) => metres(a.la, a.lo) - metres(b.la, b.lo))[0];
-  if (!far) fail(`${key}: no far stop found`);
+  // a stop the page really watches that is not the station's and not near it: a bus coming to it keeps its bubble
+  const byId = new Map(NEAR.groups.flatMap((g) => g[2].map((id) => [id, { la: g[0] / 1e5, lo: g[1] / 1e5, id }])));
+  const pickFar = (ids) => { sc0.far ??= ids.map((id) => byId.get(id)).find((g) => g && !stationStops.has(g.id) && metres(g.la, g.lo) > 330 && metres(g.la, g.lo) < 800); };
   const rowsOf = () => {
     const rows = [];
     // vehicles inside the catchment (they fold into the station's count), and the live lines' buses just outside it, coming in
     pointsIn(POLY[key], 5).forEach(([la, lo], i) => rows.push(row({ id: `31${i}`, route: "20", trip: `inside${i}`, lat: la, lng: lo })));
     liveLines.forEach((li, i) => rows.push(row({ id: `32${i}`, route: chosen[li].route, trip: chosen[li].trips[0], lat: INSIDE[key][0] + 0.0014 + 0.00045 * i, lng: INSIDE[key][1] + 0.0016 - 0.0004 * (i % 2) })));
-    const nearRow = row({ id: "3390", route: "9", trip: "tNear", lat: far.la - 0.00035, lng: far.lo });
-    nearRow[13] = "Northbound";
-    rows.push(nearRow);
+    if (sc0.far) {
+      const nearRow = row({ id: "3390", route: "9", trip: "tNear", lat: sc0.far.la - 0.00035, lng: sc0.far.lo });
+      nearRow[13] = "Northbound";
+      rows.push(nearRow);
+    }
     rows.push(row({ id: "3391", route: "10", trip: "tStn", lat: INSIDE[key][0] - 0.0014, lng: INSIDE[key][1] - 0.0007 }));
     return rows;
   };
@@ -91,7 +92,8 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
     } else {
       const inPlace = ids.find((id) => stationStops.has(id));
       if (inPlace) put(inPlace, "tStn", 200, "10");
-      if (ids.includes(far.id)) put(far.id, "tNear", 240, "9");
+      pickFar(ids);
+      if (sc0.far) put(sc0.far.id, "tNear", 240, "9");
     }
     return { v: 2, kind: "stops", at: Date.now() + sc0.skew, feed: nowS() + Math.round(sc0.skew / 1000) - 15, stops };
   };
@@ -209,7 +211,7 @@ for (const scheme of ["dark", "light"]) {
     if (!d.dep || d.folds) fail(tag("union: the departures folded by themselves"));
     // bubbles: the other stops keep theirs, the station's own have none
     const bub = Object.fromEntries(d.dots.map((x) => [x.label, x.dot]));
-    if (!bub["9"]) fail(tag(`union: no bubble for the bus at another stop (${JSON.stringify(d.dots)})`));
+    if (!bub["9"]) fail(tag(`union: no bubble for the bus at another stop (${JSON.stringify(d.dots)}; far stop ${JSON.stringify(sc.far)}; watched ${JSON.stringify(watched.map((w) => w.ids.join(",")))})`));
     if (bub["10"]) fail(tag(`union: a bubble for a bus due at the station's own stop (${bub["10"]})`));
     await shot("3-union-rest");
     // opened
