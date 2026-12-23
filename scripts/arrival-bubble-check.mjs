@@ -24,7 +24,8 @@ setTimeout(() => { console.log(`FAIL: the check stalled at "${step}"`); process.
 const SPOTS = {
   "16th & California": [39.7449, -104.9925],
   "Civic Center": [39.7402, -104.987],
-  "Union Station": [39.7530, -104.9996]
+  "Union Station": [39.7530, -104.9996],
+  "16th & Stout": [39.7454, -104.9938]
 };
 
 const nearStops = JSON.parse(fs.readFileSync(new URL("../public/near-stops.json", import.meta.url), "utf8")).groups;
@@ -86,7 +87,7 @@ const readBadges = (page) => page.evaluate(() => [...document.querySelectorAll("
   };
 }));
 
-async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName }) {
+async function scenario({ scheme, spot, rows, geolocation = true, zoom = 16, tag, shotName }) {
   const centre = SPOTS[spot];
   const context = await browser.newContext({
     viewport: { width: 402, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme,
@@ -133,7 +134,7 @@ async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName 
   });
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
-  await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 16, { animate: false }), centre);
+  await page.evaluate(([la, lo, z]) => window.__leafletMap.setView([la, lo], z, { animate: false }), [...centre, zoom]);
   return { page, context, state, centre, seen, shot: (name) => page.screenshot({ path: `${out}/${name}-${scheme}.png`, animations: "disabled", timeout: 20_000 }) };
 }
 
@@ -236,6 +237,33 @@ for (const scheme of ["dark", "light"]) {
     await s.shot(name);
     await s.context.close();
   }
+}
+
+
+// The cap at 16th & Stout (the spot the rule was made for), zoom 15: more buses than the cap are due, none beyond it is drawn.
+for (const scheme of ["dark"]) {
+  const tag = (m) => `${scheme}: ${m}`;
+  const spot = "16th & Stout", centre = SPOTS[spot];
+  at(`cap at ${spot}`);
+  const routesHere = ["15", "19", "0", "48", "52", "6", "20", "1", "10", "9", "FREE", "ART", "49", "83L", "43", "38", "28", "32", "44", "8"];
+  const mk = () => Array.from({ length: 40 }, (_, i) => {
+    const a = i * 2.4, rad = 0.0002 + 0.0001 * (i % 9);
+    const r = row({ id: `90${String(i).padStart(2, "0")}`, route: routesHere[i % routesHere.length], trip: `tz${i}`, lat: centre[0] + rad * Math.sin(a) * 0.7, lng: centre[1] + rad * Math.cos(a) });
+    r[13] = ["Eastbound", "Westbound", "Northbound", "Southbound"][i % 4];
+    return r;
+  });
+  const s = await scenario({ scheme, spot, rows: mk(), zoom: 15 });
+  s.state.fill = (stops) => mk().forEach((r, i) => { const id = routeStop(r[1], centre); if (id) (stops[id] ??= { times: [] }).times.push([r[2], nowS() + 40 + 12 * i, r[1]]); });
+  await s.page.waitForFunction(() => document.querySelectorAll(".arr-dot").length > 0, null, { timeout: 25_000 }).catch(() => fail(tag(`${spot}: no bubble appeared`)));
+  await s.page.waitForTimeout(2500);
+  const badges = await readBadges(s.page);
+  const shown = badges.filter((b) => b.dot).length;
+  const due = mk().filter((r) => routeStop(r[1], centre)).length;
+  console.log(tag(`${spot}: ${badges.length} badges drawn, ${due} buses due, ${shown} bubbles, watching ${s.state.watch?.length} stop ids`));
+  if (shown !== 12) fail(tag(`${spot}: ${shown} bubbles, expected exactly the cap (12) with ${due} buses due`));
+  if (!s.state.watch || s.state.watch.length > 40) fail(tag(`${spot}: watched ${s.state.watch?.length} stop ids`));
+  await s.shot("4-stout-z15-402");
+  await s.context.close();
 }
 
 await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 5000))]);
