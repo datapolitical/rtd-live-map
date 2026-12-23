@@ -206,8 +206,12 @@ for (const scheme of ["dark", "light"]) for (const width of [375, 402]) {
   if (!g.caption.startsWith(nameOf(WIDE_ID)) || (dirOf(WIDE_ID) && !g.caption.includes(dirOf(WIDE_ID)))) fail(tag(`caption "${g.caption}"`));
   if (!(await page.evaluate(() => { const d = document.getElementById("stop-photo-dialog"); return d.getAttribute("role") === "dialog" && d.getAttribute("aria-modal") === "true" && d.getAttribute("aria-labelledby") === "stop-photo-caption"; }))) fail(tag("dialog role or labels missing"));
   if ((await s.active()) !== "stop-photo-close") fail(tag(`focus is on ${await s.active()}, not inside the dialog`));
-  await page.keyboard.press("Tab");
-  if ((await s.active()) !== "stop-photo-close") fail(tag(`Tab left the dialog: focus on ${await s.active()}`));
+  // Tab moves through the close button and the two credit links, then wraps: it never leaves the dialog
+  const inDialog = () => page.evaluate(() => document.getElementById("stop-photo-dialog").contains(document.activeElement));
+  for (const expect of ["A", "A", "stop-photo-close"]) {
+    await page.keyboard.press("Tab");
+    if (!(await inDialog()) || (await s.active()) !== expect) fail(tag(`Tab left the dialog or skipped: focus on ${await s.active()}, expected ${expect}`));
+  }
   const credit = await page.evaluate(() => { const c = document.getElementById("stop-photo-credit"); const r = c.getBoundingClientRect(); const d = document.getElementById("stop-photo-dialog").getBoundingClientRect(); return { text: c.textContent.trim(), links: [...c.querySelectorAll("a")].map((a) => [a.href, a.target, a.rel]), visible: c.offsetParent !== null && r.bottom <= d.bottom + 0.5 && r.right <= window.innerWidth, fs: parseFloat(getComputedStyle(c).fontSize) }; });
   if (credit.text !== "Photo: RTD stop survey, images from Mapillary, CC BY-SA" || !credit.visible) fail(tag(`credit line: ${JSON.stringify(credit)}`));
   if (credit.links.length !== 2 || credit.links[0][0] !== "https://www.mapillary.com/" || credit.links[1][0] !== "https://creativecommons.org/licenses/by-sa/4.0/" || credit.links.some((l) => l[1] !== "_blank" || !/noopener/.test(l[2]))) fail(tag(`credit links: ${JSON.stringify(credit.links)}`));
