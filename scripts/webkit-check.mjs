@@ -601,7 +601,7 @@ async function findCheck(width) {
     if (!(field.font >= 16)) fail(`the field's font is ${field.font}px, under 16`);
     if (field.label !== "Route, stop or bus number") fail(`the field's aria-label reads "${field.label}"`);
     if (field.visibleLabel) fail("a visible label is still taking room above the results");
-    if (!/route/i.test(field.placeholder || "") || !/bus/i.test(field.placeholder || "") || !/name/i.test(field.placeholder || "")) fail(`the placeholder reads "${field.placeholder}"`);
+    if (!/route/i.test(field.placeholder || "") || !/bus/i.test(field.placeholder || "") || !/stop/i.test(field.placeholder || "")) fail(`the placeholder reads "${field.placeholder}"`);
     if (field.autocorrect !== "off" || field.autocomplete !== "off" || field.hint !== "search") fail(`field attributes ${JSON.stringify(field)}`);
     if (field.panelRight > width) fail(`the panel runs off the screen: right ${field.panelRight}`);
     if (!near(field.panelTop, (field.stripBottom ? field.stripBottom + 8 : 8), 1) || !near(field.panelRight, width - 8, 1) || !near(field.panelLeft, Math.max(8, width - 428), 1)) fail(`the panel is not along the top of the screen, below the stations' line: ${JSON.stringify(field)}`);
