@@ -132,7 +132,7 @@ test("a number that is both a route and a fleet prefix lists both kinds, told ap
 test("nothing matches: one plain line", () => {
   const result = out("zzzzz");
   assert.equal(result.noMatch, true);
-  assert.equal(resultsHtml(result), '<p class="map-find-none">No route or bus matches</p>');
+  assert.equal(resultsHtml(result), '<p class="map-find-none">No route, stop or bus matches</p>');
 });
 
 test("Enter picks the first row that can be picked", () => {

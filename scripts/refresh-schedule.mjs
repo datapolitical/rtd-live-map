@@ -1,6 +1,7 @@
 // The map's schedule files, made fresh from RTD's published schedule (GTFS) when the site is built for production:
 //   public/near-stops.json     the stops arrival minutes are chosen from   (scripts/make-near-stops.py)
 //   public/station-trips.json  what leaves the two downtown stations       (scripts/make-station-trips.py)
+//   public/stops.json          every stop by name, and what every trip is  (scripts/make-stops.py)
 //
 //   node scripts/refresh-schedule.mjs                  writes the files into public/ (needs python3 and unzip)
 //   node scripts/refresh-schedule.mjs --changed        writes nothing; says whether the live site's files are out of date
@@ -20,9 +21,10 @@ export const LIVE_URL = "https://live.chrisfnicholson.com";
 export const WATCH_MAX = 40; // the relay watches at most this many stops for one page
 export const FILES = {
   "near-stops.json": { maker: "make-near-stops.py", size: (d) => d.groups?.length },
-  "station-trips.json": { maker: "make-station-trips.py", size: (d) => d.trips?.length }
+  "station-trips.json": { maker: "make-station-trips.py", size: (d) => d.trips?.length },
+  "stops.json": { maker: "make-stops.py", needs: "near-stops.json", size: (d) => d.places?.length } // made after the file it needs
 };
-const TESTS = ["test/arrival.test.mjs", "test/departures.test.mjs"];
+const TESTS = ["test/arrival.test.mjs", "test/departures.test.mjs", "test/stops.test.mjs"];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Why `next` must not replace `current`, in words; empty when it may. */
@@ -36,6 +38,10 @@ export function problems(name, current, next) {
   // A service change moves a few percent; half the stops or trips gone is a broken feed.
   if (!(has >= had * 0.7)) out.push(`${has} entries, was ${had}`);
   if (name === "near-stops.json" && !((next.routes?.length ?? 0) >= current.routes.length * 0.7)) out.push(`${next.routes?.length ?? 0} routes, was ${current.routes.length}`);
+  if (name === "stops.json") {
+    const trips = (d) => (d.trips ?? []).reduce((n, count, i) => (i % 3 === 1 ? n + count : n), 0);
+    if (!(trips(next) >= trips(current) * 0.7)) out.push(`${trips(next)} trips, was ${trips(current)}`);
+  }
   if (name === "station-trips.json") {
     for (const key of Object.keys(current.stations)) {
       const stops = next.stations?.[key]?.length ?? 0;
@@ -77,9 +83,9 @@ async function make(work, gtfs) {
     execFileSync("unzip", ["-q", zip, "feed_info.txt", "stops.txt", "routes.txt", "trips.txt", "stop_times.txt", "-d", gtfs]);
   }
   const made = {};
-  for (const [name, { maker }] of Object.entries(FILES)) {
+  for (const [name, { maker, needs }] of Object.entries(FILES)) {
     const out = path.join(work, name);
-    execFileSync("python3", ["-I", path.join(root, "scripts", maker), gtfs, out], { stdio: ["ignore", "inherit", "inherit"] });
+    execFileSync("python3", ["-I", path.join(root, "scripts", maker), gtfs, ...(needs ? [path.join(work, needs)] : []), out], { stdio: ["ignore", "inherit", "inherit"] });
     made[name] = read(out);
     const wrong = problems(name, committed(name), made[name]);
     if (wrong.length) throw new Error(`${name}: ${wrong.join("; ")}`);

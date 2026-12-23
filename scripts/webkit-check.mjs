@@ -584,7 +584,7 @@ async function findCheck(width) {
       if (geo.find.b > geo.innerHeight) fail("the search button is off the bottom of the window");
       for (const hub of geo.hubs) if (overlap(geo.find, hub)) fail(`the stations' bar overlaps the search button: ${JSON.stringify({ button: geo.find, box: hub })}`);
     }
-    if (geo.label !== "Find a route or bus" || geo.expanded !== "false" || geo.controls !== "map-find-panel" || !geo.panelExists) fail(`the search button's attributes ${JSON.stringify({ label: geo.label, expanded: geo.expanded, controls: geo.controls })}`);
+    if (geo.label !== "Find a route, stop or bus" || geo.expanded !== "false" || geo.controls !== "map-find-panel" || !geo.panelExists) fail(`the search button's attributes ${JSON.stringify({ label: geo.label, expanded: geo.expanded, controls: geo.controls })}`);
     if (!near(geo.iconSize, geo.locateIconSize, 0.5) || !near(geo.iconStroke, geo.locateStroke, 0.05)) fail(`the icon is ${geo.iconSize}px at stroke ${geo.iconStroke}, the locate icon ${geo.locateIconSize}px at ${geo.locateStroke}`);
     if (!geo.border || !geo.radius || !geo.background) fail(`the search button's frame or colour differs from the gear's ${JSON.stringify({ border: geo.border, radius: geo.radius, background: geo.background })}`);
 
@@ -599,7 +599,7 @@ async function findCheck(width) {
     });
     if (!field.focused) fail("the box did not take the cursor on the tap that opened it");
     if (!(field.font >= 16)) fail(`the field's font is ${field.font}px, under 16`);
-    if (field.label !== "Route or bus number") fail(`the field's aria-label reads "${field.label}"`);
+    if (field.label !== "Route, stop or bus number") fail(`the field's aria-label reads "${field.label}"`);
     if (field.visibleLabel) fail("a visible label is still taking room above the results");
     if (!/route/i.test(field.placeholder || "") || !/bus/i.test(field.placeholder || "") || !/name/i.test(field.placeholder || "")) fail(`the placeholder reads "${field.placeholder}"`);
     if (field.autocorrect !== "off" || field.autocomplete !== "off" || field.hint !== "search") fail(`field attributes ${JSON.stringify(field)}`);

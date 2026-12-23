@@ -107,10 +107,10 @@ export function riderRoute(id) {
   return m && RAIL_IDS.has(m[0]) ? m[1] : String(id ?? "");
 }
 
-/** "E-Line RidgeGate" and "C-Line to Mineral" -> "RidgeGate", "Mineral": the badge already says the line. */
+/** "E-Line RidgeGate", "C-Line to Mineral" and "T Line to Lincoln Station" -> "RidgeGate", "Mineral", "Lincoln Station": the badge already says the line. */
 export function riderHead(head) {
   const h = String(head ?? "").trim();
-  return h.replace(/^[A-Z]-Line\s+(?:to\s+)?/, "").trim() || h;
+  return h.replace(/^[A-Z][- ]Line\s+(?:to\s+)?/, "").trim() || h;
 }
 
 export function decodeStationTrips(file) {

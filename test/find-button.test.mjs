@@ -17,7 +17,7 @@ const between = (text, from, to) => { const i = text.indexOf(from); assert.ok(i 
 test("the search button is a labelled magnifying glass after the gear, controlling its own panel", () => {
   const button = /<button[^>]*id="map-find-toggle"[^>]*>[\s\S]*?<\/button>/.exec(html)?.[0];
   assert.ok(button, "button");
-  assert.match(button, /aria-label="Find a route or bus"/);
+  assert.match(button, /aria-label="Find a route, stop or bus"/);
   assert.match(button, /aria-expanded="false"/);
   assert.match(button, /aria-controls="map-find-panel"/);
   assert.match(button, /<svg[^>]*aria-hidden="true"[\s\S]*<circle[\s\S]*<path/, "an inline svg, not an emoji or a font glyph");
@@ -32,8 +32,8 @@ test("the box lives in the search panel, not the gear panel, and is labelled wit
   const panel = between(html, 'id="map-find-panel"', "</body>");
   const input = /<input[^>]*id="map-find-input"[^>]*>/.exec(panel)?.[0];
   assert.ok(input, "input in the search panel");
-  assert.match(input, /aria-label="Route or bus number"/);
-  assert.match(input, /placeholder="[^"]*[Rr]oute[^"]*name[^"]*bus/);
+  assert.match(input, /aria-label="Route, stop or bus number"/);
+  assert.match(input, /placeholder="[^"]*[Rr]oute[^"]*stop[^"]*bus/);
   assert.match(input, /autocorrect="off"/);
   assert.match(input, /enterkeyhint="search"/);
   assert.doesNotMatch(html, /<label[^>]*for="map-find-input"/);

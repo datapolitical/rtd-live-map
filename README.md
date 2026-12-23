@@ -123,13 +123,25 @@ Every time comes from the live feed. `public/station-trips.json` only says which
 made from RTD's GTFS by `scripts/make-station-trips.py` (see "The schedule files"). When most of the trips in the feed are not in that file (it is older than
 RTD's current schedule), the box shows the vehicle list instead of a wrong or half-empty departure list.
 
+## Finding a stop
+
+The search takes a stop's name ("colfax broadway", "union station") or its number, and needs no location. The stops closest to
+the middle of the map come first. Picking one marks it, puts minutes on its own buses only, and lists what comes next: route,
+destination and minutes, gold when that trip's own vehicle is reporting. Tapping a line opens its bus.
+
+- `public/stops.json` (`scripts/make-stops.py`) has the stops, and the route, destination and last stop of every RTD trip. It is
+  fetched when somebody types in the search box, never before.
+- `public/stops.mjs` has the logic; `find-ui.mjs` and `map.js` the page's side. Times come only from the live feed.
+- A trip that ends at the stop, lets nobody board there, is canceled, or is not in the file is left out.
+- `test/stops.test.mjs` and `scripts/find-stop-check.mjs` (the `find-stop` CI job) check it.
+
 ## The schedule files
 
-`public/near-stops.json` (which stops the arrival minutes are chosen from) and `public/station-trips.json` come from RTD's
-published schedule. They carry no times. The copies in the repository are what the tests and pull request previews use; the
+`public/near-stops.json` (which stops the arrival minutes are chosen from), `public/station-trips.json` and `public/stops.json`
+(see "Finding a stop") come from RTD's published schedule. They carry no times. The copies in the repository are what the tests and pull request previews use; the
 production build makes fresh ones with `scripts/refresh-schedule.mjs`:
 
-- It downloads RTD's schedule, makes both files, refuses them if they look broken (most stops, routes or trips gone, a station
+- It downloads RTD's schedule, makes the three files, refuses them if they look broken (most stops, routes or trips gone, a station
   missing), and runs the tests that read them.
 - If any of that fails, the build goes on with the live site's current copy, or with the repository's if that is no good either,
   and leaves a warning on the run.

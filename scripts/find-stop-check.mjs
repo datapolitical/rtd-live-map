@@ -1,0 +1,151 @@
+// Finding a stop (WebKit, scripted feed and predictions, no position at all): typed by name and by number, picked, its card
+// lists what comes next with its own destination, only its buses carry minutes, a line opens its bus and closing the bus
+// brings the stop back; "nothing coming", no answer, and a route picked afterwards.
+// Usage: PREVIEW_URL=https://... node scripts/find-stop-check.mjs [outDir]
+import fs from "node:fs";
+import { webkit } from "playwright";
+import { useFixedFeed, row, nowS } from "./test-feed.mjs";
+import { decodeStops } from "../public/stops.mjs";
+
+const url = process.env.PREVIEW_URL;
+if (!url) { console.log("No PREVIEW_URL: nothing to check."); process.exit(0); }
+const out = process.argv[2] || "find-stop-results";
+fs.mkdirSync(out, { recursive: true });
+let failed = false;
+const fail = (m) => { failed = true; console.log("FAIL: " + m); };
+setTimeout(() => { console.log("FAIL: the check stalled"); process.exit(1); }, 6 * 60_000).unref();
+
+const stops = decodeStops(await (await fetch(`${url.replace(/\/$/, "")}/stops.json`)).json());
+const QUERY = "colfax broadway station";
+const place = stops.places.find((p) => p.name === "Colfax & Broadway Station");
+const other = stops.places.find((p) => p.ids.length === 1 && p.id === "10007");
+if (!place || !other) { console.log("FAIL: the stops this check uses are not in the file"); process.exit(1); }
+// Trips of route 15 as the file has them: two destinations that can be boarded here, and one that ends here is made of neither.
+const [stopId] = place.ids;
+const runs = stops.runs.filter(([, , what]) => what.route === "15" && !place.ids.includes(what.last) && !what.closed.has(stopId));
+const heads = [...new Set(runs.map(([, , what]) => what.head))].slice(0, 2).map((head) => ({ head, trip: runs.find(([, , what]) => what.head === head)[0] }));
+const later = runs.find(([a, b, what]) => what.head === heads[0].head && b > a);
+if (heads.length < 2 || !later) { console.log("FAIL: route 15 has not two destinations in the file"); process.exit(1); }
+const LIVE = String(later[0]), LATER = String(later[0] + 1), PLAN = String(heads[1].trip);
+
+const vehicles = () => [
+  row({ id: "1501", route: "15", trip: LIVE, lat: place.lat, lng: place.lng - 0.004 }),
+  row({ id: "1502", route: "15", trip: "elsewhere", lat: place.lat + 0.002, lng: place.lng + 0.002 }),
+  row({ id: "2001", route: "20", trip: "t20", lat: place.lat - 0.002, lng: place.lng + 0.001 })
+];
+const predictions = (ids) => {
+  const at = {};
+  if (ids.includes(stopId)) at[stopId] = { times: [[LIVE, nowS() + 245, "15"], [PLAN, nowS() + 480, "15"], [LATER, nowS() + 1210, "15"], ["1", nowS() + 100, "15"]] };
+  return { v: 2, kind: "stops", at: Date.now(), feed: nowS() - 10, stops: at };
+};
+
+const browser = await webkit.launch();
+async function open(scheme, width, { answers = true } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme, timezoneId: "Asia/Tokyo" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  page.on("pageerror", (e) => fail(`${scheme} ${width}: page error: ${String(e.message).slice(0, 200)}`));
+  await useFixedFeed(context, page, vehicles);
+  const watched = [];
+  await page.routeWebSocket(/for=card/, (ws) => {
+    let timer = null;
+    ws.onMessage((raw) => {
+      const ids = JSON.parse(String(raw)).watch;
+      watched.push(ids);
+      clearInterval(timer);
+      if (!answers) return;
+      const send = () => { try { ws.send(JSON.stringify(predictions(ids))); } catch { /* closed */ } };
+      send();
+      timer = setInterval(send, 1000);
+    });
+    ws.onClose((code, reason) => { clearInterval(timer); ws.close({ code, reason }); });
+  });
+  await page.goto(url, { waitUntil: "commit" });
+  await page.waitForFunction(() => window.__perf?.firstVehicle != null || document.querySelector(".vehicle-badge"), null, { timeout: 30_000 });
+  return { context, page, watched, shot: (name) => page.screenshot({ path: `${out}/${name}-${width}-${scheme}.png`, animations: "disabled" }) };
+}
+const type = async (page, text) => {
+  if (await page.locator("#map-find-panel").isHidden()) await page.locator("#map-find-toggle").tap();
+  await page.locator("#map-find-input").fill(text);
+};
+const read = (page) => page.evaluate(() => {
+  const card = document.getElementById("stop-card");
+  const box = card.getBoundingClientRect();
+  const mark = document.querySelector("path.found-stop")?.getBoundingClientRect();
+  return {
+    shown: !card.hidden, name: card.querySelector(".stop-card-name")?.textContent, sub: card.querySelector(".stop-card-sub")?.textContent, note: card.querySelector(".stop-card-note")?.textContent ?? "",
+    rows: [...card.querySelectorAll(".dep-row")].map((r) => ({ badge: r.querySelector(".dep-badge").textContent, head: r.querySelector(".dep-head").textContent, times: [...r.querySelectorAll(".dep-when")].map((t) => t.textContent + (t.classList.contains("dep-live") ? "*" : "")).join(" "), tap: r.tagName === "BUTTON", h: Math.round(r.getBoundingClientRect().height) })),
+    fits: box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, wide: document.documentElement.scrollWidth > innerWidth,
+    mark: mark ? { inView: mark.top > 0 && mark.bottom < box.top && mark.left > 0 && mark.right < innerWidth } : null,
+    signs: [...document.querySelectorAll(".vehicle-badge")].filter((b) => b.querySelector(".arr-sign")).map((b) => b.querySelector(".arr-text").dataset.label),
+    vehicleCard: !document.getElementById("vehicle-card").hidden, panel: !document.getElementById("map-find-panel").hidden
+  };
+});
+
+async function run(scheme, width) {
+  const tag = (m) => `${scheme} ${width}: ${m}`;
+  const { context, page, watched, shot } = await open(scheme, width);
+  // by number, then by name
+  await type(page, other.id);
+  await page.locator(`[data-stop="${other.id}"]`).waitFor();
+  const byNumber = await page.locator("[data-find=stop]").allInnerTexts();
+  if (byNumber.length !== 1 || !byNumber[0].includes(other.name) || !byNumber[0].includes(`stop ${other.id}`)) fail(tag(`typing ${other.id} lists ${JSON.stringify(byNumber)}`));
+  await type(page, QUERY);
+  await page.locator(`[data-stop="${place.id}"]`).waitFor();
+  await shot("1-search");
+  await page.locator(`[data-stop="${place.id}"]`).tap();
+  await page.waitForFunction(() => document.querySelectorAll("#stop-card .dep-row").length > 0);
+  await page.waitForFunction(() => document.querySelectorAll(".arr-sign").length > 0).catch(() => {});
+  let s = await read(page);
+  await shot("2-stop");
+  console.log(tag(JSON.stringify(s.rows)));
+  if (s.panel || !s.shown || s.name !== place.name) fail(tag(`the card shows "${s.name}" (panel open: ${s.panel})`));
+  if (!s.fits || s.wide) fail(tag("the card runs off the screen"));
+  if (!s.mark?.inView) fail(tag(`the stop's ring is not in view above the card: ${JSON.stringify(s.mark)}`));
+  const want = [{ head: heads[0].head, times: "4m* 20m", tap: true }, { head: heads[1].head, times: "8m", tap: false }];
+  if (s.rows.length !== 2 || want.some((w, i) => s.rows[i].badge !== "15" || s.rows[i].head !== w.head || s.rows[i].times !== w.times || s.rows[i].tap !== w.tap || s.rows[i].h < 44)) fail(tag(`the lines are ${JSON.stringify(s.rows)}, expected ${JSON.stringify(want)}`));
+  if (s.signs.join() !== "4m") fail(tag(`minutes on the map: ${JSON.stringify(s.signs)}, expected only the stop's own bus, 4m`));
+  if (!watched.length || watched.at(-1).join() !== place.ids.join()) fail(tag(`the relay was asked for ${JSON.stringify(watched)}`));
+  // its bus, and back
+  await page.locator("#stop-card button.dep-row").tap();
+  await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden);
+  s = await read(page);
+  if (s.shown) fail(tag("the stop's card stays over the bus's"));
+  await page.locator("#vehicle-card-close").tap();
+  await page.waitForFunction(() => !document.getElementById("stop-card").hidden).catch(() => fail(tag("closing the bus did not bring the stop back")));
+  // another stop, where nothing is coming
+  await type(page, other.id);
+  await page.locator(`[data-stop="${other.id}"]`).tap();
+  await page.waitForFunction(() => /nothing coming/.test(document.querySelector(".stop-card-note")?.textContent ?? "")).catch(() => {});
+  s = await read(page);
+  if (s.name !== other.name || !/nothing coming/.test(s.note) || s.signs.length) fail(tag(`a stop with nothing due: ${JSON.stringify(s)}`));
+  if (!s.sub.includes(`stop ${other.id}`)) fail(tag(`under the name: "${s.sub}"`));
+  await shot("3-nothing");
+  // a route takes its place; then the close button
+  await type(page, "20");
+  await page.locator('[data-route="20"]').tap();
+  await page.waitForFunction(() => document.getElementById("stop-card").hidden).catch(() => fail(tag("a picked route leaves the stop's card up")));
+  await type(page, QUERY);
+  await page.locator(`[data-stop="${place.id}"]`).tap();
+  await page.waitForFunction(() => document.querySelectorAll("#stop-card .dep-row").length > 0);
+  if (await page.evaluate(() => document.body.classList.contains("map-filtered"))) fail(tag("the route filter stays on behind a stop"));
+  await page.locator("#stop-card-close").tap();
+  await page.waitForTimeout(400);
+  s = await read(page);
+  if (s.shown || s.mark || s.signs.length) fail(tag(`closed, yet something stays: ${JSON.stringify(s)}`));
+  await context.close();
+}
+
+async function silent() {
+  const { context, page } = await open("dark", 375, { answers: false });
+  await type(page, other.id);
+  await page.locator(`[data-stop="${other.id}"]`).tap();
+  await page.waitForFunction(() => /Loading/.test(document.querySelector(".stop-card-note")?.textContent ?? "")).catch(() => fail("no answer yet: the card does not say it is loading"));
+  await page.waitForFunction(() => /aren't available/.test(document.querySelector(".stop-card-note")?.textContent ?? "")).catch(() => fail("no answer from the relay: the card never says so"));
+  await context.close();
+}
+
+await Promise.all([run("dark", 402), run("light", 375), run("dark", 430), silent()].map((p) => p.catch((e) => fail(String(e.message).slice(0, 400)))));
+await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 5000))]);
+console.log(failed ? "find stop check FAILED" : "find stop check passed");
+process.exit(failed ? 1 : 0);

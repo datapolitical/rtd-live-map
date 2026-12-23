@@ -208,6 +208,7 @@ test("rail lines show the letter riders know; destinations lose the repeated lin
   assert.equal(riderHead("E-Line RidgeGate"), "RidgeGate");
   assert.equal(riderHead("C-Line to Mineral"), "Mineral");
   assert.equal(riderHead("W-Line Federal Ctr"), "Federal Ctr");
+  assert.equal(riderHead("T Line to Lincoln Station"), "Lincoln Station");
   assert.equal(riderHead("Aurora Metro Center Sta"), "Aurora Metro Center Sta");
   const d = decodeStationTrips({ v: 1, routes: ["101E", "113B"], heads: ["E-Line RidgeGate", "Westminster Station"], stations: {}, trips: [["a", "s", 0, 0], ["b", "s", 1, 1]] });
   assert.equal(d.byKey.get("a|s").route, "E");

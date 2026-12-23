@@ -7,6 +7,7 @@
 // what belongs to the search: the results, the chip, the route's line and the view to go back to.
 import { delayBand, displayRouteId, routeLineLatLngs, routeLongName } from "./display.mjs";
 import { MAX_TRIPS, buildCatalog, countOut, dataIsLive, findResults, firstPickable, outWords, resultsHtml, routeFilterFor, tripGroupKey, tripsToRequest } from "./find.mjs";
+import { decodeStops, searchStops } from "./stops.mjs";
 
 // What the fit leaves clear, in pixels: the button column on the right, the bar and credit along the bottom.
 const FIT_PAD_TOP_LEFT = [24, 24];
@@ -38,15 +39,33 @@ export function createFindUi(host) {
   let listHtml = "";
   let chipSig = "";
 
+  let stops = null; // stops.json, decoded; fetched when something is typed
+  let stopsLoading = false;
+
   const live = () => dataIsLive(host.status());
   const counted = (vehicle) => host.counted(vehicle);
 
   // --- Results -----------------------------------------------------------------
 
+  async function loadStops() {
+    if (stops || stopsLoading) return;
+    stopsLoading = true;
+    try {
+      const response = await fetch("/stops.json");
+      stops = response.ok ? decodeStops(await response.json()) : null;
+    } catch {
+      stops = null; // offline: routes and buses still work, and the next letter typed tries again
+    }
+    stopsLoading = false;
+    if (host.panelOpen()) renderResults();
+  }
+
+  const find = (query) => findResults({ query, names: host.routeNames(), vehicles: host.vehicles(), counted, stops: searchStops(stops, query, map.getCenter()) });
+
   function renderResults() {
     const query = input.value.trim();
     let html = "";
-    if (query) html = resultsHtml(findResults({ query, names: host.routeNames(), vehicles: host.vehicles(), counted }), { live: live() });
+    if (query) html = resultsHtml(find(query), { live: live(), loading: stopsLoading });
     if (html === listHtml) return; // an unchanged list is left alone, so a tap on a row is never swallowed by a redraw
     listHtml = html;
     list.innerHTML = html;
@@ -65,21 +84,22 @@ export function createFindUi(host) {
     reset();
   }
 
-  input.addEventListener("input", renderResults);
+  input.addEventListener("input", () => { if (input.value.trim()) loadStops(); renderResults(); });
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    const row = firstPickable(findResults({ query: input.value.trim(), names: host.routeNames(), vehicles: host.vehicles(), counted }).rows);
-    if (row) pick(row.type, row.type === "route" ? row.id : row.vehicleId);
+    const row = firstPickable(find(input.value.trim()).rows);
+    if (row) pick(row.type, row.type === "route" ? row.id : row.type === "stop" ? row.place.id : row.vehicleId);
   });
   list.addEventListener("click", (event) => {
     const button = event.target.closest?.("[data-find]");
     if (!button || button.disabled) return;
-    pick(button.dataset.find, button.dataset.find === "route" ? button.dataset.route : button.dataset.vehicle);
+    pick(button.dataset.find, button.dataset.route ?? button.dataset.stop ?? button.dataset.vehicle);
   });
 
   function pick(type, id) {
     if (type === "route") pickRoute(id);
+    else if (type === "stop") pickStop(id);
     else pickBus(id);
   }
 
@@ -225,6 +245,16 @@ export function createFindUi(host) {
     host.openVehicle(vehicle);
   }
 
+  // --- A stop --------------------------------------------------------------------------------
+
+  function pickStop(stopId) {
+    const place = stops?.byStop.get(String(stopId));
+    if (!place) return;
+    putAway();
+    clearFilter({ restore: false }); // the stop's buses are of every route
+    host.openStop(place, stops);
+  }
+
   // --- Kept in step with the page ------------------------------------------------------------
 
   // After every drawn state or move of the map.
@@ -256,6 +286,7 @@ export function createFindUi(host) {
     })
   });
 
-  renderResults(); // text typed before this file arrived
+  if (input.value.trim()) loadStops(); // text typed before this file arrived
+  renderResults();
   return { refresh, tick, tripReply, selectionChanged: showLines };
 }
