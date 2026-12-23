@@ -2250,7 +2250,8 @@ function applyArrivalBubbles() {
     if (!wrap) continue;
     const vehicle = marker._vehicle;
     const single = !marker._combinedMembers && !marker._combinedLabel && wrap.style.display !== "none";
-    const result = live && single && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, places, arrivalMessage, now) : null;
+    // a marker with no badge (the small grey dots) cannot show a bubble, so it must not use up a slot
+    const result = live && single && wrap.querySelector(".vehicle-badge") && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, places, arrivalMessage, now) : null;
     if (result) {
       results.set(key, result);
       candidates.push({ key, distance: result.distance ?? 0, seconds: result.seconds });
