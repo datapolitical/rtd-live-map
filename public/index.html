@@ -133,7 +133,27 @@
         <span class="vehicle-card-summary" id="vehicle-card-summary"></span>
         <svg class="vehicle-card-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"></path></svg>
       </button>
+      <div class="vehicle-card-photo" id="vehicle-card-photo" hidden>
+        <button type="button" class="stop-photo-button" id="stop-photo-open">Show me the stop</button>
+      </div>
       <div class="vehicle-card-body" id="vehicle-card-body"></div>
+    </div>
+
+    <!-- The stop's photo, over the map: opened only by the card's "Show me the stop" button, which is the only thing that
+         fetches it (public/stop-photos.mjs). -->
+    <div class="stop-photo" id="stop-photo" hidden>
+      <div class="stop-photo-dialog" id="stop-photo-dialog" role="dialog" aria-modal="true" aria-labelledby="stop-photo-caption">
+        <button type="button" class="stop-photo-close" id="stop-photo-close" aria-label="Close photo">&times;</button>
+        <div class="stop-photo-frame" id="stop-photo-frame" data-state="loading">
+          <img id="stop-photo-img" alt="" decoding="async" />
+          <div class="stop-photo-failed" role="alert">
+            <span>Photo didn't load</span>
+            <button type="button" class="stop-photo-button" id="stop-photo-retry">Try again</button>
+          </div>
+        </div>
+        <p class="stop-photo-caption" id="stop-photo-caption"></p>
+        <p class="stop-photo-credit" id="stop-photo-credit">Photo: RTD stop survey, images from <a href="https://www.mapillary.com" target="_blank" rel="noopener noreferrer">Mapillary</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA</a></p>
+      </div>
     </div>
 
   </body>

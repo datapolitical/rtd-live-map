@@ -3,3 +3,4 @@ node_modules/
 webkit-results/
 *.log
 dist/
+__pycache__/

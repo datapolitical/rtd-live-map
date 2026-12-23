@@ -7,6 +7,7 @@ import { isAtFacility } from "/facility.mjs";
 import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, pickBubbles, MAX_BUBBLES, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
 import { slideBadges, stackOrder, SLIDE_CAP_PX } from "/badge-slide.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
+import { createStopPhotoUi, decodePhotoList, photoFor, stopPhotoFor } from "/stop-photos.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker, targetFromDirectionName } from "/freeride.mjs";
@@ -863,11 +864,15 @@ function stopsListHtml(upcoming) {
         </button>`;
     })
     .join("");
-  const label = upcoming.length === 1 ? "Last stop" : `${upcoming.length} upcoming stops`;
+  // A picked stop with a photo gets "Show me the stop" beside "Back to bus" (no position or nearby-stop rule); the label
+  // shortens to make room.
+  const withPhoto = Boolean(pickedStopPhoto());
+  const label = upcoming.length === 1 ? "Last stop" : withPhoto ? `${upcoming.length} stops` : `${upcoming.length} upcoming stops`;
   const backToBus = stopView.selectedSeq == null
     ? ""
     : '<button type="button" class="vehicle-card-back-to-bus" data-back-to-bus>Back to bus</button>';
-  return `<div class="vehicle-card-stops-header"><div class="vehicle-card-stops-label">${label}</div>${backToBus}</div>
+  const showStop = withPhoto ? '<button type="button" class="stop-photo-button" data-show-stop>Show me the stop</button>' : "";
+  return `<div class="vehicle-card-stops-header"><div class="vehicle-card-stops-label">${label}</div><div class="vehicle-card-stops-actions">${showStop}${backToBus}</div></div>
     <div class="vehicle-card-stops-list">${rows}</div>`;
 }
 
@@ -899,6 +904,32 @@ const cardBodyEl = document.getElementById("vehicle-card-body");
 const cardCloseEl = document.getElementById("vehicle-card-close");
 const cardBarEl = document.getElementById("vehicle-card-bar");
 const cardSummaryEl = document.getElementById("vehicle-card-summary");
+
+// "Show me the stop" (stop-photos.mjs): the button's row under the card's bar, shown only while updateStopPhotoButton finds
+// a photo for the selected bus; the photo itself is fetched only when the button is tapped.
+const stopPhotoRowEl = document.getElementById("vehicle-card-photo");
+const stopPhotoOpenEl = document.getElementById("stop-photo-open");
+let stopPhotoNow = null; // the photo the button would open, or null
+let stopPhotoList = null; // /stop-photos.json, decoded; loaded after the first vehicles
+const stopPhotoUi = createStopPhotoUi({
+  root: document.getElementById("stop-photo"),
+  dialog: document.getElementById("stop-photo-dialog"),
+  frame: document.getElementById("stop-photo-frame"),
+  img: document.getElementById("stop-photo-img"),
+  caption: document.getElementById("stop-photo-caption"),
+  close: document.getElementById("stop-photo-close"),
+  retry: document.getElementById("stop-photo-retry"),
+  fallbackFocus: () => cardBodyEl.querySelector("[data-show-stop]") ?? cardBarEl
+});
+
+// The photo of the stop picked in the card's list or on the route line, matched by stop id; null with nothing picked or no photo.
+function pickedStopPhoto() {
+  const stop = stopView.selectedSeq == null ? null : stopView.upcoming.find((t) => t.stopSequence === stopView.selectedSeq);
+  return stop ? photoFor(stopPhotoList, stop.stopId) : null;
+}
+stopPhotoOpenEl.addEventListener("click", () => {
+  if (stopPhotoNow) stopPhotoUi.open(stopPhotoNow, stopPhotoOpenEl);
+});
 
 // Folded for every newly picked vehicle; tapping from one vehicle to the next leaves it as it is.
 function setCardOpen(open) {
@@ -1014,6 +1045,7 @@ function closeCard() {
   resetStopView();
   cardEl.hidden = true;
   setCardOpen(false);
+  updateStopPhotoButton();
   cardBodyEl.innerHTML = "";
   layOutMarkerBadges();
   applySelectionHighlight();
@@ -1030,10 +1062,12 @@ function openCard(key, marker) {
   selectedRoute = displayRouteId(vehicle);
   followSelected = true;
   startCardTrip(vehicle);
+  loadStopPhotoList(); // for a stop picked in the card's list; needs no position (a card opens only after the first vehicles)
   const wasOpen = !cardEl.hidden;
   cardEl.hidden = false;
   cardEl.scrollTop = 0;
   if (wasOpen) for (const glow of cardEl.getAnimations?.() ?? []) glow.cancel(), glow.play(); // another vehicle: glow again
+  updateStopPhotoButton();
   layOutMarkerBadges();
   applySelectionHighlight();
   slideArrivalBadges(); // the selected bus is not slid: whoever overlapped it moves, it stays at its true position
@@ -1141,6 +1175,7 @@ function renderStopsList() {
   el.innerHTML = stopsListHtml(stopView.upcoming);
   const list = el.querySelector(".vehicle-card-stops-list");
   if (list) list.scrollTop = scrollTop;
+  updateStopPhotoButton(); // a picked stop takes the card's one "Show me the stop" button
 }
 
 function showStops(tripKey, times) {
@@ -1215,6 +1250,12 @@ function pickStop(seq, { fromMap = false } = {}) {
 }
 
 cardBodyEl.addEventListener("click", (event) => {
+  const showStop = event.target.closest("[data-show-stop]");
+  if (showStop) {
+    const photo = pickedStopPhoto();
+    if (photo) stopPhotoUi.open(photo, showStop);
+    return;
+  }
   if (event.target.closest("[data-back-to-bus]")) {
     backToBus();
     return;
@@ -2194,7 +2235,39 @@ async function loadArrivalPlaces() {
     arrivalPlaces = null;
   }
   arrivalLoading = false;
-  if (arrivalPlaces) syncArrivals();
+  if (arrivalPlaces) {
+    syncArrivals();
+    loadStopPhotoList();
+  }
+}
+
+// Which stops have a photo: a small file, fetched once after near-stops.json (so after the first vehicles). A failure
+// just means no button. The photos themselves are not touched until a tap.
+let stopPhotoLoading = false;
+async function loadStopPhotoList() {
+  if (stopPhotoList || stopPhotoLoading) return;
+  stopPhotoLoading = true;
+  try {
+    const response = await fetch("/stop-photos.json");
+    stopPhotoList = response.ok ? decodePhotoList(await response.json()) : null;
+  } catch {
+    stopPhotoList = null;
+  }
+  stopPhotoLoading = false;
+  if (stopPhotoList && !cardEl.hidden) renderStopsList();
+  updateStopPhotoButton();
+}
+
+// The button shows when the selected bus is coming to one of the person's chosen stops (the stop its minutes bubble is
+// for) and that stop has a photo; otherwise the row is hidden and takes no room.
+function updateStopPhotoButton() {
+  const vehicle = selected?.marker?._vehicle;
+  const photo =
+    vehicle && !cardEl.hidden && stopView.selectedSeq == null && arrivalActive() && arrivalMessage
+      ? stopPhotoFor({ vehicle, places: bubblePlaces(), message: arrivalMessage, now: Date.now(), list: stopPhotoList })
+      : null;
+  stopPhotoNow = photo;
+  stopPhotoRowEl.hidden = !photo;
 }
 
 function arrivalSocketUrl() {
@@ -2300,6 +2373,7 @@ const NO_BUBBLE_HUBS = HUBS.filter((hub) => hub.id === "union" || hub.id === "ci
 const bubblePlaces = () => (arrivalChosen?.ordered ?? []).filter((place) => !NO_BUBBLE_HUBS.some((hub) => pointInCatchment(place, hub)));
 
 function applyArrivalBubbles() {
+  updateStopPhotoButton();
   const places = bubblePlaces();
   const live = arrivalActive() && arrivalMessage && places.length > 0;
   if (!live && !arrivalShown) return; // nothing drawn, nothing to take off: no work on the first paint
