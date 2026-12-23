@@ -122,7 +122,8 @@ the position is known and that stop has a photo; the photo is fetched only on th
 - The photos are not in this repository or in the site's deploy. They are static files in their own Cloudflare Pages
   project, `rtd-live-map-stops` (a Pages site holds up to 20,000 files; the tiles take most of this one), under `/v1/`,
   with a year's cache. Deploy them with `wrangler pages deploy <dir> --project-name rtd-live-map-stops`, where `<dir>`
-  holds `v1/` and a `_headers` file. A changed photo gets a new folder and a new list; the current one is `v2/`.
+  holds `v1/` and a `_headers` file. A changed photo gets a new folder and a new list; the current one is `v3/`. Keep the previous folder online until the page
+  that uses the new one has been out for at least a week: a tab that is already open keeps the old address.
 - Where the photos come from: they are from the RTD stop survey, whose images are from Mapillary (CC BY-SA 4.0). The web
   copies are cropped (the lower part of the original, where the car and the viewer's own controls are, is cut off) and
   shrunk. The dialog says so under every photo, with links to Mapillary and to the licence, because the survey does not

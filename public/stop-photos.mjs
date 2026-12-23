@@ -4,6 +4,8 @@
 //
 // /stop-photos.json (made by scripts/make-stop-photos.py, loaded after the first vehicles, like near-stops.json):
 //   { "v": 1, "base": "https://host/dir/", "ids": [stop ids], "names": [...], "dirs": ["west", ...] }
+// The folder in base is the photos' version (v3/). KEEP THE PREVIOUS FOLDER ONLINE until the page that uses the new one has
+// been out for at least a week: a tab that is already open keeps the old address and would show "Photo didn't load".
 // The photo of stop 10007 is base + "10007.webp". dirs is "" when RTD names no direction.
 import { arrivalFor, mayCarryBubble } from "./arrival.mjs";
 

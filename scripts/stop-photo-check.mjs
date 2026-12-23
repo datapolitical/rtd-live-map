@@ -27,6 +27,7 @@ setTimeout(() => { console.log(`FAIL: the check stalled at "${step}"`); process.
 
 const WIDE_ID = "26149"; // stops whose photos are wide and tall (a real wide picture, a real portrait one)
 const TALL_ID = "21181";
+const WELTON_ID = "17711"; // 17th St & Welton St, route 15 toward Billings: the stop Chris tried in the preview
 const photoFile = JSON.parse(fs.readFileSync(new URL("../public/stop-photos.json", import.meta.url), "utf8"));
 const places = JSON.parse(fs.readFileSync(new URL("../public/near-stops.json", import.meta.url), "utf8")).groups;
 const centreOf = (id) => { const g = places.find((p) => p[2].includes(id)); return g ? [g[0] / 1e5, g[1] / 1e5] : null; };
@@ -77,7 +78,7 @@ async function scenario({ scheme, width, photoId, geolocation = true, listWithou
     // the bus's trip has three stops: one with a photo (wide), one without, one with a tall photo
     const at = (min) => Date.now() + min * 60_000;
     const stopsOf = ([la, lo]) => [
-      [WIDE_ID, nameOf(WIDE_ID), 0.0005], ["1", "Stop without a photo", 0.0010], [TALL_ID, nameOf(TALL_ID), 0.0015]
+      [WIDE_ID, nameOf(WIDE_ID), 0.0005], ["1", "Stop without a photo", 0.0010], [TALL_ID, nameOf(TALL_ID), 0.0015], [WELTON_ID, nameOf(WELTON_ID), 0.0020]
     ].map(([id, name, d], i) => ({ stopId: id, stopName: name, stopSequence: i + 1, status: null, predictedArrival: at(5 + 5 * i), predictedDeparture: null, scheduledArrival: at(5 + 5 * i), scheduledDeparture: null, lat: la + d, lng: lo }));
     await page.routeWebSocket(/\/live\/stream(?!.*for=card)/, (ws) => {
       let seq = 0;
@@ -299,6 +300,18 @@ for (const scheme of ["dark", "light"]) for (const width of [375, 402]) {
   await page.click("[data-show-stop]");
   await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "ready", null, { timeout: 25_000 }).catch(() => fail(tag("the second photo did not load")));
   if ((await photoGeometry(s)).alt !== nameOf(TALL_ID)) fail(tag("the second stop opened the wrong photo"));
+  await page.keyboard.press("Escape");
+  // a real photo from the real host, for the stop Chris tried: 17th & Welton. Not stubbed; it must decode.
+  await page.click('[data-stop-seq="4"]');
+  await page.waitForFunction((n) => document.querySelector("[data-show-stop]") && document.querySelector(".vehicle-card-stop-selected .vehicle-card-stop-name")?.textContent === n, nameOf(WELTON_ID), { timeout: 10_000 }).catch(() => fail(tag("17th & Welton: the button did not follow the picked stop")));
+  const welton = page.waitForResponse((r) => r.url() === photoUrl(WELTON_ID), { timeout: 25_000 });
+  await page.click("[data-show-stop]");
+  const wr = await welton.catch(() => null);
+  if (!wr || wr.status() !== 200) fail(tag(`17th & Welton: ${photoUrl(WELTON_ID)} answered ${wr ? wr.status() : "nothing"}`));
+  await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "ready", null, { timeout: 25_000 }).catch(() => fail(tag("17th & Welton: the photo did not load")));
+  const wd = await page.evaluate(async () => { const i = document.getElementById("stop-photo-img"); try { await i.decode(); } catch { /* checked below */ } return { w: i.naturalWidth, h: i.naturalHeight, src: i.currentSrc, complete: i.complete }; });
+  if (!(wd.w > 0 && wd.h > 0 && wd.complete) || wd.src !== photoUrl(WELTON_ID)) fail(tag(`17th & Welton: image did not decode: ${JSON.stringify(wd)}`));
+  console.log(tag(`17th & Welton photo ${wd.w}x${wd.h} from ${new URL(wd.src).host}`));
   await page.keyboard.press("Escape");
   // Back to bus takes it away
   await page.click("[data-back-to-bus]");

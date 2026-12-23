@@ -11,6 +11,9 @@ above or below it. A photo whose sign, shelter or bench (detections from --dets,
 out. Arrows on the road and the camera car's hood stay. --report writes what was cut or left out. --reuse DIR copies the
 files already made there for photos that need no cut (same result, faster).
 --sample writes only 12 copies (6 good, 6 questionable) to look at, and no list.
+PHOTO FOLDER RULE: the folder in --base is the photos' version (v3/). A page that is already open keeps the address it loaded, so
+when the photos change, publish the new version under a NEW folder and a new list, and keep the previous folder online until
+the page that uses the new one has been out for at least a week. Only then remove the old folder.
 The list (see public/stop-photos.mjs): {"v":1,"base":URL,"ids":[...],"names":[...],"dirs":[...]}, in the same order;
 dirs is the compass word from RTD's stop description ("Vehicles Travelling West" -> "west"), "" when it has none."""
 import argparse, csv, io, json, os, random, shutil, sys
@@ -19,6 +22,44 @@ from PIL import Image
 MAX_SIDE = 1200
 TARGET_MAX = 150_000
 
+
+
+def find_corner(im):
+    """Cut height (image pixels) for the viewer's inset sliver at the bottom-left, or 0: a light map strip whose right end is the
+    viewer's dark-grey corner button with a white expand icon in it."""
+    W,H=im.size
+    bh=int(H*0.16)+1; bw=int(W*0.42)
+    c=im.convert("RGB").crop((0,H-bh,bw,H)); w,h=c.size
+    hs=c.convert("HSV"); S=hs.getchannel("S").tobytes(); V=hs.getchannel("V").tobytes()
+    minrun=max(8,int(0.03*W))
+    def isdark(i): return V[i]<175 and S[i]<45
+    def islight(i): return V[i]>200 and S[i]<60
+    R=None
+    for yb in (h-2,h-5,h-8):
+        for x in range(minrun,w-8):
+            i=yb*w+x
+            if V[i-2]>=228 and S[i-2]<30 and isdark(i+1) and isdark(i+2) and isdark(i+3): R=x; break
+        if R is not None and sum(1 for x in range(max(1,int(R*0.8))) if islight(yb*w+x))/max(1,int(R*0.8))>=0.5: break
+        R=None
+    if R is None: return 0
+    n=max(1,int(R*0.8))
+    def lightfrac(y): return sum(1 for x in range(n) if islight(y*w+x))/n
+    top=yb; gap=0
+    for y in range(yb,-1,-1):
+        if lightfrac(y)>=0.5: top=y; gap=0
+        else:
+            gap+=1
+            if gap>2: break
+    height=h-top
+    if height<max(6,0.012*H) or height>0.12*H: return 0
+    # the corner button: dark to the right of the strip over most of the strip's height, with a small white icon inside
+    icon=0
+    for y in range(top,h):
+        for x in range(R+2,min(w-6,R+int(0.06*W))):
+            i=y*w+x
+            if V[i]>205 and S[i]<45 and V[i-5]<180 and V[i+5]<180: icon+=1
+    if icon<2: return 0
+    return H-bh+top-1
 
 
 def find_marks(im):
@@ -83,6 +124,7 @@ def find_marks(im):
             best = (x0, y0 + top, run, fill)
     if best and (best[2] >= 0.08 * h or best[3] > 0.8):
         out["inset"] = (best[0] / s, best[1] / s, best[2] < 0.08 * h)
+    out["corner"] = find_corner(im)  # what is left of the inset: a sliver of it, with the viewer's dark corner button
     return out
 
 
@@ -90,7 +132,7 @@ def plan_trim(im, rec):
     """('keep', None), ('cut', box, what) or ('drop', None, why) for one photo, from find_marks and its detections."""
     W, H = im.size
     m = find_marks(im)
-    if not m["top"] and not m["inset"]:
+    if not m["top"] and not m["inset"] and not m["corner"]:
         return "keep", None, ""
     f = W / rec["W"] if rec and rec.get("W") else 1.0
     cand = [d for d in (rec or {}).get("dets", []) if d[0] in ("sign", "shelter", "bench")]
@@ -111,6 +153,10 @@ def plan_trim(im, rec):
                 return "drop", None, "map inset over the target"
         else:
             box[3] = cut; what.append("inset")
+    if m["corner"]:
+        cut = int(m["corner"]) - 2
+        if not any(d[5] * f > cut for d in prot) and cut < box[3]:
+            box[3] = cut; what.append("corner")
     if (box[2] - box[0]) * (box[3] - box[1]) < 0.4 * W * H:
         return "drop", None, "too little left"
     return ("cut", tuple(box), "+".join(what)) if what else ("keep", None, "")
