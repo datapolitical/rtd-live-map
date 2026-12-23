@@ -1773,7 +1773,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 }
 
 .arr-sign {
-  /* The outline's width: the badge's own as drawn (map.js sets --arr-b), else 1.5px. */
+  /* The outline's width as drawn on the badge (map.js sets --arr-b), else 1.5px: where the sign's edges and inset sit. */
   --arr-edge: var(--arr-b, calc(1.5px * var(--bus-scale, 1)));
   position: absolute;
   top: calc(-1 * var(--arr-edge));
@@ -1786,7 +1786,7 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
   /* 6.6px from the sign's start to the text: 3.6px to the inset, then 3px inside it. 5px from the text to the outer edge, the outline included. */
   padding: 0 calc(5px * var(--bus-scale, 1) - var(--arr-edge)) 0 calc(6.6px * var(--bus-scale, 1));
   background: var(--vehicle-color);
-  border: var(--arr-edge) solid #0b0a09;
+  border: calc(1.5px * var(--bus-scale, 1)) solid #0b0a09; /* declared as the badge's, so both are drawn at the same whole device pixels */
   border-left: 0;
   border-radius: 0 calc(10px * var(--bus-scale, 1)) calc(10px * var(--bus-scale, 1)) 0;
   font-size: calc(11px * var(--bus-scale, 1));
