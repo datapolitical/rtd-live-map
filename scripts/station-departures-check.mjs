@@ -64,13 +64,20 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
   if (own.length < lineCount) fail(`${key}: only ${own.length} lines in the file`);
   const chosen = free ? [...own, free] : own;
   const stationStops = new Set(DIR.stations[key]);
-  const union = key === "union" ? stationPlace("34314") : stationPlace("35033");
+  const here = INSIDE[key];
+  const metres = (la, lo) => Math.hypot((la - here[0]) * 111320, (lo - here[1]) * 85000);
+  // the nearest stop 300 m to 700 m away that is not one of the station's: a bus coming to it keeps its bubble
+  const far = NEAR.groups.map((g) => ({ la: g[0] / 1e5, lo: g[1] / 1e5, id: g[2][0], ids: g[2] }))
+    .filter((g) => !g.ids.some((i) => stationStops.has(i)) && metres(g.la, g.lo) > 300 && metres(g.la, g.lo) < 700).sort((a, b) => metres(a.la, a.lo) - metres(b.la, b.lo))[0];
+  if (!far) fail(`${key}: no far stop found`);
   const rowsOf = () => {
     const rows = [];
     // vehicles inside the catchment (they fold into the station's count), and the live lines' buses just outside it, coming in
     pointsIn(POLY[key], 5).forEach(([la, lo], i) => rows.push(row({ id: `31${i}`, route: "20", trip: `inside${i}`, lat: la, lng: lo })));
     liveLines.forEach((li, i) => rows.push(row({ id: `32${i}`, route: chosen[li].route, trip: chosen[li].trips[0], lat: INSIDE[key][0] + 0.0014 + 0.00045 * i, lng: INSIDE[key][1] + 0.0016 - 0.0004 * (i % 2) })));
-    rows.push(row({ id: "3390", route: "9", trip: "tNear", lat: INSIDE[key][0] - 0.0012, lng: INSIDE[key][1] + 0.0019 }));
+    const nearRow = row({ id: "3390", route: "9", trip: "tNear", lat: far.la - 0.00035, lng: far.lo });
+    nearRow[13] = "Northbound";
+    rows.push(nearRow);
     rows.push(row({ id: "3391", route: "10", trip: "tStn", lat: INSIDE[key][0] - 0.0014, lng: INSIDE[key][1] - 0.0007 }));
     return rows;
   };
@@ -82,9 +89,9 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
       // one trip with no time in the feed (the second of the fourth line) is simply not sent
       stops[chosen[3].stop].times = stops[chosen[3].stop].times.filter((t) => t[0] !== chosen[3].trips[1]);
     } else {
-      const inPlace = ids.find((id) => union.has(id)), outPlace = ids.find((id) => !union.has(id));
+      const inPlace = ids.find((id) => stationStops.has(id));
       if (inPlace) put(inPlace, "tStn", 200, "10");
-      if (outPlace) put(outPlace, "tNear", 240, "9");
+      if (ids.includes(far.id)) put(far.id, "tNear", 240, "9");
     }
     return { v: 2, kind: "stops", at: Date.now() + sc0.skew, feed: nowS() + Math.round(sc0.skew / 1000) - 15, stops };
   };
