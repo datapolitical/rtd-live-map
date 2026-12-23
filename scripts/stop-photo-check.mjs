@@ -13,7 +13,7 @@
 // Usage: PREVIEW_URL=https://... node scripts/stop-photo-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
-import { useFixedFeed, row, nowS } from "./test-feed.mjs";
+import { useFixedFeed, row, nowS, snap } from "./test-feed.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) { console.log("No PREVIEW_URL: nothing to check."); process.exit(0); }
@@ -49,7 +49,7 @@ const caseRows = ([lat, lng]) => Object.entries(CASES).map(([k, c], i) => {
 
 const browser = await webkit.launch();
 
-async function scenario({ scheme, width, photoId, geolocation = true, listWithout = null, onPhoto = null }) {
+async function scenario({ scheme, width, photoId, geolocation = true, listWithout = null, onPhoto = null, pickedStops = false }) {
   const centre = centreOf(photoId);
   if (!centre) throw new Error(`stop ${photoId} is not in near-stops.json`);
   const context = await browser.newContext({
@@ -73,6 +73,25 @@ async function scenario({ scheme, width, photoId, geolocation = true, listWithou
     });
   }
   await useFixedFeed(context, page, () => caseRows(centre));
+  if (pickedStops) {
+    // the bus's trip has three stops: one with a photo (wide), one without, one with a tall photo
+    const at = (min) => Date.now() + min * 60_000;
+    const stopsOf = ([la, lo]) => [
+      [WIDE_ID, nameOf(WIDE_ID), 0.0005], ["1", "Stop without a photo", 0.0010], [TALL_ID, nameOf(TALL_ID), 0.0015]
+    ].map(([id, name, d], i) => ({ stopId: id, stopName: name, stopSequence: i + 1, status: null, predictedArrival: at(5 + 5 * i), predictedDeparture: null, scheduledArrival: at(5 + 5 * i), scheduledDeparture: null, lat: la + d, lng: lo }));
+    await page.routeWebSocket(/\/live\/stream(?!.*for=card)/, (ws) => {
+      let seq = 0;
+      const send = () => { try { ws.send(JSON.stringify(snap(++seq, caseRows(centre)))); } catch { /* closed */ } };
+      ws.onMessage((raw) => {
+        let m = null;
+        try { m = JSON.parse(String(raw)); } catch { return; }
+        if (m?.type === "trip") ws.send(JSON.stringify({ type: "trip", tripId: m.tripId, at: Date.now(), stops: stopsOf(centre) }));
+      });
+      setTimeout(send, 50);
+      const timer = setInterval(send, 5000);
+      ws.onClose(() => clearInterval(timer));
+    });
+  }
   const state = { ids: [] };
   await page.routeWebSocket(/for=card/, (ws) => {
     let timer = null;
@@ -225,6 +244,64 @@ for (const [scheme, width] of [["dark", 402], ["light", 375]]) {
   await s.shot("4-photo-tall");
   await s.page.mouse.click(4, 4);
   if (await s.dialogOpen()) fail(tag("a tap outside did not close a tall photo's dialog"));
+  await s.context.close();
+}
+
+// A stop picked in the card's list: "Show me the stop" for THAT stop, with no position, no bubble and no nearby-stop rule.
+for (const scheme of ["dark", "light"]) for (const width of [375, 402]) {
+  const tag = (m) => `picked ${scheme} ${width}: ${m}`;
+  at(`${scheme} ${width}: picked stop`);
+  const s = await scenario({ scheme, width, photoId: WIDE_ID, geolocation: false, pickedStops: true });
+  const { page, log } = s;
+  await page.waitForFunction(() => window.__perf?.firstVehicle != null, null, { timeout: 30_000 }).catch(() => fail(tag("no vehicles drawn")));
+  await s.tap("A");
+  await page.click("#vehicle-card-bar"); // open the card: its list of stops
+  await page.waitForSelector(".vehicle-card-stop-row", { timeout: 15_000 }).catch(() => fail(tag("no stops list")));
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some((r) => /stop-photos\.json/.test(r.name)), null, { timeout: 15_000 }).catch(() => fail(tag("the list of photos was not fetched when the card opened")));
+  const firstVehicles = await page.evaluate(() => performance.getEntriesByName("first-vehicles")[0]?.startTime ?? null);
+  const listAt = await page.evaluate(() => performance.getEntriesByType("resource").find((r) => /stop-photos\.json/.test(r.name))?.startTime ?? null);
+  if (firstVehicles == null || listAt == null || listAt < firstVehicles) fail(tag(`the list was fetched at ${listAt} ms, before the first vehicles (${firstVehicles} ms)`));
+  const shown = () => page.evaluate(() => ({ list: [...document.querySelectorAll("[data-show-stop]")].filter((b) => b.offsetParent !== null).length, row: !document.getElementById("vehicle-card-photo").hidden }));
+  const header = () => page.evaluate(() => { const h = document.querySelector(".vehicle-card-stops-header"); const r = h.getBoundingClientRect(); const c = document.getElementById("vehicle-card").getBoundingClientRect(); return { h: r.height, fits: h.scrollWidth <= h.clientWidth, right: r.right <= c.right, label: h.querySelector(".vehicle-card-stops-label").textContent, buttons: [...h.querySelectorAll("button")].map((b) => b.textContent.trim()) }; });
+  let st = await shown();
+  if (st.list || st.row) fail(tag(`a button with nothing picked and no position: ${JSON.stringify(st)}`));
+  // no photo: nothing
+  await page.click('[data-stop-seq="2"]');
+  await page.waitForSelector("[data-back-to-bus]");
+  st = await shown();
+  if (st.list || st.row) fail(tag(`a button for a stop with no photo: ${JSON.stringify(st)}`));
+  const plain = await header();
+  // photo: the button, beside Back to bus
+  await page.click('[data-stop-seq="1"]');
+  await page.waitForSelector("[data-show-stop]", { timeout: 10_000 }).catch(() => fail(tag("no button for the picked stop that has a photo")));
+  st = await shown();
+  if (st.list !== 1 || st.row) fail(tag(`expected one button, in the list header: ${JSON.stringify(st)}`));
+  const withBtn = await header();
+  console.log(tag(`header ${plain.h.toFixed(1)} px without, ${withBtn.h.toFixed(1)} px with the photo button; label "${withBtn.label}"; buttons ${withBtn.buttons.join(" | ")}`));
+  if (withBtn.h > plain.h + 1 || !withBtn.fits || !withBtn.right) fail(tag(`header: ${JSON.stringify(withBtn)} (without: ${JSON.stringify(plain)})`));
+  await s.shot("5-picked");
+  if (log.photo !== 0) fail(tag(`${log.photo} photo request(s) before the tap`));
+  await page.click("[data-show-stop]");
+  await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "ready", null, { timeout: 25_000 }).catch(() => fail(tag("the photo did not load")));
+  const g = await photoGeometry(s);
+  if (!g.caption.startsWith(nameOf(WIDE_ID)) || g.alt !== nameOf(WIDE_ID)) fail(tag(`opened the wrong photo: alt "${g.alt}", caption "${g.caption}"`));
+  const src = await page.evaluate(() => document.getElementById("stop-photo-img").currentSrc);
+  if (!src.includes(`/${WIDE_ID}.webp`)) fail(tag(`photo address ${src}`));
+  await s.shot("6-picked-photo");
+  await page.keyboard.press("Escape");
+  if ((await s.dialogOpen()) || !(await page.evaluate(() => document.activeElement?.hasAttribute("data-show-stop")))) fail(tag("closing did not return focus to the list's button"));
+  // another stop picked: its own photo
+  await page.click('[data-stop-seq="3"]');
+  await page.waitForFunction((n) => document.querySelector("[data-show-stop]") && document.querySelector(".vehicle-card-stop-selected .vehicle-card-stop-name")?.textContent === n, nameOf(TALL_ID), { timeout: 10_000 }).catch(() => fail(tag("the button did not follow the newly picked stop")));
+  await page.click("[data-show-stop]");
+  await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "ready", null, { timeout: 25_000 }).catch(() => fail(tag("the second photo did not load")));
+  if ((await photoGeometry(s)).alt !== nameOf(TALL_ID)) fail(tag("the second stop opened the wrong photo"));
+  await page.keyboard.press("Escape");
+  // Back to bus takes it away
+  await page.click("[data-back-to-bus]");
+  st = await shown();
+  if (st.list || st.row) fail(tag(`a button after Back to bus: ${JSON.stringify(st)}`));
+  if (log.errors.length) fail(tag(`page errors: ${log.errors.join(" | ")}`));
   await s.context.close();
 }
 

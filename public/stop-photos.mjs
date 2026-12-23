@@ -83,7 +83,8 @@ export function createStopPhotoUi(els, doc = document) {
     photo = null;
     img.removeAttribute("src"); // the loading stops, the image is let go
     setState("loading");
-    const back = opener && opener.isConnected && !opener.closest("[hidden]") ? opener : els.fallbackFocus;
+    const fallback = typeof els.fallbackFocus === "function" ? els.fallbackFocus() : els.fallbackFocus;
+    const back = opener && opener.isConnected && !opener.closest("[hidden]") ? opener : fallback;
     opener = null;
     back?.focus({ preventScroll: true });
   }

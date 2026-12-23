@@ -1938,3 +1938,25 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
     opacity: 0;
   }
 }
+
+/* In the stops list's header, "Show me the stop" sits beside "Back to bus" at the same height, so the card does not grow. */
+.vehicle-card-stops-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+}
+
+.vehicle-card-stops-header .stop-photo-button {
+  height: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: normal;
+}
+
+.vehicle-card-stops-label {
+  min-width: 0;
+  white-space: nowrap;
+}

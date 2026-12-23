@@ -5,15 +5,115 @@ DIR for --survey holds stops_photos.csv, busiest_by_eye.csv and the photos named
 Which stops: source RTD, status good or questionable, and any stop the busiest sheet marks 1; stops it marks 0 are left out.
 Originals are only read. Each copy is WebP, longest side at most 1200 px, never enlarged, no metadata, aimed at 100-150 KB
 (smaller when the picture is small to begin with).
+The photos are screenshots of a street-imagery viewer: find_marks() looks for what the viewer left in (the map inset at the
+bottom left, found by its blue route lines; the search box at the top, found by its yellow filter button) and the copy is cut
+above or below it. A photo whose sign, shelter or bench (detections from --dets, one JSON record per photo) would be cut is left
+out. Arrows on the road and the camera car's hood stay. --report writes what was cut or left out. --reuse DIR copies the
+files already made there for photos that need no cut (same result, faster).
 --sample writes only 12 copies (6 good, 6 questionable) to look at, and no list.
 The list (see public/stop-photos.mjs): {"v":1,"base":URL,"ids":[...],"names":[...],"dirs":[...]}, in the same order;
 dirs is the compass word from RTD's stop description ("Vehicles Travelling West" -> "west"), "" when it has none."""
-import argparse, csv, io, json, os, random, sys
+import argparse, csv, io, json, os, random, shutil, sys
 from PIL import Image
 
 MAX_SIDE = 1200
 TARGET_MAX = 150_000
 
+
+
+def find_marks(im):
+    """Returns {"top": y or None, "inset": (x0, ytop, short) or None}, in the image's own pixels."""
+    W, H = im.size
+    s = min(1.0, 240 / W)
+    g = im.convert("RGB").resize((max(8, round(W * s)), max(8, round(H * s))), Image.BOX)
+    w, h = g.size
+    hsv = g.convert("HSV"); lum = g.convert("L")
+    Ls, Ss, Vs = lum.tobytes(), hsv.getchannel("S").tobytes(), hsv.getchannel("V").tobytes()
+    out = {"top": None, "inset": None}
+    # search box: the yellow round filter button in the top band
+    band, xmax = int(h * 0.16) + 1, int(w * 0.7)
+    rgb = g.tobytes()
+    xs, ys = [], []
+    for y in range(band):
+        base = y * w * 3
+        for x in range(xmax):
+            r, gg, b = rgb[base + 3 * x:base + 3 * x + 3]
+            if r > 225 and 160 < gg < 215 and b < 95:
+                xs.append(x); ys.append(y)
+    if len(xs) >= max(12, (0.012 * w) ** 2 * 0.5):
+        bw, bh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        if 0.7 <= bw / bh <= 1.45 and len(xs) / (bw * bh) > 0.5 and bw >= 0.025 * w:
+            out["top"] = (max(ys) + 2) / s
+    # map inset: a straight vertical edge with light desaturated map to its left, running up from the bottom
+    y0 = int(h * 0.45)
+    rows = range(y0, h)
+    mapish = {y: [1 if (Vs[y * w + x] > 140 and Ss[y * w + x] < 77) else 0 for x in range(int(w * 0.42))] for y in rows}
+    best = None
+    for x0 in range(int(w * 0.10), int(w * 0.40)):
+        ok = []
+        for y in rows:
+            o = y * w
+            l = (Ls[o + x0 - 4] + Ls[o + x0 - 3] + Ls[o + x0 - 2]) / 3
+            r = (Ls[o + x0 + 1] + Ls[o + x0 + 2] + Ls[o + x0 + 3]) / 3
+            lm = sum(mapish[y][x0 - 8:x0 - 2]) / 6
+            ok.append(abs(l - r) > 20 and lm > 0.7)
+        run, gap, top = 0, 0, None
+        for i in range(len(ok) - 1, -1, -1):
+            if ok[i]:
+                run += 1 + gap; gap = 0; top = i
+            else:
+                gap += 1
+                if gap > 3: break
+        if top is None or run < max(2, 0.02 * h) or (len(ok) - 1 - (top + run - 1)) > 0.06 * h:
+            continue
+        cnt = tot = 0
+        for y in range(y0 + top, h):
+            seg = mapish[y][:max(1, x0 - 8)]; cnt += sum(seg); tot += len(seg)
+        fill = cnt / tot
+        blue = 0
+        for y in range(y0 + top, h):
+            o = y * w * 3
+            for x in range(max(1, x0 - 8)):
+                r_, g_, b_ = rgb[o + 3 * x:o + 3 * x + 3]
+                if b_ > 150 and b_ - r_ > 35:
+                    blue += 1
+        if blue < 5:
+            continue  # the viewer's map has blue sequence lines; pavement and a white car hood do not
+        if fill > 0.6 and (best is None or run > best[2] or (run == best[2] and fill > best[3])):
+            best = (x0, y0 + top, run, fill)
+    if best and (best[2] >= 0.08 * h or best[3] > 0.8):
+        out["inset"] = (best[0] / s, best[1] / s, best[2] < 0.08 * h)
+    return out
+
+
+def plan_trim(im, rec):
+    """('keep', None), ('cut', box, what) or ('drop', None, why) for one photo, from find_marks and its detections."""
+    W, H = im.size
+    m = find_marks(im)
+    if not m["top"] and not m["inset"]:
+        return "keep", None, ""
+    f = W / rec["W"] if rec and rec.get("W") else 1.0
+    cand = [d for d in (rec or {}).get("dets", []) if d[0] in ("sign", "shelter", "bench")]
+    best = max(cand, key=lambda d: d[1], default=None)
+    prot = [d for d in cand if best and d[1] >= max(0.3, 0.6 * best[1])]
+    box = [0, 0, W, H]
+    what = []
+    if m["top"]:
+        cut = int(m["top"]) + 1
+        if any(d[3] * f < cut for d in prot):
+            return "drop", None, "search box over the target"
+        box[1] = cut; what.append("top")
+    if m["inset"]:
+        x0, yt, short = m["inset"]
+        cut = int(yt) - 2
+        if any(d[5] * f > cut for d in prot):
+            if not short:
+                return "drop", None, "map inset over the target"
+        else:
+            box[3] = cut; what.append("inset")
+    if (box[2] - box[0]) * (box[3] - box[1]) < 0.4 * W * H:
+        return "drop", None, "too little left"
+    return ("cut", tuple(box), "+".join(what)) if what else ("keep", None, "")
 
 def encode(img):
     best = None
@@ -26,9 +126,11 @@ def encode(img):
     return best
 
 
-def convert(src, dst):
+def convert(src, dst, box=None):
     with Image.open(src) as im:
         im = im.convert("RGB")
+        if box:
+            im = im.crop(box)
         if max(im.size) > MAX_SIDE:
             scale = MAX_SIDE / max(im.size)
             im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
@@ -46,6 +148,9 @@ def main():
     ap.add_argument("--list")
     ap.add_argument("--base", default="")
     ap.add_argument("--sample", action="store_true")
+    ap.add_argument("--dets")
+    ap.add_argument("--reuse")
+    ap.add_argument("--report")
     a = ap.parse_args()
 
     rows = {r["stop_id"]: r for r in csv.DictReader(open(os.path.join(a.survey, "stops_photos.csv"), encoding="utf-8", newline=""))}
@@ -75,10 +180,31 @@ def main():
             print(sid, r["status"], n)
         return
 
+    dets = {}
+    if a.dets:
+        for line in open(a.dets, encoding="utf-8"):
+            r = json.loads(line)
+            if "file" in r:
+                dets[os.path.splitext(r["file"])[0]] = r
     total = 0
     ids, names, dirs = [], [], []
+    report = {"cut": {}, "dropped": {}}
+    kept = 0
     for i, (sid, r, path) in enumerate(chosen):
-        total += convert(path, os.path.join(a.out, f"{sid}.webp"))
+        with Image.open(path) as im0:
+            verdict, box, what = plan_trim(im0.convert("RGB"), dets.get(sid))
+        if verdict == "drop":
+            report["dropped"][sid] = what
+            continue
+        if verdict == "cut":
+            report["cut"][sid] = {"box": box, "what": what}
+        dst = os.path.join(a.out, f"{sid}.webp")
+        old = os.path.join(a.reuse, f"{sid}.webp") if a.reuse else ""
+        if verdict == "keep" and old and os.path.isfile(old):
+            shutil.copyfile(old, dst); total += os.path.getsize(dst)
+        else:
+            total += convert(path, dst, box)
+        kept += 1
         g = gt.get(sid, {})
         desc = (g.get("stop_desc") or "").strip()
         word = desc.split("Travelling", 1)[1].strip().lower() if "Travelling" in desc else ""
@@ -87,7 +213,10 @@ def main():
         dirs.append(word)
         if i % 1000 == 0:
             print(i, total, flush=True)
-    print("copies", len(chosen), "bytes", total)
+    print("cut", len(report["cut"]), "dropped", len(report["dropped"]))
+    if a.report:
+        json.dump(report, open(a.report, "w"), indent=1)
+    print("copies", kept, "bytes", total)
     if a.list:
         with open(a.list, "w", encoding="utf-8") as f:
             json.dump({"v": 1, "base": a.base, "ids": ids, "names": names, "dirs": dirs}, f, separators=(",", ":"), ensure_ascii=False)

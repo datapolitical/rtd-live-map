@@ -22,6 +22,17 @@ test("the photo list: format and lookup", () => {
   assert.equal(photoFor(null, "100"), null);
 });
 
+test("a stop picked in the card's list is matched by its stop id, never by its name", () => {
+  assert.equal(photoFor(list, "100").id, "100");
+  assert.equal(photoFor(list, "200").name, "Main St & 2nd Ave");
+  assert.equal(photoFor(list, "Main St & 1st Ave"), null, "a name is not an id");
+  assert.equal(photoFor(list, undefined), null, "a stop with no id");
+  assert.equal(photoFor(list, ""), null);
+  assert.equal(photoFor(list, "s1"), null, "a stop with no photo");
+  // no position, no bubble, no nearby places are needed for a picked stop: photoFor is all it takes
+  assert.equal(stopPhotoFor({ vehicle: bus(), places: [], message: null, now: NOW, list }), null, "the nearby rule still needs all of them");
+});
+
 test("the photo list: anything that is not the format is refused", () => {
   assert.equal(decodePhotoList(null), null);
   assert.equal(decodePhotoList({ ...FILE, v: 2 }), null);
