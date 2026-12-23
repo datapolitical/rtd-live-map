@@ -51,6 +51,7 @@ the page works without it and has a TODO at the spot).
 | Feature | Status |
 | --- | --- |
 | Station strip for Union Station, Civic Center and Decatur-Federal with the vehicles at each, and a count marker on the map | kept |
+| Departures in the box at Union Station and Civic Center while the person is there; a picked line puts minutes on its own vehicles only | new |
 | Tap a station count marker (or its strip section) to draw every vehicle there as its own badge; tap again to fold back | added (per hub, resets on reload; counts stay the full set) |
 | Dashed station outlines | kept |
 | Garage checkbox ("Other vehicles parked at garages") | kept (which buses are parked comes from the relay's garage flag once it sends one; until then the page checks the yard outlines) |

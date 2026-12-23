@@ -8,6 +8,7 @@ import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, pickBubbles, MA
 import { slideBadges, stackOrder, SLIDE_CAP_PX } from "/badge-slide.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createStopPhotoUi, decodePhotoList, photoFor, stopPhotoFor } from "/stop-photos.mjs";
+import { createBoxClock, decodeStationTrips, groupDepartures, listHtml, nextAtStation, pickedBubbleFor, pickedCardHtml, restingHtml, stationDepartures } from "/departures.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { createFreeRideTracker, targetFromDirectionName } from "/freeride.mjs";
@@ -15,7 +16,7 @@ import { offlineHelperState, retireOldWorkerWhenIdle, updateNow } from "/offline
 import { ROUTE_COLOURS } from "/routes.mjs";
 import { FACILITIES } from "/facilities.mjs";
 import {
-  cardBarHtml, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, isUnrouted, markerLook, statusPill,
+  cardBarHtml, cardHeadHtml as cardHeadHtmlFor, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, isUnrouted, markerLook, routeColours, statusPill,
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
@@ -399,8 +400,10 @@ function updateLiveCurrentLocation(position) {
   if (!location) return;
   lastKnownLocation = [...location.latLng];
   personFix = [...location.latLng];
+  personAcc = location.accuracy;
   showCurrentLocationMarker(location);
   syncArrivals();
+  updateAtStation();
   // If the first fix arrived after the short initial-location timeout, make
   // it visible once. After that, preserve the rider's chosen map viewport.
   if (!hasCenteredOnBrowserLocation) {
@@ -472,6 +475,7 @@ function recenterOnCurrentLocation(button) {
       }
       lastKnownLocation = [...location.latLng];
       personFix = [...location.latLng];
+      personAcc = location.accuracy;
       hasCenteredOnBrowserLocation = true;
       showCurrentLocationMarker(location);
       map.setView(lastKnownLocation, zoom, { animate: true });
@@ -631,6 +635,12 @@ const expandedHubs = new Set(); // hub ids tapped open; lives for the page sessi
 const hubMarkers = new Map(); // station id -> compact aggregate L.Marker
 const hubCatchmentLayers = new Map(); // station id -> subtle boundary line
 const mapHubStrip = document.getElementById("map-hub-strip");
+// The station boxes' two modes (departures.mjs): away from a station the box lists the vehicles there and folds itself;
+// at Union Station or Civic Center the box lists departures.
+const DEPARTURE_HUBS = new Set(["union", "civic"]);
+const boxClock = createBoxClock();
+const depState = { at: new Map(), directory: null, loading: false, feed: null, message: null, hub: null, picked: null, unknown: 0, groups: new Map() };
+let personAcc = null;
 
 // These are the downtown transfer hubs whose vehicles routinely stack on
 // the same few GPS points. When a hub is inside the current map viewport, its
@@ -1056,6 +1066,7 @@ function closeCard() {
 function openCard(key, marker) {
   const vehicle = marker._vehicle;
   if (!vehicle) return;
+  if (depState.picked) { depState.picked = null; syncDepartureCard(null); }
   perf.tap = Math.round(performance.now());
   perf.stops = null;
   selected = { key, marker, vehicleId: vehicle.id, seenAt: vehicleReportTime(vehicle, Date.now()) ?? Date.now(), gone: false };
@@ -1526,13 +1537,14 @@ function hubMapLabel(hub) {
 // others folded, whatever else is picked. When the other thing is closed they are all open again.
 let pickedHub = null; // at rest: the station whose whole list is open, the others folded; null when all are open
 let foldOpenHub = null; // while something else is picked: the one station opened from its folded name or marker
-const topOther = () => Boolean(selected) || !document.getElementById("map-find-panel")?.hidden || document.body.classList.contains("map-filtered");
+const topOther = () => Boolean(selected) || depState.picked !== null || !document.getElementById("map-find-panel")?.hidden || document.body.classList.contains("map-filtered");
 const shownHub = () => (topOther() ? foldOpenHub : pickedHub); // the station whose box is open alone, if any
 
 // Tap a station (its marker or its half of the box) to pick it: the box shows its whole list and
 // the map draws its vehicles one by one. Tapping it again, or the box's close button, folds both
 // back. Redraws from the payload already in hand, so nothing waits on the relay.
 function tapHub(hubId) {
+  boxClock.open(hubId, Date.now());
   if (topOther()) {
     const closing = foldOpenHub === hubId;
     if (foldOpenHub) expandedHubs.delete(foldOpenHub);
@@ -1566,6 +1578,12 @@ mapHubStrip.addEventListener("click", (event) => {
     openCardFromBadge(badge.dataset.vehicleKey);
     return;
   }
+  const minimize = event.target.closest?.("[data-hub-minimize]");
+  if (minimize) { event.stopPropagation(); boxClock.fold(minimize.dataset.hubMinimize); if (lastVehiclePayload) renderVehicles(lastVehiclePayload); return; }
+  const unmin = event.target.closest?.("[data-hub-unmin]");
+  if (unmin) { boxClock.open(unmin.dataset.hubFold, Date.now()); if (lastVehiclePayload) renderVehicles(lastVehiclePayload); return; }
+  const depRow = event.target.closest?.(".dep-row");
+  if (depRow) { pickDeparture(depRow.closest("[data-hub-id]")?.dataset.hubId, depRow.dataset.depKey); return; }
   const fold = event.target.closest?.("[data-hub-fold]");
   if (fold) { tapHub(fold.dataset.hubFold); return; }
   const section = event.target.closest?.("[data-hub-id]");
@@ -1608,6 +1626,80 @@ function renderHubMarkers(grouped, bounds) {
   }
 }
 
+const depLook = (route) => ({ ...routeColours(route, ROUTE_COLOURS), label: route });
+
+// What the box lists while the person is at a station: null unless they are, the stop times are fresh and the file is loaded.
+function departuresView(hub) {
+  if (!depState.at.get(hub.id) || !depState.directory || !depState.message || depState.hub !== hub.id) return null;
+  const liveTrips = new Set();
+  const inStation = new Set();
+  for (const vehicle of lastVehiclePayload ?? []) {
+    if (!vehicle.tripId) continue;
+    liveTrips.add(vehicle.tripId);
+    if (hubIsAtStation(vehicle, hub)) inStation.add(vehicle.tripId);
+  }
+  const result = stationDepartures({ directory: depState.directory, stopIds: depState.directory.stations[hub.id] ?? [], message: depState.message, nowMs: Date.now(), liveTrips, inStation });
+  if (!result) return null;
+  depState.unknown = result.unknown;
+  const groups = groupDepartures(result.list);
+  return { groups, list: result.list };
+}
+
+function departuresSectionHtml(hub, view, open) {
+  const label = `${hubEscape(hub.name)}: departures`;
+  if (open) {
+    return `<section class="map-hub-section map-hub-section-dep map-hub-slot-${hubEscape(hub.id)}" data-hub-id="${hubEscape(hub.id)}" aria-label="${label}"><div class="map-hub-heading" data-hub-heading><span class="map-hub-name">${hubEscape(hub.name)}</span><span class="dep-more">tap to fold \u25B4</span></div>${listHtml(view.groups, depLook)}</section>`;
+  }
+  const { items, more } = restingHtml(view.groups, depLook);
+  return `<section class="map-hub-section map-hub-section-dep map-hub-slot-${hubEscape(hub.id)}" data-hub-id="${hubEscape(hub.id)}" aria-label="${label}"><div class="map-hub-heading" data-hub-heading><span class="map-hub-name">${hubEscape(hub.name)}</span>${more > 0 ? `<span class="dep-more">+${more}</span>` : ""}<button type="button" class="dep-minimize" data-hub-minimize="${hubEscape(hub.id)}" aria-label="Fold ${hubEscape(hub.name)}">\u25B4</button></div>${items}</section>`;
+}
+
+function pickDeparture(hubId, key) {
+  if (!hubId || !key) return;
+  depState.picked = { hubId, key };
+  pickedHub = null;
+  if (foldOpenHub) { expandedHubs.delete(foldOpenHub); foldOpenHub = null; }
+  syncHubFold();
+  if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
+}
+
+function clearDeparturePick() {
+  if (!depState.picked) return;
+  depState.picked = null;
+  syncHubFold();
+  if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
+}
+
+// The info box for a picked line: its gate, destination and minutes; the slim line above shows only the stations.
+const departureCard = document.getElementById("departure-card");
+function syncDepartureCard(group) {
+  if (!group) { departureCard.hidden = true; depState.group = null; return; }
+  depState.group = group;
+  const html = pickedCardHtml(group, depLook);
+  const body = departureCard.querySelector(".dep-card-body");
+  if (body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
+  departureCard.hidden = false;
+}
+document.getElementById("departure-card-close").addEventListener("click", clearDeparturePick);
+
+// Folds are timed from the data, not from timers per box: one timer, set to the next box due, redraws the strip.
+let boxClockTimer = null;
+function scheduleBoxClock() {
+  clearTimeout(boxClockTimer);
+  const due = boxClock.nextDue(Date.now());
+  if (due === null) return;
+  boxClockTimer = setTimeout(() => { if (lastVehiclePayload) renderVehicles(lastVehiclePayload); }, due + 20);
+}
+function touchBoxes() {
+  const now = Date.now();
+  for (const hub of HUBS) if (!mapHubStrip.hidden) boxClock.touch(hub.id, now);
+  scheduleBoxClock();
+}
+mapHubStrip.addEventListener("pointerdown", touchBoxes);
+mapHubStrip.addEventListener("touchstart", touchBoxes, { passive: true });
+mapHubStrip.addEventListener("scroll", touchBoxes, { passive: true });
+mapHubStrip.addEventListener("wheel", touchBoxes, { passive: true });
+
 let hubStripHtml = "";
 function renderHubStrip(vehicles, assignments) {
   const grouped = new Map(HUBS.map((hub) => [hub.id, { hub, rows: new Map() }]));
@@ -1622,14 +1714,29 @@ function renderHubStrip(vehicles, assignments) {
   }
 
   const sections = [];
-  const inView = [...grouped.values()].filter(({ hub, rows }) => bounds.contains([hub.lat, hub.lng]) && hubIsVisible(hub, rows));
+  const nowMs = Date.now();
+  const depViews = new Map(); // station id -> its departures, while the person is at that station and the feed is fresh
+  for (const { hub } of grouped.values()) {
+    const view = departuresView(hub);
+    if (view) depViews.set(hub.id, view);
+  }
+  const inView = [...grouped.values()].filter(({ hub, rows }) => bounds.contains([hub.lat, hub.lng]) && (hubIsVisible(hub, rows) || depViews.has(hub.id)));
+  for (const { hub } of grouped.values()) boxClock.update(hub.id, { inView: inView.some((v) => v.hub.id === hub.id), auto: !depViews.has(hub.id) }, nowMs);
   if (!inView.some(({ hub }) => hub.id === pickedHub)) pickedHub = null; // moved away from it
   if (!inView.some(({ hub }) => hub.id === foldOpenHub)) foldOpenHub = null;
+  if (depState.picked && !depViews.has(depState.picked.hubId)) depState.picked = null; // not at that station any more
   const other = topOther();
   const open = shownHub();
   for (const { hub, rows } of inView) {
-    if ((other || open) && hub.id !== open) {
-      sections.push(`<button type="button" class="map-hub-fold" data-hub-fold="${hubEscape(hub.id)}" aria-expanded="false" aria-label="${hubEscape(hub.name)}: show vehicles"><span class="map-hub-fold-name">${hubEscape(hub.name)}</span><span class="map-hub-fold-arrow" aria-hidden="true">\u25BE</span></button>`);
+    const foldedByOther = (other || open) && hub.id !== open;
+    const minimized = boxClock.isMinimized(hub.id) && hub.id !== open;
+    if (foldedByOther || minimized) {
+      sections.push(`<button type="button" class="map-hub-fold" data-hub-fold="${hubEscape(hub.id)}"${foldedByOther ? "" : " data-hub-unmin"} aria-expanded="false" aria-label="${hubEscape(hub.name)}: show ${depViews.has(hub.id) ? "departures" : "vehicles"}"><span class="map-hub-fold-name">${hubEscape(hub.name)}</span><span class="map-hub-fold-arrow" aria-hidden="true">\u25BE</span></button>`);
+      continue;
+    }
+    const dv = depViews.get(hub.id);
+    if (dv) {
+      sections.push(departuresSectionHtml(hub, dv, open === hub.id));
       continue;
     }
     const counts = hubCounts(rows);
@@ -1641,8 +1748,10 @@ function renderHubStrip(vehicles, assignments) {
   const stripHtml = sections.join("");
   if (stripHtml !== hubStripHtml) mapHubStrip.innerHTML = hubStripHtml = stripHtml; // left alone when unchanged, so a tap is never swallowed
   mapHubStrip.classList.toggle("map-hub-strip-picked", open !== null);
-  mapHubStrip.classList.toggle("map-hub-strip-folded", other && open === null);
+  mapHubStrip.classList.toggle("map-hub-strip-folded", sections.length > 0 && sections.every((html) => html.startsWith("<button")));
   mapHubStrip.hidden = sections.length === 0;
+  syncDepartureCard(depState.picked ? depViews.get(depState.picked.hubId)?.groups.find((g) => g.key === depState.picked.key) ?? null : null);
+  scheduleBoxClock();
   syncTopExtra(); // same task as the redraw, before anything is painted: the status line and search panel follow the box
 }
 
@@ -2204,7 +2313,7 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); setTimeout(syncArrivals, 800); }
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); setTimeout(() => { syncArrivals(); updateAtStation(); }, 800); }
   applyArrivalBubbles();
 }
 
@@ -2374,8 +2483,11 @@ const bubblePlaces = () => (arrivalChosen?.ordered ?? []).filter((place) => !NO_
 
 function applyArrivalBubbles() {
   updateStopPhotoButton();
+  const pickedGroup = depState.picked ? depState.group : null; // a departure picked in a station's box: its buses only
   const places = bubblePlaces();
-  const live = arrivalActive() && arrivalMessage && places.length > 0;
+  const live = pickedGroup
+    ? arrivalActive() && Boolean(depState.message)
+    : arrivalActive() && arrivalMessage && places.length > 0;
   if (!live && !arrivalShown) return; // nothing drawn, nothing to take off: no work on the first paint
   arrivalShown = Boolean(live);
   const now = Date.now();
@@ -2388,7 +2500,12 @@ function applyArrivalBubbles() {
     const vehicle = marker._vehicle;
     const single = !marker._combinedMembers && !marker._combinedLabel && wrap.style.display !== "none";
     // a marker with no badge (the small grey dots) cannot show a bubble, so it must not use up a slot
-    const result = live && single && wrap.querySelector(".vehicle-badge") && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, places, arrivalMessage, now) : null;
+    let result = null;
+    if (live && single && wrap.querySelector(".vehicle-badge") && mayCarryBubble(vehicle)) {
+      result = pickedGroup
+        ? pickedBubbleFor(pickedGroup, vehicle.tripId, depState.message, now, { arrivalFor }) // only a bus on one of the line's listed trips
+        : arrivalFor(vehicle.tripId, places, arrivalMessage, now);
+    }
     if (result) {
       results.set(key, result);
       candidates.push({ key, distance: result.distance ?? 0, seconds: result.seconds });
@@ -2462,7 +2579,63 @@ function slideArrivalBadges() {
   }
 }
 
+// At a station or away (departures.mjs): decided from the person's position, with a margin so it does not flip.
+function updateAtStation() {
+  let changed = false;
+  for (const hub of HUBS) {
+    if (!DEPARTURE_HUBS.has(hub.id)) continue;
+    const before = depState.at.get(hub.id) ?? false;
+    const after = personFix ? nextAtStation(before, { lat: personFix[0], lng: personFix[1] }, personAcc, hub.catchment) : false;
+    if (after === before) continue;
+    depState.at.set(hub.id, after);
+    changed = true;
+    if (after) boxClock.open(hub.id, Date.now()); // arriving: the box opens and shows departures
+    else if (depState.picked?.hubId === hub.id) depState.picked = null;
+  }
+  if (changed) {
+    syncDepartures();
+    if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
+  }
+}
+
+async function loadStationTrips() {
+  if (depState.loading) return;
+  depState.loading = true;
+  try {
+    const response = await fetch("/station-trips.json");
+    depState.directory = response.ok ? decodeStationTrips(await response.json()) : null;
+  } catch {
+    depState.directory = null;
+  }
+  depState.loading = false;
+  if (depState.directory) syncDepartures();
+}
+
+// Predicted times for the station's own stops over a second small socket, only while the person is at it.
+function syncDepartures() {
+  const hubId = [...depState.at].find(([, at]) => at)?.[0] ?? null;
+  if (!hubId || perf.firstVehicle == null || document.visibilityState !== "visible") {
+    depState.feed?.stop();
+    depState.message = null;
+    depState.hub = null;
+    return;
+  }
+  if (!depState.directory) { loadStationTrips(); return; }
+  if (depState.hub !== hubId) depState.message = null;
+  depState.hub = hubId;
+  depState.feed ??= createArrivalFeed({
+    url: arrivalSocketUrl(),
+    parse: parseFrame,
+    onMessage: (message) => {
+      depState.message = message.problem ? null : message;
+      if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
+    }
+  });
+  depState.feed.watch(depState.directory.stations[hubId] ?? []);
+}
+
 map.on("zoomend", syncArrivals);
+document.addEventListener("visibilitychange", syncDepartures);
 document.addEventListener("visibilitychange", syncArrivals);
 setInterval(applyArrivalBubbles, 10_000);
 
