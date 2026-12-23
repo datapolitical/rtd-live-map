@@ -1,0 +1,41 @@
+# Roadmap
+
+What is being worked on, what comes next, and what was decided against. Updated 2026-12-23.
+[parity.md](parity.md) lists every feature the map has today.
+
+## In review
+
+In the order they should be merged:
+
+| Pull request | What riders or the site get |
+| --- | --- |
+| [#41](https://github.com/datapolitical/rtd-live-map/pull/41) | The monthly map-tile job works again (its map source keeps builds for about a week, and the pinned date had expired), and the deploy check no longer fails because of whichever buses happen to be running |
+| [#43](https://github.com/datapolitical/rtd-live-map/pull/43) | Stop times on Denver's clock, a plain card for vehicles RTD gives no route, old relay fallbacks removed |
+| [#42](https://github.com/datapolitical/rtd-live-map/pull/42) | Departures at Union Station and Civic Center: route, destination, gate and minutes |
+| [#44](https://github.com/datapolitical/rtd-live-map/pull/44) | The stop and station files are made from RTD's current schedule at every deploy, and checked daily |
+| [#45](https://github.com/datapolitical/rtd-live-map/pull/45) | Find a stop by name or number: what comes next there, and minutes on those buses, with no location needed |
+
+## Next
+
+1. **From a bus to its stop.** Pick a stop in a bus's card and see everything else coming there, using the stop card from #45.
+2. **Gates and tracks at every station.** The stop card lists what leaves a station but not from where. RTD's schedule names the
+   gates and tracks, so the card can too.
+3. **One schedule file less.** `stops.json` (#45) already says what every trip is, in far less space than `station-trips.json`.
+   Union Station and Civic Center can read it as well.
+
+## In the relay (rtd-system-map)
+
+- **Route guesses take a while to appear.** The relay named no routes in one check on 2026-12-23. In a later one, with a
+  connection held open, it named about 20 of some 63 vehicles that had no route. It clears its guesses when nobody is
+  watching, so the first visitor after a quiet spell sees unlabeled buses. The cause of the empty check is not confirmed.
+- **Trip numbers with no route.** Some vehicles report a trip that RTD answers nothing about. The map says so on their cards (#43).
+
+## Later
+
+- **Tell me before my stop.** An alert ahead of a chosen stop. Dropped from the first version, with the door left open.
+- **Service alerts.** Only if they stay out of the way and are never wrong, such as calling a stop closed when the bus uses
+  another stop at the same station. Route-level alerts are the likely first step.
+
+## Decided against
+
+Bunching flags, sharing a bus, a wall-display mode, frequent-buses-bright mode, and remembering a search between visits.
