@@ -176,6 +176,8 @@ for (const scheme of ["dark", "light"]) {
         const w = b.dotBox.w, h = b.dotBox.h;
         if (h < 14 || h > 18 || w > 36) fail(tag(`route ${label}: bubble ${w.toFixed(1)}x${h.toFixed(1)}px`));
         if (!(b.dotBox.r > b.badgeBox.r && b.dotBox.t < b.badgeBox.t + 4 && b.dotBox.b < b.badgeBox.b - 6)) fail(tag(`route ${label}: bubble not at the badge's top-right corner`));
+        if (b.dotBox.b > b.badgeBox.t + 0.25 * (b.badgeBox.b - b.badgeBox.t)) fail(tag(`route ${label}: the bubble covers the route number`));
+        if (b.dotBox.l < (b.badgeBox.l + b.badgeBox.r) / 2) fail(tag(`route ${label}: the bubble reaches across the badge`));
       }
     }
     // Every vehicle with a bubble is above every vehicle without one, whichever is further south.

@@ -1759,8 +1759,10 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 .arr-dot {
   position: absolute;
   z-index: 2;
-  top: calc(-9px * var(--bus-scale, 1));
-  right: calc(-8px * var(--bus-scale, 1));
+  /* Clear of the route number: the bubble ends above the digits, and starts at the badge's right corner so a wide
+     one ("now", "10m") grows away from the badge instead of across a short number. */
+  top: calc(-13px * var(--bus-scale, 1));
+  left: calc(100% - calc(9px * var(--bus-scale, 1)));
   box-sizing: border-box;
   display: grid;
   place-items: center;
