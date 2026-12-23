@@ -1921,10 +1921,23 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 
 .stop-photo-caption {
   margin: 0;
-  padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+  padding: 10px 14px 0;
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
+}
+
+.stop-photo-credit {
+  margin: 0;
+  padding: 2px 14px calc(10px + env(safe-area-inset-bottom));
+  font-size: 11px;
+  line-height: 16px;
+  opacity: 0.7;
+}
+
+.stop-photo-credit a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 @media (prefers-reduced-motion: no-preference) {

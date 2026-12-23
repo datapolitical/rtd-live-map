@@ -207,6 +207,9 @@ for (const scheme of ["dark", "light"]) for (const width of [375, 402]) {
   if ((await s.active()) !== "stop-photo-close") fail(tag(`focus is on ${await s.active()}, not inside the dialog`));
   await page.keyboard.press("Tab");
   if ((await s.active()) !== "stop-photo-close") fail(tag(`Tab left the dialog: focus on ${await s.active()}`));
+  const credit = await page.evaluate(() => { const c = document.getElementById("stop-photo-credit"); const r = c.getBoundingClientRect(); const d = document.getElementById("stop-photo-dialog").getBoundingClientRect(); return { text: c.textContent.trim(), links: [...c.querySelectorAll("a")].map((a) => [a.href, a.target, a.rel]), visible: c.offsetParent !== null && r.bottom <= d.bottom + 0.5 && r.right <= window.innerWidth, fs: parseFloat(getComputedStyle(c).fontSize) }; });
+  if (credit.text !== "Photo: RTD stop survey, images from Mapillary, CC BY-SA" || !credit.visible) fail(tag(`credit line: ${JSON.stringify(credit)}`));
+  if (credit.links.length !== 2 || credit.links[0][0] !== "https://www.mapillary.com/" || credit.links[1][0] !== "https://creativecommons.org/licenses/by-sa/4.0/" || credit.links.some((l) => l[1] !== "_blank" || !/noopener/.test(l[2]))) fail(tag(`credit links: ${JSON.stringify(credit.links)}`));
   await s.shot("2-photo-wide");
 
   at(`${scheme} ${width}: close three ways`);
@@ -315,7 +318,8 @@ at("no position");
   await s.tap("A");
   await s.page.waitForTimeout(1500);
   if (await s.buttonShown()) fail(tag("a button with no position"));
-  if (s.log.list || s.log.photo) fail(tag(`list requests ${s.log.list}, photo requests ${s.log.photo} with no position`));
+  // the list is fetched when a card opens (so a picked stop can offer its photo); no photo is fetched, and no nearby-stop button shows
+  if (s.log.photo) fail(tag(`photo requests ${s.log.photo} with no position`));
   await s.context.close();
 }
 at("stop not in the list");

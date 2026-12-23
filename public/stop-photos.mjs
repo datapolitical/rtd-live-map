@@ -42,7 +42,7 @@ export function stopPhotoFor({ vehicle, places, message, now, list }) {
 }
 
 // --- The dialog ---------------------------------------------------------------------------------------------------
-const FOCUSABLE = "button:not([hidden]):not([disabled])";
+const FOCUSABLE = "button:not([hidden]):not([disabled]), a[href]";
 
 /**
  * The photo over the map. `els`: { root, dialog, frame, img, caption, close, retry, failure }. Nothing is fetched until

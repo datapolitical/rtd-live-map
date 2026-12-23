@@ -122,7 +122,13 @@ the position is known and that stop has a photo; the photo is fetched only on th
 - The photos are not in this repository or in the site's deploy. They are static files in their own Cloudflare Pages
   project, `rtd-live-map-stops` (a Pages site holds up to 20,000 files; the tiles take most of this one), under `/v1/`,
   with a year's cache. Deploy them with `wrangler pages deploy <dir> --project-name rtd-live-map-stops`, where `<dir>`
-  holds `v1/` and a `_headers` file. A changed photo gets a new folder (`v2/`) and a new list.
+  holds `v1/` and a `_headers` file. A changed photo gets a new folder and a new list; the current one is `v2/`.
+- Where the photos come from: they are from the RTD stop survey, whose images are from Mapillary (CC BY-SA 4.0). The web
+  copies are cropped (the lower part of the original, where the car and the viewer's own controls are, is cut off) and
+  shrunk. The dialog says so under every photo, with links to Mapillary and to the licence, because the survey does not
+  say which photo came from where. Copies that still showed the viewer's search box or map inset are trimmed by
+  `scripts/make-stop-photos.py` (it finds them by their colours and keeps the sign, shelter or bench from the detection
+  boxes), or left out of the list when they can't be trimmed without cutting those.
 - `public/stop-photos.mjs` has the logic (which stop the button is for, the list's format) and the dialog;
   `test/stop-photos.test.mjs` and `scripts/stop-photo-check.mjs` (the `stop-photo` CI job) check them.
 
