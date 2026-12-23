@@ -64,7 +64,17 @@ const read = (page) => page.evaluate(() => {
     vh: innerHeight
   };
 });
-const waitFor = (page, fn, arg, what) => page.waitForFunction(fn, arg, { timeout: 8000 }).catch(() => fail(`${what}`));
+// What a step that never came about left behind: what is open, and the last taps the page was given (watchTaps).
+const seen = (page) => page.evaluate(() => JSON.stringify({
+  boxes: document.querySelectorAll(".map-hub-section").length, folds: document.querySelectorAll(".map-hub-fold").length,
+  card: !document.getElementById("vehicle-card").hidden, search: !document.getElementById("map-find-panel").hidden,
+  focus: document.activeElement?.id || document.activeElement?.tagName, now: Math.round(performance.now()), taps: window.__taps?.slice(-8)
+})).catch((e) => String(e.message).slice(0, 100));
+const watchTaps = () => {
+  window.__taps = [];
+  for (const type of ["pointerdown", "pointercancel", "click"]) addEventListener(type, (e) => window.__taps.push([type, Math.round(performance.now()), e.target?.id || String(e.target?.className?.baseVal ?? e.target?.className ?? "").slice(0, 40)]), true);
+};
+const waitFor = (page, fn, arg, what) => page.waitForFunction(fn, arg, { timeout: 8000 }).catch(async () => fail(`${what}: ${await seen(page)}`));
 
 for (const scheme of ["dark", "light"]) {
   const tag = (m) => `${scheme}: ${m}`;
@@ -72,7 +82,9 @@ for (const scheme of ["dark", "light"]) {
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror: " + String(e.message).slice(0, 200)));
   // These checks read open boxes for longer than the 15 s fold; a touch every 4 s keeps them open, as a hand on the map would.
-  await page.addInitScript(() => setInterval(() => document.getElementById("map-hub-strip")?.dispatchEvent(new Event("pointerdown", { bubbles: true })), 4000));
+  // It must not bubble: a touch outside the search panel closes the panel.
+  await page.addInitScript(() => setInterval(() => document.getElementById("map-hub-strip")?.dispatchEvent(new Event("pointerdown", { bubbles: false })), 4000));
+  await page.addInitScript(watchTaps);
   await useFixedFeed(context, page, feed);
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
