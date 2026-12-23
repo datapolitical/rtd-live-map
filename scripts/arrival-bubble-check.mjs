@@ -5,7 +5,7 @@
 //   - no bubble for: a call that has passed, a skipped (canceled) trip, no prediction, a wait over the longest shown,
 //     a guessed route, an uncertain position
 //   - a stale feed takes every bubble away; so does zooming out; so does no position at all
-//   - the crowded cases (Civic Center, Union Station): screenshots, bubbles counted
+//   - the crowded cases (Civic Center, Union Station): screenshots, bubbles counted, never more than the cap (12)
 // Usage: PREVIEW_URL=https://... node scripts/arrival-bubble-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
@@ -28,17 +28,29 @@ const SPOTS = {
 };
 
 const nearStops = JSON.parse(fs.readFileSync(new URL("../public/near-stops.json", import.meta.url), "utf8")).groups;
+// The stop a route's bus is predicted at: the route's nearest stop within 400 m of the spot (the page's rule), its first id.
+const routeNames = JSON.parse(fs.readFileSync(new URL("../public/near-stops.json", import.meta.url), "utf8")).routes;
+const routeStop = (route, [lat, lng]) => {
+  const ri = routeNames.indexOf(route);
+  let best = null;
+  for (const [la, lo, ids, codes] of nearStops) {
+    if (!(codes ?? []).some((c) => c >> 1 === ri)) continue;
+    const d = Math.hypot((la / 1e5 - lat) * 111_320, (lo / 1e5 - lng) * 111_320 * Math.cos(lat * Math.PI / 180));
+    if (d <= 400 && (!best || d < best.d)) best = { d, id: ids[0] };
+  }
+  return best?.id ?? null;
+};
 const STATION_GATES = { "Civic Center": nearStops.find((g) => g[2].includes("35032"))?.[2] ?? [], "Union Station": nearStops.find((g) => g[2].includes("34321"))?.[2] ?? [] };
 
 // One bus per case, each on its own route so its badge says which it is. `at` is seconds from now of the prediction.
 const CASES = [
   { route: "20", expect: "4m", at: 242 },
   { route: "15", expect: "2m", at: 95, soon: true },
-  { route: "12", expect: null, at: -60 }, // the call has passed
+  { route: "8", expect: null, at: -60 }, // the call has passed
   { route: "10", expect: null, skipped: true }, // canceled / skipped
-  { route: "16", expect: null }, // no prediction
+  { route: "52", expect: null }, // no prediction
   { route: "9", expect: null, at: 720 }, // twelve minutes: over the longest wait shown
-  { route: "40", expect: null, at: 180, uncertain: true }, // no real position
+  { route: "32", expect: null, at: 180, uncertain: true }, // no real position
   { route: "44", expect: "3m", at: 180, loop: true }, // visits the stop twice: first visit passed
   { route: "0", expect: "now", at: 20, soon: true },
   { route: "6", expect: null, guessed: true, at: 180 } // route is a guess
@@ -95,7 +107,8 @@ async function scenario({ scheme, spot, rows, geolocation = true, tag, shotName 
       state.fill(stops, ids);
     } else {
       CASES.forEach((c, i) => {
-        const id = ids[i % Math.min(ids.length, 3)];
+        const id = routeStop(c.route, centre);
+        if (!id) { fail(`no stop within 400 m of ${spot} for route ${c.route}`); return; }
         stops[id] ??= { times: [] };
         const trip = `tc${i}`;
         if (c.skipped) (stops[id].skipped ??= []).push(trip);
@@ -211,15 +224,15 @@ for (const scheme of ["dark", "light"]) {
     // The station's own gates carry no bubbles; the street stops around it do.
     const gates = new Set(STATION_GATES[spot]);
 
-    s.state.fill = (stops, ids) => crowdRows(centre, 36).forEach((r, i) => { const id = ids[i % ids.length]; (stops[id] ??= { times: [] }).times.push([r[2], nowS() + 40 + 50 * (i % 11), r[1]]); });
+    s.state.fill = (stops) => crowdRows(centre, 36).forEach((r, i) => { const id = routeStop(r[1], centre); if (id) (stops[id] ??= { times: [] }).times.push([r[2], nowS() + 40 + 50 * (i % 11), r[1]]); });
     await s.page.waitForFunction(() => document.querySelectorAll(".arr-dot").length > 0, null, { timeout: 25_000 }).catch(() => fail(tag(`${spot}: no bubble appeared`)));
     await s.page.waitForTimeout(1500);
     const badges = await readBadges(s.page);
     const shown = badges.filter((b) => b.dot).length;
     console.log(tag(`${spot}: ${badges.length} badges drawn, ${shown} with a bubble; watching ${s.state.watch?.length} stop ids`));
     if (!s.state.watch?.some((id) => gates.has(id))) fail(tag(`${spot}: the station's gates are not among the watched stops, so this proves nothing`));
-    const most = crowdRows(centre, 36).filter((_, i) => !gates.has(s.state.watch[i % s.state.watch.length])).length;
-    if (!(shown > 0 && shown <= most)) fail(tag(`${spot}: ${shown} bubbles, expected 1 to ${most} (buses for the station's own gates carry none)`));
+    const most = crowdRows(centre, 36).filter((r) => { const id = routeStop(r[1], centre); return id && !gates.has(id); }).length;
+    if (!(shown > 0 && shown <= Math.min(most, 12))) fail(tag(`${spot}: ${shown} bubbles, expected 1 to ${Math.min(most, 12)} (buses for the station's own gates carry none; the cap is 12)`));
     await s.shot(name);
     await s.context.close();
   }

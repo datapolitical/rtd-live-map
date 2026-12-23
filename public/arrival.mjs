@@ -2,16 +2,19 @@
 // Pure functions, no DOM, so Node's tests can run them. The page's side is in map.js.
 //
 // The stops (public/near-stops.json, made by scripts/make-near-stops.py from RTD's GTFS):
-//   the four closest places to the person, within MAX_WALK_M; plus, for any route those four serve in one
-//   direction only, the nearest place that serves that route's other direction, within OTHER_SIDE_M.
+//   every route and direction gets its nearest place within NEAR_ROUTE_M of the person (a straight line).
+//   If no place at all is that close, the fallback: the four closest places within MAX_WALK_M.
 //   A place is a stop, or a station's gates and platforms together; stops no trip serves are not in the file.
-// The minutes: RTD's prediction for the bus's own trip at the nearest chosen place it still has ahead of it.
+// The minutes: RTD's prediction for the bus's own trip at its own route's chosen place (fallback: the nearest chosen
+//   place it still has ahead of it).
+// The cap: of the buses that qualify and are drawn, the MAX_BUBBLES whose stop is closest get a bubble (pickBubbles).
 // Never a wrong indication: no prediction, a stale feed, a canceled or skipped call, a guessed route or a
 // position without a real fix time all mean no bubble.
 
-export const NEAREST_PLACES = 4; // how many closest places count
+export const MAX_BUBBLES = 12; // at most this many buses carry a bubble; the ones whose stop is closest
+export const NEAR_ROUTE_M = 400; // a route's nearest stop counts when it is within this (straight line, about a 5-minute walk)
+export const NEAREST_PLACES = 4; // fallback, when nothing is within NEAR_ROUTE_M: how many closest places count
 export const MAX_WALK_M = 800; // about a 10-minute walk
-export const OTHER_SIDE_M = 400; // the other direction of a route the closest places serve one way
 export const KEEP_MARGIN_M = 30; // a chosen place stays until another is this much closer (GPS drift)
 export const MAX_WATCH_IDS = 40; // the relay's limit on watched stop ids
 export const MAX_MINUTES = 10; // a longer wait is not shown (RTD's predictions are good to about a minute up to here)
@@ -33,11 +36,14 @@ export function metres(a, b) {
 }
 
 /**
- * The places that count for a person at `pos` ({lat, lng}). `previous` is the last answer: its places stay until
- * another is more than KEEP_MARGIN_M closer, so a few metres of drift never swaps a stop. Returns
- * { base, extra, ordered, ids } (ordered: all chosen, nearest first; ids: the stop ids to watch, at most MAX_WATCH_IDS).
+ * The places that count for a person at `pos` ({lat, lng}). `previous` is the last answer: a chosen place stays until
+ * another is more than KEEP_MARGIN_M closer, so a few metres of drift never swaps a stop. `routes` is the file's
+ * route list (names), so each chosen place knows which routes it was chosen for.
+ * Returns { mode, choice, base, ordered, ids }: ordered holds the chosen places, nearest first, each
+ * { ...place, distance, own } (own: the set of route names it was chosen for, null in the fallback);
+ * ids are the stop ids to watch, nearest first, at most MAX_WATCH_IDS.
  */
-export function choosePlaces(places, pos, previous = null) {
+export function choosePlaces(places, pos, previous = null, routes = null) {
   const within = [];
   for (const place of places) {
     const d = metres(place, pos);
@@ -45,6 +51,34 @@ export function choosePlaces(places, pos, previous = null) {
   }
   within.sort((a, b) => a.d - b.d);
   const dist = new Map(within.map((w) => [w.place, w.d]));
+
+  // The rule: each route and direction gets its nearest place within NEAR_ROUTE_M.
+  const best = new Map();
+  for (const w of within) {
+    if (w.d > NEAR_ROUTE_M) break;
+    for (const c of w.place.codes) if (!best.has(c)) best.set(c, w);
+  }
+  const before = previous?.choice ?? new Map();
+  const choice = new Map();
+  for (const c of new Set([...best.keys(), ...before.keys()])) {
+    const old = before.get(c);
+    const oldD = old ? dist.get(old) : undefined;
+    const fresh = best.get(c);
+    if (oldD !== undefined && oldD <= NEAR_ROUTE_M + KEEP_MARGIN_M && (!fresh || oldD <= fresh.d + KEEP_MARGIN_M)) choice.set(c, old);
+    else if (fresh) choice.set(c, fresh.place);
+  }
+  if (choice.size > 0) {
+    const own = new Map();
+    for (const [c, place] of choice) {
+      if (!own.has(place)) own.set(place, new Set());
+      own.get(place).add(routes?.[c >> 1] ?? null);
+    }
+    const ordered = [...own].map(([place, names]) => ({ ...place, distance: dist.get(place), own: routes ? names : null }))
+      .sort((a, b) => a.distance - b.distance);
+    return { mode: "near", choice, base: [], ordered, ids: watchIds(ordered) };
+  }
+
+  // Fallback (nothing within NEAR_ROUTE_M): the four closest places within MAX_WALK_M.
   const fresh = within.filter((w) => w.d <= MAX_WALK_M).slice(0, NEAREST_PLACES);
   const limit = fresh.length === NEAREST_PLACES ? fresh[NEAREST_PLACES - 1].d : MAX_WALK_M;
   const base = [];
@@ -54,26 +88,27 @@ export function choosePlaces(places, pos, previous = null) {
   }
   for (const w of fresh) if (base.length < NEAREST_PLACES && !base.includes(w.place)) base.push(w.place);
 
-  // routes the base serves one way only: the nearest place with the other direction, within OTHER_SIDE_M
-  const dirs = new Map();
-  for (const place of base) for (const c of place.codes) dirs.set(c >> 1, (dirs.get(c >> 1) ?? 0) | (1 << (c & 1)));
-  const extra = [];
-  const previousExtra = new Set(previous?.extra ?? []);
-  for (const [route, seen] of dirs) {
-    if (seen === 3) continue;
-    const want = seen === 1 ? 1 : 0;
-    for (const w of within) {
-      if (base.includes(w.place) || !w.place.codes.includes(route * 2 + want)) continue;
-      if (w.d > OTHER_SIDE_M + (previousExtra.has(w.place) ? KEEP_MARGIN_M : 0)) break;
-      if (!extra.includes(w.place)) extra.push(w.place);
-      break;
-    }
-  }
-  extra.sort((a, b) => dist.get(a) - dist.get(b));
-  const ordered = [...base, ...extra].sort((a, b) => (dist.get(a) ?? metres(a, pos)) - (dist.get(b) ?? metres(b, pos)));
+  const ordered = base.map((place) => ({ ...place, distance: dist.get(place) ?? metres(place, pos), own: null })).sort((a, b) => a.distance - b.distance);
+  return { mode: "fallback", choice: new Map(), base, ordered, ids: watchIds(ordered) };
+}
+
+/** The stop ids to watch, in the order of the places (nearest first), at most MAX_WATCH_IDS (the relay's limit). */
+function watchIds(ordered) {
   const ids = [];
   for (const place of ordered) for (const id of place.ids) if (ids.length < MAX_WATCH_IDS && !ids.includes(id)) ids.push(id);
-  return { base, extra, ordered, ids };
+  return ids;
+}
+
+/**
+ * Which buses get a bubble. `candidates`: [{ key, distance, seconds }] (distance: from the person to the stop the minutes
+ * are for). Closest stop first, ties by soonest arrival; the first `max` win. A bus that had a bubble (`previous`, a set of
+ * keys) keeps it unless another is more than KEEP_MARGIN_M closer, so GPS drift never swaps buses at the cap's edge.
+ * Returns the set of winning keys.
+ */
+export function pickBubbles(candidates, previous = new Set(), max = MAX_BUBBLES) {
+  const rank = (c) => c.distance - (previous.has(c.key) ? KEEP_MARGIN_M : 0);
+  const sorted = [...candidates].sort((a, b) => rank(a) - rank(b) || a.seconds - b.seconds || String(a.key).localeCompare(String(b.key)));
+  return new Set(sorted.slice(0, max).map((c) => c.key));
 }
 
 /**
@@ -92,12 +127,13 @@ export function arrivalFor(trip, ordered, message, nowMs) {
   for (const place of ordered) {
     let soonest = null;
     for (const id of place.ids) {
-      for (const [t, time] of message.stops[id]?.times ?? []) {
+      for (const [t, time, route] of message.stops[id]?.times ?? []) {
         if (t !== trip || !(time >= nowS)) continue; // another bus, or this call has passed (a loop's first visit)
+        if (place.own && route !== undefined && !place.own.has(route)) continue; // this place was not chosen for the bus's route
         if (soonest === null || time < soonest.time) soonest = { time, id };
       }
     }
-    if (soonest) return minutesLabel(soonest.time - nowS, soonest.id);
+    if (soonest) { const label = minutesLabel(soonest.time - nowS, soonest.id); return label && { ...label, distance: place.distance ?? null }; }
   }
   return null;
 }

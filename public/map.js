@@ -4,7 +4,7 @@
 // with the relay's first message, and the map moves when a location arrives.
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { isAtFacility } from "/facility.mjs";
-import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
+import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, pickBubbles, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createRelay, hasPosition, parseFrame, tripDelayMinutes, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
@@ -2156,6 +2156,7 @@ let arrivalChosen = null;
 let arrivalMessage = null;
 let arrivalFeed = null;
 let arrivalShown = false;
+let arrivalWinners = new Set(); // the buses that carry a bubble now (the cap keeps them while others are barely closer)
 window.__arrivalStops = [];
 
 const arrivalActive = () =>
@@ -2194,7 +2195,7 @@ function syncArrivals() {
     loadArrivalPlaces();
     return;
   }
-  arrivalChosen = choosePlaces(arrivalPlaces.places, { lat: personFix[0], lng: personFix[1] }, arrivalChosen);
+  arrivalChosen = choosePlaces(arrivalPlaces.places, { lat: personFix[0], lng: personFix[1] }, arrivalChosen, arrivalPlaces.routes);
   window.__arrivalStops = arrivalChosen.ids;
   if (!arrivalChosen.ids.length) {
     arrivalFeed?.stop();
@@ -2241,12 +2242,27 @@ function applyArrivalBubbles() {
   if (!live && !arrivalShown) return; // nothing drawn, nothing to take off: no work on the first paint
   arrivalShown = Boolean(live);
   const now = Date.now();
+  // Every drawn bus that qualifies; then the cap: the MAX_BUBBLES whose stop is closest get a bubble.
+  const results = new Map();
+  const candidates = [];
   for (const [key, marker] of markers) {
     const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
     if (!wrap) continue;
     const vehicle = marker._vehicle;
     const single = !marker._combinedMembers && !marker._combinedLabel && wrap.style.display !== "none";
     const result = live && single && mayCarryBubble(vehicle) ? arrivalFor(vehicle.tripId, places, arrivalMessage, now) : null;
+    if (result) {
+      results.set(key, result);
+      candidates.push({ key, distance: result.distance ?? 0, seconds: result.seconds });
+    }
+  }
+  const winners = pickBubbles(candidates, arrivalWinners);
+  arrivalWinners = winners;
+  for (const [key, marker] of markers) {
+    const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
+    if (!wrap) continue;
+    const single = !marker._combinedMembers && !marker._combinedLabel && wrap.style.display !== "none";
+    const result = winners.has(key) ? results.get(key) : null;
     setArrivalBubble(wrap, wrap.querySelector(".vehicle-badge"), result);
     marker._arriving = Boolean(result);
     if (single && key !== selected?.key) setMarkerZOffset(marker, baseZOffset(marker));
