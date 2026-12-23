@@ -15,10 +15,7 @@ In the order they should be merged:
 | [#44](https://github.com/datapolitical/rtd-live-map/pull/44) | The stop and station files are made from RTD's current schedule at every deploy, and checked daily |
 | [#45](https://github.com/datapolitical/rtd-live-map/pull/45) | Find a stop by name or number: what comes next there, and minutes on those buses, with no location needed |
 | [#47](https://github.com/datapolitical/rtd-live-map/pull/47) | From a stop in a bus's list to everything coming there, and the gate or track of each line at every station |
-
-## Next
-
-1. **The stop's photo on its card.** "Show me the stop" is offered from a bus's list. The stop card from #45 should offer it too.
+| [#48](https://github.com/datapolitical/rtd-live-map/pull/48) | "Show me the stop" on a stop's own card, for a stop that has a photo |
 
 ## To decide
 
