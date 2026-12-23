@@ -65,7 +65,7 @@ const readBadges = (page) => page.evaluate(() => [...document.querySelectorAll("
   return {
     label: badge ? [...badge.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim() : null,
     dot: dot ? dot.textContent : null, coming: w.classList.contains("arr-coming"), soon: w.classList.contains("arr-soon"),
-    hidden: getComputedStyle(w).display === "none",
+    hidden: getComputedStyle(w).display === "none", z: Number(w.closest(".leaflet-marker-icon")?.style.zIndex),
     dotBox: b ? { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height } : null,
     badgeBox: g ? { l: g.left, r: g.right, t: g.top, b: g.bottom } : null
   };
@@ -161,6 +161,10 @@ for (const scheme of ["dark", "light"]) {
         if (!(b.dotBox.r > b.badgeBox.r && b.dotBox.t < b.badgeBox.t + 4 && b.dotBox.b < b.badgeBox.b - 6)) fail(tag(`route ${label}: bubble not at the badge's top-right corner`));
       }
     }
+    // Every vehicle with a bubble is above every vehicle without one, whichever is further south.
+    const layers = badges.filter((b) => !b.hidden && b.label), over = layers.filter((b) => b.dot), under = layers.filter((b) => !b.dot);
+    const lowest = Math.min(...over.map((b) => b.z)), highest = Math.max(...under.map((b) => b.z));
+    if (!over.length || !under.length || !(lowest > highest)) fail(tag(`layer order: lowest vehicle with a bubble ${lowest}, highest without ${highest}`));
     at("screenshot");
     await s.shot("1-bubbles");
     at("reduced motion");

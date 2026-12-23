@@ -1561,7 +1561,7 @@ function renderHubMarkers(grouped, bounds) {
         icon: L.divIcon({ className: "map-hub-map-marker-icon", html, iconSize: [1, 1], iconAnchor: [0, 0] }),
         interactive: true,
         keyboard: false,
-        zIndexOffset: 1000
+        zIndexOffset: STATION_Z_OFFSET
       }).addTo(map);
       marker.on("click", () => tapHub(hub.id));
       marker._hubSignature = signature;
@@ -1966,8 +1966,15 @@ function restoreOwnIcon(marker) {
 // Leaflet stacks markers by screen row (further south on top) plus this offset. A red pill (no route, known or
 // guessed) goes under every vehicle that has one, wherever they overlap: far enough below that no row can win.
 const UNROUTED_Z_OFFSET = -1_000_000;
+// A vehicle carrying arrival minutes goes over every vehicle without them. Each step is taller than a screen, so
+// the row never decides between two steps: vehicle 0, combined badge 1000, minutes 3000, then stations and the picked one.
+const ARRIVING_Z_OFFSET = 3000;
+const GARAGE_Z_OFFSET = 5900;
+const STATION_Z_OFFSET = 6000;
+const PICKED_Z_OFFSET = 6000;
 function baseZOffset(marker) {
-  return isUnrouted(marker._vehicle) ? UNROUTED_Z_OFFSET : 0;
+  if (isUnrouted(marker._vehicle)) return UNROUTED_Z_OFFSET;
+  return marker._arriving ? ARRIVING_Z_OFFSET : 0;
 }
 
 function setMarkerZOffset(marker, offset) {
@@ -1999,7 +2006,7 @@ function layOutMarkerBadges() {
       marker._combinedMembers = null;
       // The selected vehicle's badge is how you find the vehicle whose card
       // you're reading, and with overlap allowed it can end up buried.
-      setMarkerZOffset(marker, key === selected?.key ? 1000 : baseZOffset(marker));
+      setMarkerZOffset(marker, key === selected?.key ? PICKED_Z_OFFSET : baseZOffset(marker));
       showMarkerWrap(marker);
     }
     return;
@@ -2079,7 +2086,7 @@ function layOutMarkerBadges() {
     if (slot.members.length === 1) {
       restoreOwnIcon(leader);
       leader._combinedMembers = null;
-      setMarkerZOffset(leader, baseZOffset(leader));
+      setMarkerZOffset(leader, slot.key === selected?.key ? PICKED_Z_OFFSET : baseZOffset(leader));
     } else {
       const { color, textColor, label } = combinedIconStyle(slot.members.map((m) => m.marker._vehicle));
       // A folded badge stands for every vehicle in it, so it wears the orange ring when any of them is a guess.
@@ -2154,7 +2161,7 @@ function renderGarageMarkers(vehicles) {
       marker = L.marker(position, {
         icon: garageMarkerIcon(name, group.count),
         interactive: false,
-        zIndexOffset: 900
+        zIndexOffset: GARAGE_Z_OFFSET
       }).addTo(map);
       garageMarkers.set(name, marker);
     } else {
@@ -2349,7 +2356,7 @@ function applyArrivalBubbles() {
   if (!live && !arrivalShown) return; // nothing drawn, nothing to take off: no work on the first paint
   arrivalShown = Boolean(live);
   const now = Date.now();
-  for (const [, marker] of markers) {
+  for (const [key, marker] of markers) {
     const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
     if (!wrap) continue;
     const vehicle = marker._vehicle;
@@ -2361,6 +2368,8 @@ function applyArrivalBubbles() {
         : arrivalFor(vehicle.tripId, places, arrivalMessage, now);
     }
     setArrivalBubble(wrap, wrap.querySelector(".vehicle-badge"), result);
+    marker._arriving = Boolean(result);
+    if (single && key !== selected?.key) setMarkerZOffset(marker, baseZOffset(marker));
   }
 }
 
