@@ -163,8 +163,19 @@ for (const scheme of ["dark", "light"]) for (const width of [375, 402]) {
   await s.shot("1-card");
   const view = await s.mapView();
 
+  // The first open is a failing one (nothing is in the browser's cache yet), then Try again loads it.
+  at(`${scheme} ${width}: failed photo`);
+  await s.context.unroute(`${photoFile.base}**`);
+  await s.context.route(`${photoFile.base}**`, (route) => route.abort());
+  await page.click("#stop-photo-open");
+  await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "failed", null, { timeout: 25_000 }).catch(() => fail(tag("no failed state when the photo cannot load")));
+  const failure = await page.evaluate(() => ({ text: document.querySelector(".stop-photo-failed span").textContent, retry: document.getElementById("stop-photo-retry").getBoundingClientRect().height, box: document.getElementById("stop-photo-frame").getBoundingClientRect() }));
+  if (failure.text !== "Photo didn't load" || failure.retry < 20) fail(tag(`failure message "${failure.text}", retry button ${failure.retry}px`));
+  await s.shot("3-failed");
+  await s.context.unroute(`${photoFile.base}**`);
+  await page.click("#stop-photo-retry");
+  await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "ready", null, { timeout: 25_000 }).catch(() => fail(tag("Try again did not load the photo")));
   at(`${scheme} ${width}: open`);
-  await openPhoto(s, tag);
   if (log.photo < 1) fail(tag("the tap fetched no photo"));
   const g = await photoGeometry(s);
   console.log(tag(`photo ${g.nw}x${g.nh}, shown ${g.shownW.toFixed(0)}x${g.shownH.toFixed(0)} in a ${g.w.toFixed(0)}x${g.h.toFixed(0)} box on a ${g.vw}x${g.vh} screen`));
@@ -194,19 +205,6 @@ for (const scheme of ["dark", "light"]) for (const width of [375, 402]) {
   if (!(await s.dialogOpen())) fail(tag("a tap on the photo itself closed the dialog"));
   await page.keyboard.press("Escape");
 
-  at(`${scheme} ${width}: failed photo`);
-  s.log.photo = 0;
-  await s.context.unroute(`${photoFile.base}**`);
-  await s.context.route(`${photoFile.base}**`, (route) => route.abort());
-  await page.click("#stop-photo-open");
-  await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "failed", null, { timeout: 25_000 }).catch(() => fail(tag("no failed state when the photo cannot load")));
-  const failure = await page.evaluate(() => ({ text: document.querySelector(".stop-photo-failed span").textContent, retry: document.getElementById("stop-photo-retry").getBoundingClientRect().height, box: document.getElementById("stop-photo-frame").getBoundingClientRect() }));
-  if (failure.text !== "Photo didn't load" || failure.retry < 20) fail(tag(`failure message "${failure.text}", retry button ${failure.retry}px`));
-  await s.shot("3-failed");
-  await s.context.unroute(`${photoFile.base}**`);
-  await page.click("#stop-photo-retry");
-  await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "ready", null, { timeout: 25_000 }).catch(() => fail(tag("Try again did not load the photo")));
-  await page.keyboard.press("Escape");
   if (log.errors.length) fail(tag(`page errors: ${log.errors.join(" | ")}`));
   await s.context.close();
 }
