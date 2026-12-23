@@ -7,8 +7,8 @@
 // At every width: the one bar along the bottom (stations, a route or a vehicle, always in the same place), the
 // buttons above it, and nothing at the top while the map is live. The spacing of that bar and the buttons is measured
 // on a page fed fixed data (scripts/test-feed.mjs) with vehicles at both stations, because the bar draws a station's
-// half only while a vehicle is there: SPACING_ONLY=1 runs just that part (no live feed needed).
-// Then, at every width, the search button and its box (find-*): the button's place and size, one tap opening
+// half only while a vehicle is there, as is the stations' slim line while a vehicle is open: SPACING_ONLY=1 runs just that part (no live feed needed).
+// Then, at every width and on fixed data too (so it never depends on where the live buses are), the search button and its box (find-*): the button's place and size, one tap opening
 // the box with the cursor in it, one panel open at a time, a vehicle bar clear of the button; type a route
 // that is on the map, pick it, check only that route is drawn, the route's bar, its line and the clear.
 // At 402 also a bus card with the filter on, a socket resync, a bus found by its number, that nothing is
@@ -23,7 +23,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { webkit } from "playwright";
 import { decideNoData, fetchControl } from "./live-control.mjs";
-import { useFixedFeed } from "./test-feed.mjs";
+import { lineStops, openRows, useFixedFeed } from "./test-feed.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) {
@@ -50,6 +50,9 @@ async function firstVehicle(page) {
     throw error;
   }
 }
+// The stations' line while a vehicle is open: which stations it names, and whether each is a folded button of 44px.
+const stationLine = (page) => page.evaluate(() => { const s = document.getElementById("map-hub-strip"); return { hidden: s.hidden, open: s.querySelectorAll(".map-hub-section").length, folds: [...s.querySelectorAll(".map-hub-fold")].map((b) => ({ h: b.getBoundingClientRect().height, expanded: b.getAttribute("aria-expanded"), tag: b.tagName })), folded: s.classList.contains("map-hub-strip-folded") }; });
+const slim = (line) => !line.open && line.folded && !line.folds.some((f) => f.h < 43.5 || f.expanded !== "false" || f.tag !== "BUTTON");
 // Edge spacing: park on the two stations, then measure. All gaps are 8px (+-1): the bar sits over the credit,
 // the buttons over the bar's place, search, locate, gear from the top. The page is fed fixed data with vehicles at
 // Union Station and Civic Center, so both halves of the bar must be there at any hour; one that is missing now
@@ -64,7 +67,7 @@ async function spacingCheck(width) {
   page.on("pageerror", (e) => errors.push(String(e.message || e)));
   let spacing = null;
   try {
-    await useFixedFeed(context, page);
+    await useFixedFeed(context, page, openRows);
     await page.goto(url, { waitUntil: "commit" });
     await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
     await page.evaluate(() => window.__leafletMap.setView([39.7455, -104.9925], 15, { animate: false }));
@@ -95,6 +98,19 @@ async function spacingCheck(width) {
       if (s.zoom) fail("the zoom buttons are drawn on a phone");
       if (!/OpenStreetMap/.test(s.creditText) || !s.creditLink) fail(`credit text "${s.creditText}" or its link is missing`);
       if (s.credit.l < 0) fail("credit is cut off");
+    }
+    // With a vehicle open the stations are one slim line of names along the top, not open boxes: both, as both are in view.
+    const middle = await page.evaluate(() => { const e = [...document.querySelectorAll(".vehicle-marker-wrap .vehicle-badge")].find((b) => b.textContent.trim() === "15" && b.getBoundingClientRect().width); const r = e?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+    if (!middle) fail("the fixed bus on route 15 is not drawn");
+    else {
+      await page.mouse.click(middle.x, middle.y);
+      await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden, null, { timeout: 5000 });
+      await page.waitForTimeout(500);
+      const line = await stationLine(page);
+      if (line.folds.length !== 2 || !slim(line)) fail(`the stations are not one slim line of two buttons with a vehicle open ${JSON.stringify(line)}`);
+      await page.screenshot({ path: path.join(outDir, `edges-card-${width}.png`) });
+      await page.click("#vehicle-card-close");
+      await page.waitForTimeout(400);
     }
     // The longest message the page can show at the top must fit the screen.
     const longest = await page.evaluate(() => {
@@ -200,9 +216,10 @@ for (const width of WIDTHS) {
         await page.click("#vehicle-card-bar");
         const again = await box();
         if (Math.abs(again.h - folded.h) > 0.5) bad("a second tap did not fold it", again);
-        // With a vehicle open the stations are one slim line of names along the top, not open boxes.
-        const line = await page.evaluate(() => { const s = document.getElementById("map-hub-strip"); return { open: s.querySelectorAll(".map-hub-section").length, folds: [...s.querySelectorAll(".map-hub-fold")].map((b) => ({ h: b.getBoundingClientRect().height, expanded: b.getAttribute("aria-expanded"), tag: b.tagName })), folded: s.classList.contains("map-hub-strip-folded") }; });
-        if (line.open || !line.folded || line.folds.length < 1 || line.folds.some((f) => f.h < 43.5 || f.expanded !== "false" || f.tag !== "BUTTON")) bad("the stations are not one slim line of buttons with a vehicle open", line);
+        // With a vehicle open any station in view is a name in one slim line. Live data and the pan that clears the bus can leave no
+        // station in view (then nothing is drawn); that both are named when both are in view is checked on fixed data (spacingCheck).
+        const line = await stationLine(page);
+        if (line.folds.length ? !slim(line) : line.open || !line.hidden) bad("the stations are not one slim line of buttons with a vehicle open", line);
       }
     }
   } catch (error) {
@@ -527,7 +544,7 @@ async function findCheck(width) {
   };
   // A vehicle opened by a tap: in the bar's place, one slim line, clear of the search button.
   const cardClearOfButton = async (label) => {
-    if (!(await tapUntilCard(await openVehicleTargets()))) { notes.push(`find at ${width}px: no tap on a vehicle in the open part of the map opened a card, so the card check did not run (${label})`); return false; }
+    if (!(await tapUntilCard(await openVehicleTargets()))) { fail(`no tap on a vehicle in the open part of the map opened a card (${label})`); return false; }
     await page.waitForTimeout(500);
     const m = await page.evaluate(() => {
       const rect = (el) => { if (!el || el.hidden) return null; const b = el.getBoundingClientRect(); return b.width && b.height ? { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } : null; };
@@ -539,6 +556,7 @@ async function findCheck(width) {
     return true;
   };
   try {
+    await useFixedFeed(context, page, openRows, { makeStops: lineStops });
     await page.goto(url, { waitUntil: "commit" });
     await firstVehicle(page);
     await page.waitForTimeout(800);
@@ -551,7 +569,7 @@ async function findCheck(width) {
       await page.waitForTimeout(400);
     }
     const sample = await pickable();
-    if (sample.length < 2) { notes.push(`NO DATA: find check needs two routes on the map, found ${sample.length}`); throw Object.assign(new Error("skipped"), { skipped: true }); }
+    if (sample.length < 2) { throw new Error(`the fixed feed draws ${sample.length} routes on the map, not two or more`); }
     const route = sample[0][0];
     const others = sample.slice(1).map(([label]) => label);
     const view0 = await view();
@@ -670,7 +688,7 @@ async function findCheck(width) {
     const line = await page.evaluate(() => ({ ...window.__find, svg: document.querySelectorAll(".find-route-line").length, linePane: (() => { const p = document.querySelector(".find-route-line")?.closest(".leaflet-pane"); const m = document.querySelector(".leaflet-marker-pane"); return p && m ? [parseInt(getComputedStyle(p).zIndex, 10), parseInt(getComputedStyle(m).zIndex, 10)] : null; })() }));
     if (line.asked > 4) fail(`${line.asked} trips were asked for, over four`);
     if (!line.drawn && !line.asked) fail("no trip was asked for, so no line can be drawn");
-    else if (!line.drawn) notes.push(`find at ${width}px: the relay gave no stops for ${line.failed} of ${line.asked} trips; no line to check`);
+    else if (!line.drawn) fail(`no line was drawn for ${line.asked} trips asked for (${line.failed} failed)`);
     else {
       if (line.svg !== line.shown || line.svg > 4) fail(`line count: ${JSON.stringify(line)}`);
       if (line.linePane && !(line.linePane[0] < line.linePane[1])) fail(`the line is not under the vehicles: ${JSON.stringify(line.linePane)}`);
@@ -681,7 +699,7 @@ async function findCheck(width) {
       // With the filter on, a tap opens a card as usual; closing it keeps the filter and the line.
       const targets = await openVehicleTargets(ids);
       let fleet = "";
-      if (!targets.length) notes.push("find at 402px: no vehicle of the route in the open part of the map to tap");
+      if (!targets.length) fail("no vehicle of the route in the open part of the map to tap");
       else {
         if (!(await tapUntilCard(targets))) throw new Error("a tap on a vehicle of the route, with the filter on, opened no card");
         fleet = (await page.locator(".vehicle-card-number").textContent()).replace(/\D+/g, " ").trim().split(" ")[0] || "";
@@ -706,7 +724,7 @@ async function findCheck(width) {
 
       // A resync: the socket drops and comes back with a fresh snapshot; the filter holds.
       const before = await page.evaluate(() => { const n = window.__updateLog.length; window.__early.ws.close(); return n; });
-      await page.waitForFunction((n) => window.__updateLog.length > n, before, { timeout: 15_000 }).catch(() => notes.push("find at 402px: the socket did not come back in 15 s; the resync check did not run"));
+      await page.waitForFunction((n) => window.__updateLog.length > n, before, { timeout: 15_000 }).catch(() => fail("the socket did not come back in 15 s"));
       await page.waitForTimeout(600);
       d = await drawn();
       if (d.chipHidden) fail("the filter did not survive a socket resync");
@@ -727,7 +745,7 @@ async function findCheck(width) {
       await shot("cleared");
 
       // A bus by its number, from far away: its card opens at street level.
-      if (!/^\d{2,}$/.test(fleet)) notes.push(`find at 402px: no numeric fleet number from the tapped bus ("${fleet}"); the bus check did not run`);
+      if (!/^\d{2,}$/.test(fleet)) fail(`no numeric fleet number from the tapped bus ("${fleet}")`);
       else {
         await page.evaluate(() => window.__leafletMap.setView([39.55, -104.7], 11, { animate: false }));
         await page.waitForTimeout(500);
@@ -766,7 +784,7 @@ async function findCheck(width) {
         d = await drawn();
         const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
         if (!d.chipHidden) fail("a reload kept the route filter");
-        if (new Set([...d.badges, ...d.hubBadges]).size < 2) notes.push("find at 402px: fewer than two routes on the map after the reload; nothing to compare");
+        if (new Set([...d.badges, ...d.hubBadges]).size < 2) fail("fewer than two routes on the map after the reload");
         if (/find|filter/i.test(stored)) fail(`something about the search was stored: ${stored.slice(0, 200)}`);
       }
 
@@ -841,9 +859,7 @@ async function findCheck(width) {
       await shot("cleared");
     }
   } catch (error) {
-    if (error.skipped) { /* said above */ }
-    else if (error.noFirstVehicle) notes.push(`NO DATA: find check needs a vehicle (${error.message.split("\n")[0]})`);
-    else fail(error.message.split("\n")[0]);
+    fail(error.message.split("\n")[0]);
     await shot("failed").catch(() => {});
   }
   if (errors.length) notes.push(`find at ${width}px: page errors: ${errors.slice(0, 3).join(" | ")}`);
