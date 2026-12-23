@@ -120,8 +120,23 @@ Union Station and Civic Center each have a box at the top of the map while they 
   tap opens the whole list; picking a line folds the box and puts minutes only on that line's vehicles.
 
 Every time comes from the live feed. `public/station-trips.json` only says which route, destination and gate a trip id is; it is
-made from RTD's GTFS by `scripts/make-station-trips.py`. When most of the trips in the feed are not in that file (it is older than
+made from RTD's GTFS by `scripts/make-station-trips.py` (see "The schedule files"). When most of the trips in the feed are not in that file (it is older than
 RTD's current schedule), the box shows the vehicle list instead of a wrong or half-empty departure list.
+
+## The schedule files
+
+`public/near-stops.json` (which stops the arrival minutes are chosen from) and `public/station-trips.json` come from RTD's
+published schedule. They carry no times. The copies in the repository are what the tests and pull request previews use; the
+production build makes fresh ones with `scripts/refresh-schedule.mjs`:
+
+- It downloads RTD's schedule, makes both files, refuses them if they look broken (most stops, routes or trips gone, a station
+  missing), and runs the tests that read them.
+- If any of that fails, the build goes on with the live site's current copy, or with the repository's if that is no good either,
+  and leaves a warning on the run.
+- `.github/workflows/schedule.yml` looks once a day whether the live site's files still match RTD's schedule, and starts a normal
+  deploy of `main` (with every check) when they don't.
+
+To remake the repository's copies: `node scripts/refresh-schedule.mjs`.
 
 ## Show me the stop
 

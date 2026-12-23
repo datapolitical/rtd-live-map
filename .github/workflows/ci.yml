@@ -75,6 +75,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      # Fresh stop and station files from RTD's schedule; on any trouble the last good ones stay, with a warning.
+      - run: node scripts/refresh-schedule.mjs
       - run: COMMIT_SHA="$GITHUB_SHA" node scripts/build.mjs
       # The map tiles go into the same dist/ that is checked and then deployed.
       - run: |
