@@ -48,7 +48,7 @@ for ids in buckets.values():
         continue
     lat = sum(float(stops[i]["stop_lat"]) for i in ids) / len(ids)
     lng = sum(float(stops[i]["stop_lon"]) for i in ids) / len(ids)
-    codes = sorted({routes.setdefault(r, len(routes)) * 2 + int(dr) for i in ids for r, dr in serves[i]})
+    codes = sorted({routes.setdefault(r, len(routes)) * 2 + int(dr) for i in ids for r, dr in sorted(serves[i])})  # sorted: the same feed always gives the same file
     groups.append([round(lat * 1e5), round(lng * 1e5), sorted(ids), codes])
 groups.sort(key=lambda g: (g[0], g[1]))
 json.dump({"v": 1, "feed": feed, "routes": sorted(routes, key=routes.get), "groups": groups}, open(out, "w"), separators=(",", ":"))
