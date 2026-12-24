@@ -8,7 +8,7 @@ import { slideBadges, stackOrder, SLIDE_CAP_PX } from "/badge-slide.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createStopPhotoUi, decodePhotoList, photoFor, stopPhotoFor } from "/stop-photos.mjs";
 import { createBoxClock, decodeStationTrips, groupDepartures, listHtml, nextAtStation, pickedBubbleFor, pickedCardHtml, restingHtml, stationDepartures } from "/departures.mjs";
-import { stopCardHtml, stopDepartures } from "/stops.mjs";
+import { decodeStops, stopCardHtml, stopDepartures } from "/stops.mjs";
 import { createRelay, hasPosition, parseFrame, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { targetFromDirectionName } from "/freeride.mjs";
@@ -635,7 +635,8 @@ const mapHubStrip = document.getElementById("map-hub-strip");
 // at Union Station or Civic Center the box lists departures.
 const DEPARTURE_HUBS = new Set(["union", "civic"]);
 const boxClock = createBoxClock();
-let stopPick = null; // a stop found by the search, while its card is open or waits behind a bus's: { place, stops, message, departures, late }
+let stopPick = null; // a stop found by the search or picked on a bus's card, while its card is open or waits behind a bus's: { place, stops, message, departures, late }
+let stopsFile = null; // /stops.json, decoded (loadStopsFile)
 const depState = { at: new Map(), directory: null, loading: false, feed: null, message: null, hub: null, picked: null, unknown: 0, groups: new Map() };
 let personAcc = null;
 
@@ -865,7 +866,7 @@ function stopsListHtml(upcoming) {
       return `<button type="button" class="${classes.join(" ")}" data-stop-seq="${t.stopSequence}">
           <span class="vehicle-card-stop-name">${hubEscape(t.stopName || "Unnamed stop")}</span>
           <span class="vehicle-card-stop-time">${clockTime(t.eta)}</span>
-        </button>`;
+        </button>${t.stopSequence === stopView.selectedSeq && stopsFile?.byStop.has(t.stopId) ? '<button type="button" class="vehicle-card-stop-all" data-open-stop>All arrivals here ›</button>' : ""}`;
     })
     .join("");
   // A picked stop with a photo gets "Show me the stop" beside "Back to bus" (no position or nearby-stop rule); the label
@@ -1205,7 +1206,8 @@ function scrollStopRowIntoView(seq) {
   const row = list?.querySelector(`[data-stop-seq="${seq}"]`);
   if (!list || !row) return;
   const rowTop = row.offsetTop - list.offsetTop;
-  const rowBottom = rowTop + row.offsetHeight;
+  const last = list.querySelector("[data-open-stop]") ?? row; // the picked stop's button, under its row
+  const rowBottom = last.offsetTop - list.offsetTop + last.offsetHeight;
   if (rowTop < list.scrollTop) list.scrollTop = rowTop;
   else if (rowBottom > list.scrollTop + list.clientHeight) list.scrollTop = rowBottom - list.clientHeight;
 }
@@ -1214,6 +1216,8 @@ function scrollStopRowIntoView(seq) {
 // in to street level if the map is further out than that. Leaves the map
 // alone when the stop is already in plain view.
 const STOP_FOCUS_MIN_ZOOM = 15;
+let stopFlight = null; // the zoom of the flight to a stop that is under way
+map.on("moveend", () => { stopFlight = null; });
 function focusStopOnMap(stop) {
   if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
   const size = map.getSize();
@@ -1222,12 +1226,14 @@ function focusStopOnMap(stop) {
   const at = map.latLngToContainerPoint([stop.lat, stop.lng]);
   const margin = FOLLOW_MARGIN_PX;
   const inView = at.x > margin && at.x < size.x - margin && at.y > margin / 2 && at.y < openBottom - margin / 2;
-  if (inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
-  const zoom = Math.max(map.getZoom(), STOP_FOCUS_MIN_ZOOM);
+  // While the map is on its way to another stop, what is in view now will not be when it gets there.
+  if (stopFlight === null && inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
+  const zoom = Math.max(stopFlight ?? map.getZoom(), STOP_FOCUS_MIN_ZOOM);
   const target = L.point(size.x / 2, openBottom / 2);
   const offset = target.subtract(size.divideBy(2));
   const center = map.unproject(map.project([stop.lat, stop.lng], zoom).subtract(offset), zoom);
   map.flyTo(center, zoom, { duration: 0.6 });
+  stopFlight = zoom; // last: starting a flight ends any other move, which says "moveend"
 }
 
 function backToBus() {
@@ -1254,6 +1260,23 @@ function pickStop(seq, { fromMap = false } = {}) {
   scrollStopRowIntoView(seq);
   followSelected = false;
   focusStopOnMap(stop);
+  if (!stopsFile) {
+    loadStopsFile().then(() => { // the button under the row needs to know the stop
+      if (stopView.selectedSeq !== seq || !stopsListEl()) return;
+      renderStopsList();
+      scrollStopRowIntoView(seq);
+      focusStopOnMap(stop); // the card may be taller now
+    });
+  }
+}
+
+// From a bus's stop to everything coming there: the stop's own card, the same one the search opens.
+function openPickedStop() {
+  const stop = stopView.upcoming.find((t) => t.stopSequence === stopView.selectedSeq);
+  const place = stop && stopsFile?.byStop.get(stop.stopId);
+  if (!place) return;
+  findUi?.clearFilter({ restore: false }); // the stop's buses are of every route
+  openStop(place, stopsFile);
 }
 
 cardBodyEl.addEventListener("click", (event) => {
@@ -1265,6 +1288,10 @@ cardBodyEl.addEventListener("click", (event) => {
   }
   if (event.target.closest("[data-back-to-bus]")) {
     backToBus();
+    return;
+  }
+  if (event.target.closest("[data-open-stop]")) {
+    openPickedStop();
     return;
   }
   const row = event.target.closest("[data-stop-seq]");
@@ -2637,12 +2664,25 @@ function syncDepartures() {
 // --- A stop found by the search (stops.mjs) --------------------------------------
 //
 // Its card lists what comes next, its buses on the map carry their minutes to it, and a ring marks the spot. None of it
-// needs the person's position. It stays until its close button, a route or a departure is picked, or another stop is found;
+// needs the person's position; also reached from a stop picked on a bus's card. It stays until its close button, a route or a departure is picked, or another stop is found;
 // while a bus's card is open the stop's card waits behind it.
 let stopFeed = null;
 const stopCardEl = document.getElementById("stop-card");
 const stopMarkLayer = L.layerGroup().addTo(map);
 const STOP_WAIT_MS = 12_000; // no answer from the relay for this long: say so instead of "Loading"
+
+// /stops.json, decoded, or null when it cannot be had now (the next call tries again). Fetched once, when somebody types in
+// the search box or picks a stop on a bus's card.
+let stopsFileLoading = null;
+function loadStopsFile() {
+  if (stopsFile) return Promise.resolve(stopsFile);
+  stopsFileLoading ??= fetch("/stops.json")
+    .then((response) => (response.ok ? response.json() : null))
+    .then(decodeStops)
+    .catch(() => null)
+    .then((file) => { stopsFile = file; stopsFileLoading = null; return file; });
+  return stopsFileLoading;
+}
 
 function openStop(place, stops) {
   closeCard();
@@ -2910,6 +2950,7 @@ const findHost = {
   setFilter: setRouteFilter,
   paint: paintVehicles,
   openVehicle: openVehicleFromFind,
+  loadStops: loadStopsFile,
   openStop,
   selectedVehicle: () => (selected && markers.get(selected.key)?._vehicle) || null,
   cardLineDrawn: () => !cardEl.hidden && tripStopLayer.getLayers().length > 0,

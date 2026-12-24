@@ -7,7 +7,7 @@ import { decodeStops, searchStops, stopCardHtml, stopDepartures, stopRowHtml, st
 // 130-131: the E line, nobody may board at 20.
 const FILE = {
   v: 1, feed: "f", routes: ["15", "101E"], heads: ["Union Station", "Aurora <b>", "E-Line RidgeGate"], names: ["E Colfax Ave & Broadway", "Broadway Station", "Main St & 1st Ave"], dirs: ["", "eastbound", "westbound"],
-  places: [[0, 1, 3974000, -10498700, ["20001"], [0]], [0, 2, 3974020, -10498700, ["20002"], [0]], [1, 0, 3970000, -10499000, ["30", "40"], [0, 1]], [2, 0, 4000000, -10500000, ["50005"], [0]]],
+  places: [[0, 1, 3974000, -10498700, ["20001"], [0]], [0, 2, 3974020, -10498700, ["20002"], [0]], [1, 0, 3970000, -10499000, ["30", "40"], [0, 1], ["Gate A", "Track 2"]], [2, 0, 4000000, -10500000, ["50005"], [0]]],
   patterns: [[0, 0, "40", []], [0, 1, "30", []], [1, 2, "99", ["20001"]]],
   trips: [100, 10, 0, 1, 10, 1, 11, 2, 2]
 };
@@ -64,6 +64,16 @@ test("what comes next: soonest first, with its own destination, and only what ca
   assert.deepEqual(both.map((d) => [d.stop, d.seconds]), [["20002", 60]], "a bus calling at two stops of a station is one bus");
 });
 
+test("at a station: where each one leaves from, and a line for each gate", () => {
+  const list = due("30", { 30: { times: [["130", NOW + 60, "101E"], ["131", NOW + 900, "101E"]] }, 40: { times: [["113", NOW + 90, "15"], ["131", NOW + 600, "101E"]] } }, { liveTrips: new Set(["113"]) });
+  assert.deepEqual(list.map((d) => [d.trip, d.gate]), [["130", "Gate A"], ["113", "Track 2"], ["131", "Track 2"]]);
+  const html = stopCardHtml(at("30"), list, look);
+  assert.equal(html.match(/class="dep-row"/g).length, 3, "the E line leaves from two places: two lines");
+  assert.match(html, /RidgeGate<\/span><span class="dep-gate">Gate A</);
+  assert.match(html, /aria-label="15 to Aurora &lt;b&gt;, Track 2, 2m: show the vehicle"/);
+  assert.doesNotMatch(stopCardHtml(at("20001"), due("20001", { 20001: { times: [["110", NOW + 20, "15"]] } }), look), /dep-gate/, "a stop on the street has none");
+});
+
 test("nothing to trust: an old message, or a file older than RTD's schedule", () => {
   assert.equal(stopDepartures({ stops, place: at("20001"), message: message({}), nowMs: (NOW + 60) * 1000 }), null);
   assert.equal(stopDepartures({ stops, place: at("20001"), message: null, nowMs: NOW * 1000 }), null);
@@ -94,5 +104,10 @@ test("the real file: every place has a name, a number and a route; Colfax & Broa
   assert.ok(real.runs.length > 1000 && real.runs.every(([a, b, what], i) => a <= b && what && (i === 0 || a > real.runs[i - 1][1])));
   assert.equal(searchStops(real, "colfax & broadway station", { lat: 39.74, lng: -104.99 })[0].place.name, "Colfax & Broadway Station");
   assert.equal(searchStops(real, "union station", { lat: 39.6, lng: -104.9 })[0].place.name, "Union Station");
+  const union = searchStops(real, "union station", { lat: 39.75, lng: -105 })[0].place;
+  const gates = JSON.parse(readFileSync(new URL("../public/station-trips.json", import.meta.url), "utf8")).gates;
+  const both = union.ids.filter((id) => gates[id]);
+  assert.ok(both.length >= 10);
+  for (const id of both) assert.equal(union.where.get(id).split(" ")[1], gates[id].split(" ").at(-1), `stop ${id}: the gate the station's own box shows`);
   assert.equal(searchStops(real, "10007")[0].place.name, "W 100th Ave & Pecos St");
 });

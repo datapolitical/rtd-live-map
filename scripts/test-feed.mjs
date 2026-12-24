@@ -13,7 +13,7 @@ export const row = ({ id, route = "15", trip = "", lat, lng, at = nowS() - 5 }) 
 
 export const snap = (seq, rows) => ({ v: 2, kind: "snapshot", seq, at: Date.now(), vehicles: { at: nowS() - 2, list: rows, uncertain: [] } });
 
-const tripReply = (tripId) => ({ type: "trip", tripId, at: Date.now(), stops: [{ stopId: "s1", stopName: `Stop for ${tripId}`, stopSequence: 1, status: null, predictedArrival: Date.now() + 300_000, predictedDeparture: null, scheduledArrival: Date.now() + 300_000, scheduledDeparture: null, lat: 39.62, lng: -104.98 }] });
+const tripReply = (tripId, stops) => ({ type: "trip", tripId, at: Date.now(), stops: stops ?? [{ stopId: "s1", stopName: `Stop for ${tripId}`, stopSequence: 1, status: null, predictedArrival: Date.now() + 300_000, predictedDeparture: null, scheduledArrival: Date.now() + 300_000, scheduledDeparture: null, lat: 39.62, lng: -104.98 }] });
 
 // Vehicles inside the catchment polygons of the two downtown stations (HUBS in public/map.js), a few at each, plus one
 // well away from both. The station bar draws a station's half only while a vehicle is assigned there.
@@ -35,7 +35,8 @@ export const openRows = () => [...stationRows(), ...OPEN_POINTS.map(([id, route,
 // Three stops, for a check that needs a trip's line on the map.
 export const lineStops = (tripId) => [[39.7480, -104.9870], [39.7420, -104.9930], [39.7340, -104.9960]].map(([lat, lng], i) => ({ ...tripReply(tripId).stops[0], stopId: `s${i + 1}`, stopName: `Stop ${i + 1} for ${tripId}`, stopSequence: i + 1, lat, lng }));
 
-// Answers the page's socket with a fresh snapshot on every connection and every 5 s, and trip requests with one stop (or makeStops(tripId)).
+// Answers the page's socket with a fresh snapshot on every connection and every 5 s, and trip requests with one stop, or what
+// makeStops(tripId) gives, in the relay's form (null: the one stop).
 export async function useFixedFeed(context, page, makeRows = stationRows, { makeStops = null } = {}) {
   await context.route("**/live/snapshot*", (route) => route.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
   let seq = 0;
@@ -44,7 +45,7 @@ export async function useFixedFeed(context, page, makeRows = stationRows, { make
     ws.onMessage((raw) => {
       let message = null;
       try { message = JSON.parse(String(raw)); } catch { return; }
-      if (message && message.type === "trip") ws.send(JSON.stringify({ ...tripReply(message.tripId), ...(makeStops ? { stops: makeStops(message.tripId) } : {}) }));
+      if (message && message.type === "trip") ws.send(JSON.stringify(tripReply(message.tripId, makeStops?.(message.tripId))));
     });
     setTimeout(send, 50);
     const timer = setInterval(send, 5000);
