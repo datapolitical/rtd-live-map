@@ -54,7 +54,8 @@ async function open(width, stations, n, scheme = "dark", height = 800) {
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror: " + String(e.message).slice(0, 200)));
   // These checks read open boxes for longer than the 15 s fold; a touch every 4 s keeps them open, as a hand on the map would.
-  await page.addInitScript(() => setInterval(() => document.getElementById("map-hub-strip")?.dispatchEvent(new Event("pointerdown", { bubbles: true })), 4000));
+  // It must not bubble: a touch outside the search panel closes the panel.
+  await page.addInitScript(() => setInterval(() => document.getElementById("map-hub-strip")?.dispatchEvent(new Event("pointerdown", { bubbles: false })), 4000));
   await useFixedFeed(context, page, feed(STATIONS[stations], () => state.n));
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });

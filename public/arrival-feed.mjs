@@ -18,14 +18,15 @@ export function createArrivalFeed({ url, parse, onMessage, WebSocketImpl = globa
   };
   const open = () => {
     if (!wanted || socket || typeof WebSocketImpl !== "function") return;
-    socket = new WebSocketImpl(url);
+    const mine = (socket = new WebSocketImpl(url));
     socket.binaryType = "blob";
-    socket.addEventListener("open", () => { delay = RECONNECT_MIN_MS; send(); });
+    socket.addEventListener("open", () => { if (socket !== mine) return; delay = RECONNECT_MIN_MS; send(); });
     socket.addEventListener("message", async (event) => {
       const message = await parse(event.data);
-      if (message?.kind === "stops") onMessage({ ...message, receivedAt: Date.now() });
+      if (socket === mine && message?.kind === "stops") onMessage({ ...message, receivedAt: Date.now() });
     });
     const gone = () => {
+      if (socket !== mine) return; // stopped, and perhaps started again since: the old socket's close says nothing about the new one
       socket = null;
       if (!wanted) return;
       clearTimeout(timer);
@@ -33,7 +34,7 @@ export function createArrivalFeed({ url, parse, onMessage, WebSocketImpl = globa
       delay = Math.min(delay * 2, RECONNECT_MAX_MS);
     };
     socket.addEventListener("close", gone);
-    socket.addEventListener("error", () => { try { socket?.close(); } catch { /* closing anyway */ } });
+    socket.addEventListener("error", () => { try { mine.close(); } catch { /* closing anyway */ } });
   };
 
   return {

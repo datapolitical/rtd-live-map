@@ -102,7 +102,7 @@
         id="map-find-toggle"
         aria-expanded="false"
         aria-controls="map-find-panel"
-        aria-label="Find a route or bus"
+        aria-label="Find a route, stop or bus"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.25"></circle><path d="M15.2 15.2L21 21"></path></svg>
       </button>
@@ -112,8 +112,8 @@
           type="text"
           id="map-find-input"
           class="map-find-input"
-          aria-label="Route or bus number"
-          placeholder="Route, name or bus number"
+          aria-label="Route, stop or bus number"
+          placeholder="Route, stop or bus number"
           enterkeyhint="search"
           autocomplete="off"
           autocorrect="off"
@@ -130,6 +130,11 @@
     <div class="departure-card" id="departure-card" hidden>
       <div class="dep-card-body"></div>
       <button type="button" class="vehicle-card-close" id="departure-card-close" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="departure-card stop-card" id="stop-card" role="group" aria-label="Arrivals at a stop" hidden>
+      <div class="stop-card-body"></div>
+      <button type="button" class="vehicle-card-close" id="stop-card-close" aria-label="Close">&times;</button>
     </div>
 
     <div class="vehicle-card" id="vehicle-card" hidden>

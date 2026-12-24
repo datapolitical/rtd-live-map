@@ -1,14 +1,16 @@
-// Find a route or a bus: what the search box behind the magnifying-glass button does with what it is typed.
+// Find a route, a stop or a bus: what the search box behind the magnifying-glass button does with what it is typed.
 // Pure functions (no DOM, no Leaflet, no network) so Node's tests run them; find-ui.mjs is the glue.
 // Everything searched is already in the page: the vehicles the relay listed and the relay's route
 // table (display.mjs, routeNamesFrom). The page works nothing out about the network here: it only
 // matches, ranks, counts and words what it was given.
 import { ROUTE_COLOURS } from "./routes.mjs";
 import { OLD_DATA_S } from "./live-status.mjs";
+import { stopRowHtml } from "./stops.mjs";
 import { DEFAULT_COLOUR, displayRouteId, hubEscape, inferredRouteOf, isRail, routeColours, routeLongName } from "./display.mjs";
 
 export const MAX_ROWS = 6; // results shown at once
 export const MIN_BUS_ROWS = 2; // kept for buses when both kinds match, so a route never crowds them out
+export const MIN_STOP_ROWS = 3; // and for stops
 export const MAX_TRIPS = 4; // trips asked for to draw one route's line (one per direction and headsign)
 
 const norm = (value) => String(value ?? "").trim().toLowerCase();
@@ -148,24 +150,26 @@ export function searchBuses(vehicles, query, names = new Map(), colours = ROUTE_
 // --- Results ------------------------------------------------------------------------
 
 /**
- * What the box shows for `query`: routes first, then buses by fleet number, at most `limit` rows in all.
+ * What the box shows for `query`: routes first, then buses by fleet number, then stops (`stops`, already ranked by
+ * stops.mjs, searchStops), at most `limit` rows in all.
  * When both kinds match, at least MIN_BUS_ROWS go to buses (a route id is often also a fleet-number
  * prefix: 15 is a route and the start of 1500). `counted` says which vehicles count as out (the page's
  * garage options); `vehicles` is everything the relay lists, since a bus can be picked wherever it is.
  */
-export function findResults({ query, names, vehicles, counted = () => true, colours = ROUTE_COLOURS, limit = MAX_ROWS }) {
+export function findResults({ query, names, vehicles, stops = [], counted = () => true, colours = ROUTE_COLOURS, limit = MAX_ROWS }) {
   const catalog = buildCatalog(names, vehicles.filter(counted), colours);
   const routes = searchRoutes(catalog, query);
   const buses = searchBuses(vehicles, query, names, colours);
-  const routeTake = Math.min(routes.length, limit - Math.min(buses.length, MIN_BUS_ROWS));
-  const busTake = Math.min(buses.length, limit - routeTake);
-  const rows = [...routes.slice(0, routeTake), ...buses.slice(0, busTake)];
+  const stopKeep = Math.min(stops.length, MIN_STOP_ROWS);
+  const routeTake = Math.min(routes.length, limit - Math.min(buses.length, MIN_BUS_ROWS) - stopKeep);
+  const busTake = Math.min(buses.length, limit - routeTake - stopKeep);
+  const rows = [...routes.slice(0, routeTake), ...buses.slice(0, busTake), ...stops.slice(0, limit - routeTake - busTake)];
   return { rows, catalog, noMatch: rows.length === 0 };
 }
 
 /** What Enter picks: the first row that can be picked (a route with no vehicle out cannot). */
 export function firstPickable(rows) {
-  return rows.find((row) => row.type === "bus" || row.pickable) ?? null;
+  return rows.find((row) => row.type !== "route" || row.pickable) ?? null;
 }
 
 /** How many of `vehicles` carry one of `ids` and count as out. */
@@ -209,10 +213,13 @@ function routeRowHtml(row, live, colours) {
   return `<li><button type="button" class="map-find-row map-find-route${row.pickable ? "" : " is-empty"}" data-find="route" data-route="${hubEscape(row.id)}"${disabled}>${badgeHtml(row.label, groupColours(row.group, colours))}<span class="map-find-name">${hubEscape(row.longName)}</span><span class="map-find-count">${hubEscape(outWords(row.count, live))}</span></button></li>`;
 }
 
-/** The results as HTML. Every label that came from the feed is escaped here. */
-export function resultsHtml(result, { live = false, colours = ROUTE_COLOURS } = {}) {
-  if (result.noMatch) return '<p class="map-find-none">No route or bus matches</p>';
-  return `<ul class="map-find-list">${result.rows.map((row) => (row.type === "route" ? routeRowHtml(row, live, colours) : busRowHtml(row, colours))).join("")}</ul>`;
+const rowHtml = (row, live, colours) =>
+  row.type === "route" ? routeRowHtml(row, live, colours) : row.type === "stop" ? stopRowHtml(row) : busRowHtml(row, colours);
+
+/** The results as HTML. Every label that came from the feed is escaped here. `loading`: the stops are still on their way. */
+export function resultsHtml(result, { live = false, loading = false, colours = ROUTE_COLOURS } = {}) {
+  if (result.noMatch) return `<p class="map-find-none">${loading ? "Looking up stops…" : "No route, stop or bus matches"}</p>`;
+  return `<ul class="map-find-list">${result.rows.map((row) => rowHtml(row, live, colours)).join("")}</ul>`;
 }
 
 // --- The route's line ------------------------------------------------------------------

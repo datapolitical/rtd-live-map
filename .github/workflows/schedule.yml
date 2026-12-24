@@ -7,7 +7,7 @@ on:
     - cron: "23 10 * * *"
   workflow_dispatch:
   pull_request:
-    paths: ["scripts/refresh-schedule.mjs", "scripts/make-near-stops.py", "scripts/make-station-trips.py", ".github/workflows/schedule.yml"]
+    paths: ["scripts/refresh-schedule.mjs", "scripts/make-near-stops.py", "scripts/make-station-trips.py", "scripts/make-stops.py", ".github/workflows/schedule.yml"]
 
 permissions:
   contents: read

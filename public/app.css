@@ -2278,3 +2278,73 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
   font-size: 24px;
   font-weight: 800;
 }
+
+/* A stop found by the search: its row in the results, its card, and what comes next there (the departures' own lines). */
+.map-find-stop {
+  min-height: 48px;
+}
+
+.map-find-stop-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin: 0 7px;
+  border: 3px solid var(--text-bright);
+  border-radius: 50%;
+}
+
+.map-find-stop-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.map-find-stop-text .map-find-name {
+  flex: none;
+}
+
+.map-find-stop-text .map-find-sub {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stop-card-body {
+  box-sizing: border-box;
+  max-height: min(46dvh, 380px);
+  padding: 10px 12px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.stop-card-head {
+  display: flex;
+  flex-direction: column;
+  min-height: 36px;
+  padding-right: 36px;
+}
+
+.stop-card-name {
+  color: var(--text-bright);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.stop-card-sub {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.stop-card-note {
+  margin: 0;
+  padding: 10px 0;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.stop-card div.dep-row {
+  cursor: default;
+}
