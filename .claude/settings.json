@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "mcp__claude-code-remote__confirm_repository_trust",
+      "mcp__claude-code-remote__request_computer_folder"
+    ]
+  }
+}
