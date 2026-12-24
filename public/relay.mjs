@@ -199,7 +199,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   let incompatible = false;
   let socketStateSeen = false; // a state from the socket was applied: an HTTP snapshot can no longer be newer
   let startedAt = Date.now(); // when the current socket was started
-  const wantedTrips = new Set();
+  const wantedTrips = new Map(); // tripId -> the owners that still want it (the open card, the search's route lines)
 
   // Queue work behind the frames already queued. A failure costs only that task: it is reported and
   // the chain carries on (one rejected promise must not skip every later frame).
@@ -262,7 +262,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
       onConnection(false);
       if (!closedByPage) { retryTimer = setTimer(connect, retryMs); retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS); }
     });
-    ws.addEventListener("open", () => { if (mine !== generation) return; onConnection(true); for (const id of wantedTrips) send(id); });
+    ws.addEventListener("open", () => { if (mine !== generation) return; onConnection(true); for (const id of wantedTrips.keys()) send(id); });
     return mine;
   }
 
@@ -323,9 +323,22 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   }
 
   return {
-    /** Ask for a trip's stops; answered through onTrip, re-asked after a reconnect while wanted. */
-    requestTrip(tripId) { wantedTrips.add(tripId); send(tripId); },
-    forgetTrip(tripId) { wantedTrips.delete(tripId); },
+    /**
+     * Ask for a trip's stops; answered through onTrip, re-asked after a reconnect while any owner still wants it.
+     * Each owner (the open card, the search's route lines) forgets only its own want.
+     */
+    requestTrip(tripId, owner = "") {
+      let owners = wantedTrips.get(tripId);
+      if (!owners) wantedTrips.set(tripId, (owners = new Set()));
+      owners.add(owner);
+      send(tripId);
+    },
+    forgetTrip(tripId, owner = "") {
+      const owners = wantedTrips.get(tripId);
+      if (!owners) return;
+      owners.delete(owner);
+      if (!owners.size) wantedTrips.delete(tripId);
+    },
     /** Close for good until reopen() (a hidden page costs the relay nothing). */
     close() { closedByPage = true; clearTimeout(retryTimer); try { socket?.close(); } catch { /* already closed */ } },
     /**

@@ -1128,6 +1128,7 @@ function stopsListEl() {
 
 function resetStopView() {
   if (stopView.refreshTimer) clearInterval(stopView.refreshTimer);
+  if (stopView.tripId) relay.forgetTrip(stopView.tripId, "card"); // the card no longer needs it; the search's lines may
   stopView.tripId = "";
   stopView.upcoming = [];
   stopView.all = [];
@@ -1307,7 +1308,7 @@ function loadStopsIntoCard(tripId) {
   if (!tripKey) return;
   const cached = tripStopsCache.get(tripKey);
   if (cached && Date.now() - cached.createdAt < TRIP_STOPS_REFRESH_MS - 1000) return;
-  relay.requestTrip(tripKey);
+  relay.requestTrip(tripKey, "card");
 }
 
 function onTripReply(tripKey, result) {
@@ -1409,7 +1410,7 @@ function markerIcon(color, textColor, bearing, label, positionUncertain, freeRid
     <div class="vehicle-marker-wrap${positionUncertain ? " vehicle-uncertain" : ""}${!label ? " vehicle-unassigned" : ""}${guessed ? " vehicle-inferred" : ""}${direction ? ` vehicle-direction-${direction}` : ""}" style="--vehicle-color:${color}">
       <div class="vehicle-badge-shell">
         ${direction ? '<span class="vehicle-direction-bulge" aria-hidden="true"></span>' : ""}
-        <div class="vehicle-badge" style="background:${color};color:${textColor}">${label || ""}</div>
+        <div class="vehicle-badge" style="background:${color};color:${textColor}">${hubEscape(label || "")}</div>
       </div>
     </div>
   `;
@@ -2983,8 +2984,8 @@ const findHost = {
   selectedVehicle: () => (selected && markers.get(selected.key)?._vehicle) || null,
   cardLineDrawn: () => !cardEl.hidden && tripStopLayer.getLayers().length > 0,
   cachedStops: (tripId) => tripStopsCache.get(String(tripId))?.times ?? null,
-  requestTrip: (tripId) => relay.requestTrip(String(tripId)),
-  forgetTrip: (tripId) => relay.forgetTrip(String(tripId)),
+  requestTrip: (tripId) => relay.requestTrip(String(tripId), "find"),
+  forgetTrip: (tripId) => relay.forgetTrip(String(tripId), "find"),
   panelOpen: () => !findPanel.hidden,
   closePanel: () => {
     setFindOpen(false);
