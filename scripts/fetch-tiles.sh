@@ -31,16 +31,6 @@ else version="$(sha256sum "$tmp/tiles.tar" | cut -c1-10)"; fi
 mkdir -p "$dist/tiles/img/$version"
 for style in light dark; do [ -d "$dist/tiles/img/$style" ] && mv "$dist/tiles/img/$style" "$dist/tiles/img/$version/$style"; done
 printf '%s' "$version" > "$dist/tiles/version.txt"
-# Test tiles for the page /dark-options (the tile-variants workflow): /tiles/variants/<id>/<z>/<x>/<y>.webp. Optional.
-if gh release download tiles --pattern variants.tar --dir "$tmp" 2>/dev/null; then
-  mkdir -p "$dist/tiles/variants"
-  tar -xf "$tmp/variants.tar" -C "$dist/tiles/variants"
-fi
-# The tuner page /dark-tuner (the tuner-data workflow): vector data, MapLibre and fonts under /tuner-data/. Optional.
-if gh release download tiles --pattern tuner-data.tar --dir "$tmp" 2>/dev/null; then
-  mkdir -p "$dist/tuner-data"
-  tar -xf "$tmp/tuner-data.tar" -C "$dist/tuner-data"
-fi
 rm -rf "$tmp"
 if [ -n "$wide" ]; then echo "wide set (zoom 9-11) overlaid"; fi
 if [ -n "$t17" ]; then echo "zoom 17 overlaid"; fi

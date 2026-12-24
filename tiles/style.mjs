@@ -21,8 +21,8 @@ export const PALETTES = {
     place: "#444444", neighbourhood: "#7d7d7d", poi: "#5a4a6e", waterLabel: "#4d80c7", parkLabel: "#2f7a3a", stationLabel: "#2145c4", station: "#6b6bc4",
     stop: "#555a63", stopLine: "#ffffff"
   },
-  // The dark map as it was drawn before its settings were chosen: the 100% of the sliders on /dark-tuner and of the
-  // options on /dark-options (tuner.mjs and variants.mjs take their percentages of this palette). Not drawn on the map.
+  // The dark map as it was drawn before its settings were chosen. Not drawn on the map itself: PALETTES.dark below
+  // is this palette with the chosen changes on top.
   // Black land, mid-tone streets (never brighter than the labels) so the vehicle markers and their white text
   // are the brightest things on the screen. Hierarchy by width and lightness: local cool gray, collector lighter,
   // arterials warm gray and wider, highways muted amber and widest. Casings are the land colour. White-ish labels
@@ -43,10 +43,10 @@ export const PALETTES = {
   }
 };
 
-// The dark map that is drawn: the baseline with the settings chosen on /dark-tuner (CHOSEN in tuner.mjs: main streets 44%,
+// The dark map that is drawn: the baseline with the settings chosen on the dark map tuner (since removed; main streets 44%,
 // side streets 76%, highways 50%, road colour 48%, parks and water 120%, rail 75%, bus stops 100%, street names 83%,
-// street name size 87%, buildings and land 95%). These values are what settingsToPalette(CHOSEN) gives, written out here
-// because tuner.mjs imports this file; test/tuner.test.mjs checks that the two are equal, layer by layer.
+// street name size 87%, buildings and land 95%, each a percentage of the baseline's brightness or saturation). The
+// resulting colours are written out below.
 PALETTES.dark = {
   ...PALETTES.darkBaseline,
   park: "#12321c", wild: "#0d2314", water: "#102943",
