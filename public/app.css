@@ -2392,9 +2392,10 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
   stroke: var(--muted);
 }
 
+/* About four lines, the next one cut off so it is plain that the list goes on: the map keeps most of the screen. */
 .stop-card-body {
   box-sizing: border-box;
-  max-height: min(46dvh, 380px);
+  max-height: min(37dvh, 296px);
   padding: 10px 12px 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2405,7 +2406,7 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
   display: flex;
   flex-direction: column;
   min-height: 36px;
-  padding-right: 80px;
+  padding: 0 80px 6px 0;
 }
 
 .stop-card-name {
