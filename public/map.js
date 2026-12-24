@@ -2334,7 +2334,7 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); setTimeout(() => { syncArrivals(); updateAtStation(); }, 800); }
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); setTimeout(() => { syncArrivals(); updateAtStation(); syncDepartures(); }, 800); } // syncDepartures: the location may have come first
   applyArrivalBubbles();
 }
 
