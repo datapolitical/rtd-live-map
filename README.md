@@ -205,8 +205,6 @@ shows its plain background.
   three sets, zoom 9-17, from the same build); checks and test pages use the date in `tiles/DATA_DATE` while Protomaps still
   has it, and the newest after that. The new tiles go live with the next deploy. On pull requests that touch `tiles/`, the workflow only draws a few dozen
   tiles beside OpenStreetMap's for a look at the style (artifact `compare`).
-- `/styles.html` lets you pick a base map (OSM, ours light, ours dark) and times its first
-  screen on the device, cold and warm.
 
 The custom domain (live.chrisfnicholson.com) is added in the Cloudflare dashboard.
 
@@ -215,17 +213,10 @@ The custom domain (live.chrisfnicholson.com) is added in the Cloudflare dashboar
 Vehicle and stop data are RTD's. Map tiles and the yard outlines are
 OpenStreetMap contributors'. Route colours are from RTD's published GTFS.
 
-## Dark map tuner
+## License
 
-`/dark-tuner` (a test page, not linked from the map) draws the dark map live in the browser with MapLibre, from a small
-extract of central Denver, using the very style code that draws the tiles (`tiles/style.mjs`; the build copies it, with
-`tiles/tuner.mjs`, to `/tile-style/`). Sliders and presets change the palette at once; the live vehicles sit on top. The
-extract, MapLibre's CSP build and the fonts' glyph files are made by the `tuner-data` workflow into the release asset
-`tuner-data.tar`, which `scripts/fetch-tiles.sh` puts under `/tuner-data/` in the deploy; only this page loads them.
-
-The dark map that is drawn (`PALETTES.dark`) is the settings chosen on this page, the preset **Chosen** (`CHOSEN` in
-`tiles/tuner.mjs`). The 100% of every slider, and of every option on `/dark-options`, is the dark map as it was drawn before
-those settings were chosen, kept as `PALETTES.darkBaseline`; the preset **Before** is every slider at 100%, and the Compare
-button shows it while held. So a link such as `#m=44&s=76&h=50&c=48&p=120&r=75&b=100&n=83&z=87&l=95` still draws the same map,
-and the chosen settings are never applied twice. `test/tuner.test.mjs` checks that `PALETTES.dark` equals what the tuner makes
-of `CHOSEN`, layer by layer. After a change to the dark palette, run the `tiles` workflow to redraw the tiles.
+The code is under the MIT license (see `LICENSE`). The map data is OpenStreetMap contributors' under the
+[ODbL](https://opendatacommons.org/licenses/odbl/). The stop photos are from Mapillary under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Vehicle and schedule data are RTD's. The libraries
+bundled in `public/vendor/` keep their own licenses: Leaflet (BSD-2-Clause), PMTiles (BSD-3-Clause) and the Noto Sans
+font (SIL Open Font License 1.1, `public/vendor/fonts/OFL.txt`).

@@ -45,7 +45,7 @@ test("a build is there when its first bytes are a PMTiles file's; a server in tr
 
 test("the workflows ask the script, and the monthly run gives all three sets of tiles one date", () => {
   const read = (name) => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
-  for (const name of ["tiles", "tiles-17", "tiles-wide", "tile-variants", "tuner-data"]) {
+  for (const name of ["tiles", "tiles-17", "tiles-wide"]) {
     assert.match(read(name), /node scripts\/tile-date\.mjs/, name);
     assert.doesNotMatch(read(name), /cat tiles\/DATA_DATE/, name);
   }

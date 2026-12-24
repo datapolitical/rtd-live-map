@@ -14,7 +14,6 @@ import sharp from "sharp";
 import { PMTiles } from "pmtiles";
 import { makeStyle } from "./style.mjs";
 import { addLabelLayers } from "./smooth-labels.mjs";
-import { variantPalette } from "./variants.mjs";
 import { wideDarkPalette, WIDE_DARK_LAND as WIDE_VARIANTS } from "./make-wide.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -142,8 +141,7 @@ async function renderCombo(styleName, dpr = DPR) {
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror", e.message));
   await page.goto(origin + "/");
-  // "var-<id>" is a dark-map variant (tiles/variants.mjs): the dark style with a changed palette.
-  const variant = styleName.startsWith("var-") ? variantPalette(styleName.slice(4)) : styleName === "dark" ? wideDark : null;
+  const variant = styleName === "dark" ? wideDark : null;
   const style = makeStyle(variant ? "dark" : styleName, { palette: variant || undefined, tilesUrl: `${origin}/tiles/{z}/{x}/{y}.mvt`, glyphsUrl: `${origin}/fonts/{fontstack}/{range}.pbf`, stopsUrl: `${origin}/stops.json`, smoothLabels: SMOOTH_PX > 0, forZoom17: process.env.Z17 === "1", textScale17: Z17_TEXT });
   await page.evaluate(([s, n]) => window.setup(s, n), [style, size]);
   let done = 0;

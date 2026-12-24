@@ -1,14 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PALETTES, makeStyle } from "../tiles/style.mjs";
-import { variantPalette, VARIANTS } from "../tiles/variants.mjs";
 
 const opts = { tilesUrl: "x/{z}/{x}/{y}", glyphsUrl: "x/{fontstack}/{range}", stopsUrl: "x/stops.json" };
 const ids = (style) => style.layers.map((l) => l.id);
 
 test("dark: bus stops are drawn under every name, with a white ring", () => {
-  const styles = [["dark", makeStyle("dark", opts)], ...Object.keys(VARIANTS).map((id) => [`var-${id}`, makeStyle("dark", { ...opts, palette: variantPalette(id) })])];
-  assert.equal(styles.length, 15);
+  const styles = [["dark", makeStyle("dark", opts)]];
   for (const [name, style] of styles) {
     const order = ids(style);
     const stop = order.indexOf("bus-stops");

@@ -35,7 +35,6 @@ test("every local reference in dist exists and none names an unhashed script or 
     const rel = path.relative(dist, file);
     for (const ref of refs(readFileSync(file, "utf8"))) {
       if (!/^(\/(?!\/)|\.\.?\/)/.test(ref)) continue;
-      if (ref.startsWith("/tuner-data/")) { assert.equal(rel, "dark-tuner.html", `${rel} may not use /tuner-data/ (only the tuner page loads the map library)`); continue; } // fetched into dist after the build, on the tuner page only
       const target = ref.startsWith("/") ? path.join(dist, ref) : path.join(path.dirname(file), ref);
       assert.ok(existsSync(target), `${rel} references ${ref}, which is not in dist`);
       checked++;
@@ -114,9 +113,8 @@ test("sw.js is not fingerprinted and is revalidated: phones that hold the old he
   assert.ok(!Object.values(result.files).includes("sw.js") && !Object.keys(result.files).includes("sw.js"));
   const text = readFileSync(path.join(dist, "_headers"), "utf8");
   assert.match(text, /\/sw\.js\n\s+Cache-Control: no-cache/);
-  // Our own tiles are same-origin. The one outside host is OSM's, for the /styles page to measure it beside ours (fetch only: no img-src).
-  assert.doesNotMatch(text, /img-src[^;]*openstreetmap/);
-  assert.match(text, /connect-src[^;]*https:\/\/tile\.openstreetmap\.org/);
+  // Our own tiles are same-origin: no tile host outside the site.
+  assert.doesNotMatch(text, /openstreetmap/);
   assert.match(text, /img-src[^;]*blob:/);
   assert.match(text, /\/tiles\/img\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/);
   assert.match(text, /\/tiles\/pm\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/);
