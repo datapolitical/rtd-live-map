@@ -25,9 +25,19 @@ export const stationRows = () => [
   row({ id: "2600", route: "15", trip: "tfar", lat: 39.70, lng: -104.95 })
 ];
 
-// Answers the page's socket with a fresh snapshot on every connection and every 5 s, and trip requests with one stop.
-// `stopsOf(tripId)` may give a trip its own stops, in the relay's form.
-export async function useFixedFeed(context, page, makeRows = stationRows, { stopsOf = () => null } = {}) {
+// The stations' vehicles plus buses in the open part of the opening view (zoom 14 downtown), clear of the stations, the buttons
+// and each other: three on route 15, so a route picked in the search has buses to fit, a line to draw and one to tap.
+export const OPEN_POINTS = [
+  ["1501", "15", 39.7465, -104.9880], ["1502", "15", 39.7365, -104.9990], ["1503", "15", 39.7330, -104.9900],
+  ["1001", "10", 39.7440, -105.0020], ["1601", "16", 39.7400, -105.0010], ["4301", "43", 39.7490, -104.9900]
+];
+export const openRows = () => [...stationRows(), ...OPEN_POINTS.map(([id, route, lat, lng]) => row({ id, route, trip: `t${id}`, lat, lng }))];
+// Three stops, for a check that needs a trip's line on the map.
+export const lineStops = (tripId) => [[39.7480, -104.9870], [39.7420, -104.9930], [39.7340, -104.9960]].map(([lat, lng], i) => ({ ...tripReply(tripId).stops[0], stopId: `s${i + 1}`, stopName: `Stop ${i + 1} for ${tripId}`, stopSequence: i + 1, lat, lng }));
+
+// Answers the page's socket with a fresh snapshot on every connection and every 5 s, and trip requests with one stop, or what
+// makeStops(tripId) gives, in the relay's form (null: the one stop).
+export async function useFixedFeed(context, page, makeRows = stationRows, { makeStops = null } = {}) {
   await context.route("**/live/snapshot*", (route) => route.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
   let seq = 0;
   await page.routeWebSocket(/\/live\/stream/, (ws) => {
@@ -35,10 +45,11 @@ export async function useFixedFeed(context, page, makeRows = stationRows, { stop
     ws.onMessage((raw) => {
       let message = null;
       try { message = JSON.parse(String(raw)); } catch { return; }
-      if (message && message.type === "trip") ws.send(JSON.stringify(tripReply(message.tripId, stopsOf(message.tripId))));
+      if (message && message.type === "trip") ws.send(JSON.stringify(tripReply(message.tripId, makeStops?.(message.tripId))));
     });
     setTimeout(send, 50);
     const timer = setInterval(send, 5000);
-    ws.onClose(() => clearInterval(timer));
+    // With a handler set, Playwright leaves the answer to it: without this the page's own close() would never finish.
+    ws.onClose((code, reason) => { clearInterval(timer); ws.close({ code, reason }); });
   });
 }

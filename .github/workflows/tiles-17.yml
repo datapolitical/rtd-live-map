@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       data_date:
-        description: "Protomaps build date, YYYYMMDD (blank: the date in tiles/DATA_DATE)"
+        description: "Protomaps build date, YYYYMMDD (blank: the date in tiles/DATA_DATE, or the newest build once that one is gone)"
         required: false
   workflow_call:
     inputs:
@@ -36,9 +36,9 @@ jobs:
       - uses: actions/checkout@v4
       - id: date
         env:
-          D: ${{ inputs.data_date }}
+          WANT: ${{ inputs.data_date || 'pinned' }}
         run: |
-          d="$D"; [ -n "$d" ] || d="$(cat tiles/DATA_DATE)"
+          d="$(node scripts/tile-date.mjs "$WANT")"
           echo "date=$d" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4

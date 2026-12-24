@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       data_date:
-        description: "Protomaps build date, YYYYMMDD (blank: the date in tiles/DATA_DATE)"
+        description: "Protomaps build date, YYYYMMDD (blank: the newest build)"
         required: false
       publish:
         description: "Publish the release when done"
@@ -40,10 +40,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: date
+        # Tiles that are published come from the newest build; a pull request's look at the style keeps to the date in
+        # tiles/DATA_DATE while Protomaps still has it (scripts/tile-date.mjs).
+        env:
+          WANT: ${{ github.event.inputs.data_date || (github.event_name == 'pull_request' && 'pinned' || 'latest') }}
         run: |
-          d="${{ github.event.inputs.data_date }}"
-          [ -n "$d" ] || d="$(cat tiles/DATA_DATE)"
-          # the daily build for a date from a monthly run may not exist yet: fall back to the one in the repo
+          d="$(node scripts/tile-date.mjs "$WANT")"
           echo "date=$d" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4
@@ -146,17 +148,19 @@ jobs:
   # The wide tiles (zoom 9-11, tiles/make-wide.mjs) are redrawn with the ordinary ones when a release is going to be published
   # (the monthly run, or a manual run with publish on), so they never go stale. Draws only; the publish job uploads the tar.
   wide:
+    needs: extract # the same build as the ordinary tiles
     if: github.event_name == 'schedule' || github.event.inputs.publish == 'true'
     uses: ./.github/workflows/tiles-wide.yml
     with:
-      data_date: ${{ github.event.inputs.data_date }}
+      data_date: ${{ needs.extract.outputs.date }}
 
   # Zoom 17 (tiles/make-coverage17.py), redrawn on the same terms.
   zoom17:
+    needs: extract # the same build as the ordinary tiles
     if: github.event_name == 'schedule' || github.event.inputs.publish == 'true'
     uses: ./.github/workflows/tiles-17.yml
     with:
-      data_date: ${{ github.event.inputs.data_date }}
+      data_date: ${{ needs.extract.outputs.date }}
 
   publish:
     if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.render.result == 'success' && (needs.wide.result == 'success' || needs.wide.result == 'skipped') && (needs.zoom17.result == 'success' || needs.zoom17.result == 'skipped') }}

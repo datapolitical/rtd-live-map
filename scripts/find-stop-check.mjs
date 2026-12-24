@@ -58,7 +58,7 @@ async function open(scheme, width, { answers = true } = {}) {
   const photos = []; // the photos asked for: none before a tap
   page.setDefaultTimeout(15_000);
   page.on("pageerror", (e) => fail(`${scheme} ${width}: page error: ${String(e.message).slice(0, 200)}`));
-  await useFixedFeed(context, page, vehicles, { stopsOf: tripStops });
+  await useFixedFeed(context, page, vehicles, { makeStops: tripStops });
   await page.route((u) => u.href.startsWith(PHOTOS), (route) => { photos.push(route.request().url()); return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#678"/></svg>' }); });
   const watched = [];
   await page.routeWebSocket(/for=card/, (ws) => {
