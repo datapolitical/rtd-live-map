@@ -1216,6 +1216,8 @@ function scrollStopRowIntoView(seq) {
 // in to street level if the map is further out than that. Leaves the map
 // alone when the stop is already in plain view.
 const STOP_FOCUS_MIN_ZOOM = 15;
+let stopFlight = null; // the zoom of the flight to a stop that is under way
+map.on("moveend", () => { stopFlight = null; });
 function focusStopOnMap(stop) {
   if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
   const size = map.getSize();
@@ -1224,12 +1226,14 @@ function focusStopOnMap(stop) {
   const at = map.latLngToContainerPoint([stop.lat, stop.lng]);
   const margin = FOLLOW_MARGIN_PX;
   const inView = at.x > margin && at.x < size.x - margin && at.y > margin / 2 && at.y < openBottom - margin / 2;
-  if (inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
-  const zoom = Math.max(map.getZoom(), STOP_FOCUS_MIN_ZOOM);
+  // While the map is on its way to another stop, what is in view now will not be when it gets there.
+  if (stopFlight === null && inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
+  const zoom = Math.max(stopFlight ?? map.getZoom(), STOP_FOCUS_MIN_ZOOM);
   const target = L.point(size.x / 2, openBottom / 2);
   const offset = target.subtract(size.divideBy(2));
   const center = map.unproject(map.project([stop.lat, stop.lng], zoom).subtract(offset), zoom);
   map.flyTo(center, zoom, { duration: 0.6 });
+  stopFlight = zoom; // last: starting a flight ends any other move, which says "moveend"
 }
 
 function backToBus() {
