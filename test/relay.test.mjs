@@ -262,6 +262,41 @@ test("relay: a wanted trip is asked again after a reconnect; a forgotten one is 
   assert.deepEqual(FakeSocket.all[1].sent, [{ type: "trip", tripId: "keep" }]);
 });
 
+test("relay: a trip two owners want is asked again until both have forgotten it", () => {
+  FakeSocket.all = [];
+  const timers = [];
+  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
+  FakeSocket.all[0].open();
+  relay.requestTrip("shared", "card");
+  relay.requestTrip("shared", "find");
+  relay.requestTrip("cardOnly", "card");
+  relay.forgetTrip("shared", "find"); // the search is done; the open card still shows it
+  relay.forgetTrip("cardOnly", "card"); // the card closed
+  FakeSocket.all[0].close();
+  timers[0]();
+  FakeSocket.all[1].open();
+  assert.deepEqual(FakeSocket.all[1].sent, [{ type: "trip", tripId: "shared" }]);
+  relay.forgetTrip("shared", "card");
+  FakeSocket.all[1].close();
+  timers[1]();
+  FakeSocket.all[2].open();
+  assert.deepEqual(FakeSocket.all[2].sent, []);
+});
+
+test("relay: asking for the same trip again (the card's refresh) does not need a second forget", () => {
+  FakeSocket.all = [];
+  const timers = [];
+  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
+  FakeSocket.all[0].open();
+  relay.requestTrip("t", "card");
+  relay.requestTrip("t", "card");
+  relay.forgetTrip("t", "card");
+  FakeSocket.all[0].close();
+  timers[0]();
+  FakeSocket.all[1].open();
+  assert.deepEqual(FakeSocket.all[1].sent, []);
+});
+
 test("relay: close() stays closed until reopen()", () => {
   FakeSocket.all = [];
   const timers = [];

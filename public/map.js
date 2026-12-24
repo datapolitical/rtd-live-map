@@ -2,7 +2,7 @@
 // a single WebSocket. Nothing here waits on a fetch or on the browser's
 // location before the first draw: the map appears at once, vehicles arrive
 // with the relay's first message, and the map moves when a location arrives.
-import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
+import { createPageMoves, freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
 import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, pickBubbles, MAX_BUBBLES, MAX_WATCH_IDS, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
 import { slideBadges, stackOrder, SLIDE_CAP_PX } from "/badge-slide.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
@@ -258,6 +258,7 @@ const LAST_PLACE_KEY = "rtd-map-last-place";
 let initialCenter = [39.7455, -104.9926];
 const initialZoom = 14;
 let riderMovedMap = false;
+const pageMoves = createPageMoves(); // the page's own moves, so "zoomstart" can tell them from the rider's
 try {
   const place = JSON.parse(localStorage.getItem(LAST_PLACE_KEY) || "null");
   if (Array.isArray(place) && place.length === 2 && place.every(Number.isFinite)) initialCenter = place;
@@ -410,7 +411,7 @@ function updateLiveCurrentLocation(position) {
     } catch {
       /* the map still moves; the next visit just starts downtown */
     }
-    if (!riderMovedMap) map.setView(lastKnownLocation, Math.max(map.getZoom(), 15), { animate: false });
+    if (!riderMovedMap) pageMoves.byPage(() => map.setView(lastKnownLocation, Math.max(map.getZoom(), 15), { animate: false }));
   }
 }
 
@@ -1128,6 +1129,7 @@ function stopsListEl() {
 
 function resetStopView() {
   if (stopView.refreshTimer) clearInterval(stopView.refreshTimer);
+  if (stopView.tripId) relay.forgetTrip(stopView.tripId, "card"); // the card no longer needs it; the search's lines may
   stopView.tripId = "";
   stopView.upcoming = [];
   stopView.all = [];
@@ -1233,7 +1235,7 @@ function focusStopOnMap(stop) {
   const target = L.point(size.x / 2, openBottom / 2);
   const offset = target.subtract(size.divideBy(2));
   const center = map.unproject(map.project([stop.lat, stop.lng], zoom).subtract(offset), zoom);
-  map.flyTo(center, zoom, { duration: 0.6 });
+  pageMoves.byPage(() => map.flyTo(center, zoom, { duration: 0.6 }));
   stopFlight = zoom; // last: starting a flight ends any other move, which says "moveend"
 }
 
@@ -1307,7 +1309,7 @@ function loadStopsIntoCard(tripId) {
   if (!tripKey) return;
   const cached = tripStopsCache.get(tripKey);
   if (cached && Date.now() - cached.createdAt < TRIP_STOPS_REFRESH_MS - 1000) return;
-  relay.requestTrip(tripKey);
+  relay.requestTrip(tripKey, "card");
 }
 
 function onTripReply(tripKey, result) {
@@ -1361,6 +1363,7 @@ map.on("dragstart", () => {
   followSelected = false;
 });
 map.on("zoomstart", () => {
+  if (!pageMoves.riderZoom()) return; // the page's own zoom (to a stop, a picked bus, the rider's location) is not the rider's
   riderMovedMap = true;
   markerSelectionCycle = null;
   lastMarkerTap = null;
@@ -1409,7 +1412,7 @@ function markerIcon(color, textColor, bearing, label, positionUncertain, freeRid
     <div class="vehicle-marker-wrap${positionUncertain ? " vehicle-uncertain" : ""}${!label ? " vehicle-unassigned" : ""}${guessed ? " vehicle-inferred" : ""}${direction ? ` vehicle-direction-${direction}` : ""}" style="--vehicle-color:${color}">
       <div class="vehicle-badge-shell">
         ${direction ? '<span class="vehicle-direction-bulge" aria-hidden="true"></span>' : ""}
-        <div class="vehicle-badge" style="background:${color};color:${textColor}">${label || ""}</div>
+        <div class="vehicle-badge" style="background:${color};color:${textColor}">${hubEscape(label || "")}</div>
       </div>
     </div>
   `;
@@ -2698,7 +2701,7 @@ function openStop(place, stops) {
   L.circleMarker([place.lat, place.lng], { pane: "tripStops", radius: 9, weight: 4, color: "#ffd83d", fillColor: "#0b0a09", fillOpacity: 1, interactive: false, className: "found-stop" }).addTo(stopMarkLayer);
   // The stop goes above the middle, clear of the card.
   const zoom = Math.max(map.getZoom(), 16);
-  map.setView(map.unproject(map.project([place.lat, place.lng], zoom).add([0, map.getSize().y / 6]), zoom), zoom, { animate: false });
+  pageMoves.byPage(() => map.setView(map.unproject(map.project([place.lat, place.lng], zoom).add([0, map.getSize().y / 6]), zoom), zoom, { animate: false }));
   loadStopPhotoList();
   stopFeed?.stop(); // a socket of its own for each stop: an answer for the one before cannot be taken for this one's
   syncStopFeed();
@@ -2937,7 +2940,7 @@ function openVehicleFromFind(vehicle) {
   selected = { key, marker: null, vehicleId: vehicle.id, seenAt: vehicleReportTime(vehicle, Date.now()) ?? Date.now(), gone: false };
   pendingPinKey = key;
   try {
-    map.setView([vehicle.lat, vehicle.lng], Math.max(map.getZoom(), 15), { animate: false });
+    pageMoves.byPage(() => map.setView([vehicle.lat, vehicle.lng], Math.max(map.getZoom(), 15), { animate: false }));
     renderVehicles(lastVehiclePayload);
   } finally {
     pendingPinKey = null;
@@ -2983,8 +2986,8 @@ const findHost = {
   selectedVehicle: () => (selected && markers.get(selected.key)?._vehicle) || null,
   cardLineDrawn: () => !cardEl.hidden && tripStopLayer.getLayers().length > 0,
   cachedStops: (tripId) => tripStopsCache.get(String(tripId))?.times ?? null,
-  requestTrip: (tripId) => relay.requestTrip(String(tripId)),
-  forgetTrip: (tripId) => relay.forgetTrip(String(tripId)),
+  requestTrip: (tripId) => relay.requestTrip(String(tripId), "find"),
+  forgetTrip: (tripId) => relay.forgetTrip(String(tripId), "find"),
   panelOpen: () => !findPanel.hidden,
   closePanel: () => {
     setFindOpen(false);

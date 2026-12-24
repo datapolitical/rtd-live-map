@@ -6,6 +6,21 @@
 
 export const FREE_RIDE_SIDE_OFFSET_M = 12;
 
+// Tells the page's own map moves from the rider's. Leaflet fires "zoomstart" for any zoom, including the ones the
+// page makes (to the rider's location, to a stop or a picked bus), so a handler cannot tell by itself. A move the page
+// makes runs inside byPage(); riderZoom() reports only the zooms made outside it. Leaflet fires "zoomstart" before
+// setView/flyTo return, so a plain depth count is enough.
+export function createPageMoves() {
+  let depth = 0;
+  return {
+    byPage(move) {
+      depth += 1;
+      try { return move(); } finally { depth -= 1; }
+    },
+    riderZoom: () => depth === 0
+  };
+}
+
 // GTFS headsigns describe the particular trip a vehicle is operating, unlike
 // a route long name, which often lists both ends of the line. Strip the
 // optional route prefix RTD adds to some rail headsigns (for example,
