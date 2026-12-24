@@ -2,6 +2,7 @@
 // lists what comes next with its own destination, only its buses carry minutes, a line opens its bus and closing the bus
 // brings the stop back; "nothing coming", no answer, and a route picked afterwards. From a bus: a stop picked in its list
 // leads to everything coming there, with the gate at a station. "See photo" on the card of a stop that has one.
+// Saved stops: the star on the card, the list in the search's empty box after a reload, and nothing of them anywhere else.
 // Usage: PREVIEW_URL=https://... node scripts/find-stop-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
@@ -225,6 +226,78 @@ async function fromBus(scheme, width) {
   await context.close();
 }
 
+async function saved(scheme, width) {
+  const tag = (m) => `${scheme} ${width}, saved stops: ${m}`;
+  const { context, page, shot } = await open(scheme, width);
+  let asked = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/stops.json")) asked++; });
+  const search = async () => { await page.locator("#map-find-toggle").tap(); await page.waitForFunction(() => window.__find !== undefined && !document.getElementById("map-find-panel").hidden); await page.waitForTimeout(300); };
+  const rows = () => page.evaluate(() => [...document.querySelectorAll("#map-find-results .map-find-row")].map((r) => ({ id: r.dataset.stop, kind: r.dataset.find, text: r.innerText.replace(/\s+/g, " "), star: Boolean(r.querySelector(".map-find-star")), h: Math.round(r.getBoundingClientRect().height) })));
+  const height = () => page.evaluate(() => Math.round(document.getElementById("map-find-panel").getBoundingClientRect().height));
+  const pressed = () => page.locator("#stop-card-star").getAttribute("aria-pressed");
+  // with none saved the search is what it always was: an empty box, nothing fetched
+  await search();
+  if ((await rows()).length || asked) fail(tag(`an empty box with nothing saved: ${JSON.stringify(await rows())}, stop file fetched ${asked} times`));
+  const plain = await height();
+  if (plain > 70) fail(tag(`the empty panel is ${plain}px tall`));
+  await type(page, other.id);
+  await page.locator(`[data-stop="${other.id}"]`).tap();
+  await page.waitForFunction(() => !document.getElementById("stop-card").hidden);
+  if ((await pressed()) !== "false") fail(tag("the star is on before it is tapped"));
+  const fits = await page.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents(document.querySelector(".stop-card-name"));
+    const star = box("#stop-card-star"), close = box("#stop-card-close"), name = range.getBoundingClientRect();
+    return { w: star.width, h: star.height, clear: star.right <= close.left + 0.5 && name.right <= star.left + 0.5 };
+  });
+  if (fits.w < 44 || fits.h < 44 || !fits.clear) fail(tag(`the star: ${JSON.stringify(fits)}`));
+  await page.locator("#stop-card-star").tap();
+  if ((await pressed()) !== "true") fail(tag("a tap does not turn the star on"));
+  await shot("6-star");
+  // the next visit: the map shows nothing of it and fetches nothing for it; the search's empty box lists it
+  const looks = () => page.evaluate(() => [...document.body.querySelectorAll("*")].filter((e) => /star/.test(e.getAttribute("class") ?? "") && e.getBoundingClientRect().width > 0).length);
+  await page.reload({ waitUntil: "commit" });
+  await page.waitForFunction(() => window.__find !== undefined, null, { timeout: 30_000 });
+  await page.waitForTimeout(1000);
+  asked = 0;
+  if (await looks()) fail(tag("something of the saved stops is on the map"));
+  await search();
+  const list = await rows();
+  await shot("7-saved");
+  if (list.length !== 1 || list[0].id !== other.id || list[0].kind !== "stop" || !list[0].star || !list[0].text.includes(other.name) || !list[0].text.includes(`stop ${other.id}`) || list[0].h < 44) fail(tag(`the search lists ${JSON.stringify(list)}`));
+  if (asked !== 1) fail(tag(`the stop file was fetched ${asked} times with the list open`));
+  await page.locator("#map-find-input").fill("15");
+  await page.waitForFunction(() => document.querySelector('[data-route="15"]'));
+  if ((await rows()).some((r) => r.star)) fail(tag("a saved stop stays among the results of what is typed"));
+  await page.locator("#map-find-input").fill("");
+  await page.locator(`[data-stop="${other.id}"]`).tap();
+  await page.waitForFunction(() => !document.getElementById("stop-card").hidden);
+  if ((await read(page)).name !== other.name || (await pressed()) !== "true") fail(tag("a saved stop does not open with its star on"));
+  await page.locator("#stop-card-star").tap();
+  await page.locator("#stop-card-close").tap();
+  await search();
+  if ((await rows()).length || (await height()) !== plain) fail(tag(`taken out, yet listed: ${JSON.stringify(await rows())}`));
+  const left = await page.evaluate(() => localStorage.getItem("rtd-map-saved-stops"));
+  if (left !== null) fail(tag(`something stays stored: ${left}`));
+  await page.keyboard.press("Escape");
+  // a stop RTD no longer has can be taken out; and with no stop file a tap says so
+  await page.evaluate((id) => localStorage.setItem("rtd-map-saved-stops", JSON.stringify({ v: 1, stops: [{ id: "1", name: "Old stop", sub: "stop 1" }, { id, name: "Kept", sub: "" }] })), other.id);
+  await page.route("**/stops.json", (r) => r.abort());
+  await page.reload({ waitUntil: "commit" });
+  await page.waitForFunction(() => window.__find !== undefined, null, { timeout: 30_000 });
+  await search();
+  await page.locator(`[data-stop="${other.id}"]`).tap();
+  await page.waitForFunction(() => /Couldn't load that stop/.test(document.getElementById("map-find-results").textContent)).catch(() => fail(tag("no stop file: a tap on a saved stop says nothing")));
+  await page.unroute("**/stops.json");
+  await page.keyboard.press("Escape");
+  await search();
+  await page.locator('[data-find="gone"]').tap();
+  await page.waitForTimeout(200);
+  const kept = await rows();
+  if (kept.length !== 1 || kept[0].id !== other.id) fail(tag(`after the old stop is taken out: ${JSON.stringify(kept)}`));
+  await context.close();
+}
+
 async function silent() {
   const { context, page } = await open("dark", 375, { answers: false });
   await type(page, other.id);
@@ -234,7 +307,7 @@ async function silent() {
   await context.close();
 }
 
-await Promise.all([run("dark", 402), run("light", 375), run("dark", 430), fromBus("dark", 402), fromBus("light", 375), silent()].map((p) => p.catch((e) => fail(String(e.message).slice(0, 400)))));
+await Promise.all([run("dark", 402), run("light", 375), run("dark", 430), fromBus("dark", 402), fromBus("light", 375), saved("dark", 402), saved("light", 375), silent()].map((p) => p.catch((e) => fail(`${String(e.message).slice(0, 400)} ${/find-stop-check\.mjs:\d+/.exec(e.stack)?.[0] ?? ""}`))));
 await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 5000))]);
 console.log(failed ? "find stop check FAILED" : "find stop check passed");
 process.exit(failed ? 1 : 0);

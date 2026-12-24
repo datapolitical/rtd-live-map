@@ -8,6 +8,7 @@
 import { delayBand, displayRouteId, routeLineLatLngs, routeLongName } from "./display.mjs";
 import { MAX_TRIPS, buildCatalog, countOut, dataIsLive, findResults, firstPickable, outWords, resultsHtml, routeFilterFor, tripGroupKey, tripsToRequest } from "./find.mjs";
 import { searchStops } from "./stops.mjs";
+import { savedStopsHtml } from "./saved-stops.mjs";
 
 // What the fit leaves clear, in pixels: the button column on the right, the bar and credit along the bottom.
 const FIT_PAD_TOP_LEFT = [24, 24];
@@ -41,6 +42,7 @@ export function createFindUi(host) {
 
   let stops = null; // the stop file (map.js, loadStopsFile); fetched when something is typed
   let stopsLoading = false;
+  let stopsFailed = false; // a saved stop was tapped and the file could not be had
 
   const live = () => dataIsLive(host.status());
   const counted = (vehicle) => host.counted(vehicle);
@@ -61,9 +63,17 @@ export function createFindUi(host) {
     const query = input.value.trim();
     let html = "";
     if (query) html = resultsHtml(find(query), { live: live(), loading: stopsLoading });
+    else html = `${stopsFailed ? '<p class="map-find-none">Couldn\'t load that stop right now</p>' : ""}${savedStopsHtml(host.savedStops.list(), stops)}`;
     if (html === listHtml) return; // an unchanged list is left alone, so a tap on a row is never swallowed by a redraw
     listHtml = html;
     list.innerHTML = html;
+  }
+
+  // The panel is open: with nothing typed it lists the saved stops, so the file they need is fetched now.
+  function opened() {
+    stopsFailed = false;
+    if (input.value.trim() || host.savedStops.list().length) loadStops();
+    renderResults();
   }
 
   function reset() {
@@ -95,6 +105,11 @@ export function createFindUi(host) {
   function pick(type, id) {
     if (type === "route") pickRoute(id);
     else if (type === "stop") pickStop(id);
+    else if (type === "gone") {
+      host.savedStops.remove(id);
+      renderResults();
+      input.focus({ preventScroll: true }); // the tapped row is gone: the focus stays in the panel, so Escape still closes it
+    }
     else pickBus(id);
   }
 
@@ -242,7 +257,14 @@ export function createFindUi(host) {
 
   // --- A stop --------------------------------------------------------------------------------
 
-  function pickStop(stopId) {
+  async function pickStop(stopId) {
+    if (!stops) { // a saved stop, tapped before the file is in
+      stops = await host.loadStops();
+      if (!host.panelOpen()) return;
+      stopsFailed = !stops;
+      renderResults();
+      if (stopsFailed) input.focus({ preventScroll: true });
+    }
     const place = stops?.byStop.get(String(stopId));
     if (!place) return;
     putAway();
@@ -281,7 +303,6 @@ export function createFindUi(host) {
     })
   });
 
-  if (input.value.trim()) loadStops(); // text typed before this file arrived
-  renderResults();
-  return { refresh, tick, tripReply, clearFilter, selectionChanged: showLines };
+  if (host.panelOpen()) opened(); // opened, and maybe typed in, before this file arrived
+  return { refresh, tick, tripReply, opened, clearFilter, selectionChanged: showLines };
 }
