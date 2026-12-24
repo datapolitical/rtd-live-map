@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { UNION_POINTS, CIVIC_POINTS, stationRows, row } from "../scripts/test-feed.mjs";
+import { UNION_POINTS, CIVIC_POINTS, OPEN_POINTS, stationRows, row } from "../scripts/test-feed.mjs";
 
 const source = readFileSync(new URL("../public/map.js", import.meta.url), "utf8");
 const start = source.indexOf("const HUBS = [");
@@ -32,6 +32,11 @@ test("the fixed vehicles sit inside the Union Station and Civic Center catchment
 test("the far vehicle is in no station", () => {
   const far = stationRows().at(-1);
   for (const h of HUBS) assert.ok(!inside(h.catchment, far[5], far[4]), `far vehicle is inside ${h.id}`);
+});
+
+test("the open buses are in no station, and one route has several", () => {
+  for (const [id, , lat, lng] of OPEN_POINTS) for (const h of HUBS) assert.ok(!inside(h.catchment, lat, lng), `bus ${id} is inside ${h.id}`);
+  assert.ok(OPEN_POINTS.filter(([, route]) => route === "15").length >= 2);
 });
 
 test("a row has the 23 columns of the relay's list", () => {

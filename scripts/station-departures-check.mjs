@@ -294,6 +294,22 @@ for (const scheme of ["dark", "light"]) {
     await context.close();
   }
 
+  // ---- The location known before the first bus is drawn: the departures come all the same.
+  if (scheme === "dark") {
+    at("union, location first");
+    const sc = scenario({ key: "union", position: INSIDE.union, liveLines: [0, 2] });
+    const rows = sc.rowsOf;
+    let buses = false;
+    sc.rowsOf = () => (buses ? rows() : []);
+    const { context, page } = await open(scheme, sc);
+    await until(page, () => document.querySelector(".current-location-marker"), null, tag("union, location first: the location is not shown"));
+    await page.waitForTimeout(500);
+    if (await page.evaluate(() => window.__perf.firstVehicle !== null)) fail(tag("union, location first: a bus was drawn before the location"));
+    buses = true;
+    await until(page, () => document.querySelectorAll(".dep-item").length > 0, null, tag("union, location first: no departures"), 25_000);
+    await context.close();
+  }
+
   // ---- At Civic Center.
   at("at civic");
   {
