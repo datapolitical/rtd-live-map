@@ -182,13 +182,21 @@ async function fromBus(scheme, width) {
   await page.locator("#vehicle-card-bar").tap(); // the slim bar opens to the stops
   await row(3).waitFor();
   if (await page.locator("[data-open-stop]").count()) fail(tag("the button is there with no stop picked"));
-  const flight = () => page.evaluate(() => { window.__flown = false; window.__leafletMap.once("moveend", () => { window.__flown = true; }); });
-  await flight();
-  await row(3).tap();
-  await page.waitForFunction(() => window.__flown).catch(() => fail(tag("the map did not finish moving to the first stop picked")));
+  // The map says when it has arrived: a set time is too short on a busy machine.
+  await page.evaluate(() => { window.__leafletMap.on("movestart", () => { window.__moving = true; }).on("moveend", () => { window.__moving = false; }); });
+  const pick = async (n) => { await row(n).tap(); await page.waitForFunction((n) => document.querySelector(".vehicle-card-stop-selected")?.dataset.stopSeq === String(n), n); };
+  const arrived = () => page.waitForFunction(() => !window.__moving).catch(() => fail(tag("the map did not finish moving to the picked stop")));
+  const inView = async (what) => {
+    const label = await page.evaluate((name) => {
+      const tip = [...document.querySelectorAll(".leaflet-tooltip")].find((t) => t.textContent.startsWith(name))?.getBoundingClientRect();
+      return tip ? { top: tip.top, bottom: tip.bottom, card: document.getElementById("vehicle-card").getBoundingClientRect().top } : null;
+    }, station.name);
+    if (!label || label.top < 0 || label.bottom > label.card) fail(tag(`${what}: the picked stop is not in view above the card: ${JSON.stringify(label)}`));
+  };
+  await pick(3);
+  await arrived();
   if (await page.locator("[data-open-stop]").count()) fail(tag("a stop nobody boards at offers what comes there"));
-  await flight();
-  await row(2).tap();
+  await pick(2);
   const button = page.locator("[data-open-stop]");
   await button.waitFor();
   const at = await page.evaluate(() => {
@@ -196,13 +204,13 @@ async function fromBus(scheme, width) {
     return { text: b.textContent, h: box.height, row: document.querySelector('#vehicle-card [data-stop-seq="3"]').getBoundingClientRect().height, under: b.previousElementSibling?.dataset.stopSeq, seen: box.top >= list.top - 1 && box.bottom <= list.bottom + 1, wide: b.scrollWidth > b.clientWidth };
   });
   if (at.under !== "2" || !at.seen || at.wide || at.h < 32 || at.h < at.row - 0.5) fail(tag(`the button: ${JSON.stringify(at)}`));
-  // The map says when it has flown there: a set time is too short on a busy machine.
-  await page.waitForFunction(() => window.__flown).catch(() => fail(tag("the map did not finish moving to the picked stop")));
-  const label = await page.evaluate((name) => {
-    const tip = [...document.querySelectorAll(".leaflet-tooltip")].find((t) => t.textContent.startsWith(name))?.getBoundingClientRect();
-    return tip ? { top: tip.top, bottom: tip.bottom, card: document.getElementById("vehicle-card").getBoundingClientRect().top } : null;
-  }, station.name);
-  if (!label || label.top < 0 || label.bottom > label.card) fail(tag(`the picked stop is not in view above the card: ${JSON.stringify(label)}`));
+  await arrived();
+  await inView("picked");
+  // another stop, and this one again while the map is still on its way there
+  await pick(3);
+  await pick(2);
+  await arrived();
+  await inView("picked again on the way to another");
   await shot("4-bus-stop");
   await button.tap();
   await page.waitForFunction(() => document.querySelectorAll("#stop-card .dep-row").length > 0);
