@@ -108,6 +108,21 @@ the build still run; staging and the browser checks are skipped. Leave it untick
 To deploy by hand: `npm run build && npx wrangler pages deploy dist --project-name rtd-live-map`.
 (that serves the page without map tiles; the CI deploy adds them).
 
+## The station boxes
+
+Union Station and Civic Center each have a box at the top of the map while they are in view. It has two modes
+(`public/departures.mjs`; the page's side is in `public/map.js`):
+
+- **Away from the station, or with no position:** the vehicles there now. The box folds to one slim line after 15 seconds,
+  opens again on a tap, and opens by itself only after its station has been off screen for 3 minutes.
+- **At the station** (within 120 m, until 180 m away): what leaves next, by route and destination, with the gate or track.
+  Gold minutes are a trip whose own vehicle is reporting; gray minutes are RTD's prediction with no vehicle reporting yet. A
+  tap opens the whole list; picking a line folds the box and puts minutes only on that line's vehicles.
+
+Every time comes from the live feed. `public/station-trips.json` only says which route, destination and gate a trip id is; it is
+made from RTD's GTFS by `scripts/make-station-trips.py`. When most of the trips in the feed are not in that file (it is older than
+RTD's current schedule), the box shows the vehicle list instead of a wrong or half-empty departure list.
+
 ## Show me the stop
 
 Someone waiting may not know which side of the street or which corner their stop is on. In the card of a vehicle that is

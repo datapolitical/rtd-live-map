@@ -129,6 +129,7 @@ body:has(.vehicle-card:not([hidden])) .map-find-chip {
 
 @media (prefers-reduced-motion: reduce) {
   .vehicle-card,
+  .departure-card,
   .map-find-chip,
   .map-hub-strip-folded {
     animation: none !important;
@@ -2057,4 +2058,223 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 .vehicle-card-stops-label {
   min-width: 0;
   white-space: nowrap;
+}
+
+/* At a station the box lists departures: two rows of four at rest, a line per route and destination when opened.
+   Gold minutes: that trip's own bus is reporting on the map. Gray: the feed's time, no bus reporting yet. */
+.map-hub-section-dep {
+  flex: 2 1 0;
+}
+
+.dep-more {
+  margin-left: auto;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dep-minimize {
+  flex: none;
+  align-self: center;
+  width: 32px;
+  height: 28px;
+  margin: 0 0 0 auto; /* at the right end of the heading, after the +N when there is one */
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dep-more + .dep-minimize {
+  margin-left: 4px;
+}
+
+.dep-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px 6px;
+  padding: 0 8px 4px 0;
+}
+
+.dep-item {
+  display: grid;
+  grid-template-columns: auto;
+  justify-items: start;
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.dep-item .dep-when {
+  display: none;
+}
+
+.dep-badge {
+  box-sizing: border-box;
+  display: inline-block;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid #0b0a09;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.dep-item {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 4px;
+}
+
+.dep-item .dep-when {
+  display: inline;
+  font-size: 13px;
+}
+
+.dep-item .dep-gate {
+  grid-column: 1 / -1;
+}
+
+.dep-when {
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.dep-live {
+  color: #ffd43b;
+}
+
+.dep-plan {
+  color: #9d9588;
+}
+
+.dep-gate {
+  min-height: 13px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dep-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.dep-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-bright);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dep-row .dep-badge {
+  justify-self: start;
+}
+
+.dep-dest {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dep-head {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dep-times {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+/* The info box for a picked departure line: the bottom bar's place and look, for a line instead of a bus. */
+.departure-card {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom) + var(--credit-height) + var(--edge-gap));
+  left: calc(env(safe-area-inset-left) + var(--edge-gap));
+  width: min(420px, calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--edge-gap)));
+  z-index: 1000;
+  box-sizing: border-box;
+  min-height: 56px;
+  border: 1px solid var(--text-bright);
+  border-radius: 10px;
+  background: rgba(11, 10, 9, 0.985);
+  color: var(--text-bright);
+  font-family: "Noto Sans", "DIN Alternate", "Avenir Next Condensed", sans-serif;
+  box-shadow: 0 0 0 1px var(--text-bright), 0 2px 12px rgba(0, 0, 0, 0.45);
+  animation: bar-picked 900ms ease-out;
+}
+
+.departure-card[hidden] {
+  display: none;
+}
+
+body:has(.departure-card:not([hidden])) .map-find-chip {
+  display: none;
+}
+
+.dep-card-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 48px 10px 12px;
+}
+
+.dep-card-body .dep-badge {
+  flex: none;
+  min-width: 44px;
+  height: 30px;
+  border-radius: 15px;
+  font-size: 15px;
+  line-height: 28px;
+}
+
+.dep-card-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dep-card-head {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dep-card-sub {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.dep-card-when {
+  flex: none;
+  font-size: 24px;
+  font-weight: 800;
 }
