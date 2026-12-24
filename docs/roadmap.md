@@ -15,11 +15,8 @@ What is being worked on, what comes next, and what was decided against. Updated 
 | [#47](https://github.com/datapolitical/rtd-live-map/pull/47) | From a stop in a bus's list to everything coming there, and the gate or track of each line at every station. The map goes to the stop picked last, also when it was still on its way to another |
 | [#48](https://github.com/datapolitical/rtd-live-map/pull/48) | A "See photo" link on a stop's own card, for a stop that has a photo |
 | [#49](https://github.com/datapolitical/rtd-live-map/pull/49) | Saved stops: a star on a stop's card, listed in the search while nothing is typed. A busy stop's card is shorter |
-
-## In review
-
-[#50](https://github.com/datapolitical/rtd-live-map/pull/50): the browser checks run in a ready-made image, so none of them waits on a
-stalled Ubuntu download. Nothing changes on the map.
+| [#50](https://github.com/datapolitical/rtd-live-map/pull/50) | The browser checks run in a ready-made image, so none of them waits on a stalled Ubuntu download. Nothing changed on the map |
+| [rtd-system-map #1255](https://github.com/datapolitical/rtd-system-map/pull/1255) | Fewer buses without a route: the relay keeps what it needs to work routes out after a spell with nobody watching, and buses parked at the Englewood and Longmont yards are recognized |
 
 ## Rule for new features
 
@@ -28,10 +25,10 @@ costs nothing to look at for somebody who does not use it.
 
 ## In the relay (rtd-system-map)
 
-- **Route guesses take a while to appear.** The relay named no routes in one check on 2026-12-23. In a later one, with a
-  connection held open, it named about 20 of some 63 vehicles that had no route. It clears its guesses when nobody is
-  watching, so the first visitor after a quiet spell sees unlabeled buses. The cause of the empty check is not confirmed.
 - **Trip numbers with no route.** Some vehicles report a trip that RTD answers nothing about. The map says so on their cards (#43).
+
+Merging a change there does not put it live. The relay is deployed by hand, from mini: see "Deploy the Live relay" in that
+repository's `docs/upkeep.md`.
 
 ## Later
 
