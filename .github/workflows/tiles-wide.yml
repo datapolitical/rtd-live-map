@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       data_date:
-        description: "Protomaps build date, YYYYMMDD (blank: the date in tiles/DATA_DATE)"
+        description: "Protomaps build date, YYYYMMDD (blank: the date in tiles/DATA_DATE, or the newest build once that one is gone)"
         required: false
   workflow_call:
     inputs:
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
-      DATA_DATE_INPUT: ${{ inputs.data_date }}
+      WANT: ${{ inputs.data_date || 'pinned' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,8 +41,7 @@ jobs:
         run: |
           node tiles/make-wide.mjs plan wide-out
           echo "bbox=$(node tiles/make-wide.mjs bbox)" >> "$GITHUB_OUTPUT"
-          d="$DATA_DATE_INPUT"
-          [ -n "$d" ] || d="$(cat tiles/DATA_DATE)"
+          d="$(node scripts/tile-date.mjs "$WANT")"
           echo "date=$d" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4
