@@ -239,13 +239,14 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.66.1 pngjs
-      - run: npx playwright install --with-deps chromium webkit
       - name: This branch
         run: node scripts/pinch-check.mjs pinch-results
         env:
@@ -273,13 +274,14 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.66.1
-      - run: npx playwright install --with-deps webkit
       - run: node scripts/station-more-check.mjs station-more-results
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
@@ -295,13 +297,14 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.66.1
-      - run: npx playwright install --with-deps webkit
       - run: node scripts/station-top-check.mjs station-top-results
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
@@ -317,13 +320,14 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.66.1
-      - run: npx playwright install --with-deps webkit
       - run: node scripts/arrival-bubble-check.mjs arrival-bubble-results
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
@@ -340,13 +344,14 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.66.1
-      - run: npx playwright install --with-deps webkit
       - run: node scripts/stop-photo-check.mjs stop-photo-results
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
@@ -362,13 +367,14 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.66.1
-      - run: npx playwright install --with-deps webkit
       - run: node scripts/station-departures-check.mjs station-departures-results
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
@@ -384,13 +390,14 @@ jobs:
     needs: preview
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.66.1
-      - run: npx playwright install --with-deps webkit
       - run: node scripts/find-stop-check.mjs find-stop-results
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
@@ -593,13 +600,14 @@ jobs:
     if: needs.preview.outputs.url != ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.66.1
-      - run: npx playwright install --with-deps chromium webkit
       - run: node scripts/perf-net.mjs "$PREVIEW_URL" 125 perf-results/net.json
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
