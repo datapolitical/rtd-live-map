@@ -1,7 +1,7 @@
 // Finding a stop (WebKit, scripted feed and predictions, no position at all): typed by name and by number, picked, its card
 // lists what comes next with its own destination, only its buses carry minutes, a line opens its bus and closing the bus
 // brings the stop back; "nothing coming", no answer, and a route picked afterwards. From a bus: a stop picked in its list
-// leads to everything coming there, with the gate at a station.
+// leads to everything coming there, with the gate at a station. "See photo" on the card of a stop that has one.
 // Usage: PREVIEW_URL=https://... node scripts/find-stop-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
@@ -18,6 +18,7 @@ setTimeout(() => { console.log("FAIL: the check stalled"); process.exit(1); }, 6
 
 const stops = decodeStops(await (await fetch(`${url.replace(/\/$/, "")}/stops.json`)).json());
 const QUERY = "colfax broadway station";
+const { base: PHOTOS } = await (await fetch(`${url.replace(/\/$/, "")}/stop-photos.json`)).json();
 const place = stops.places.find((p) => p.name === "Colfax & Broadway Station");
 const other = stops.places.find((p) => p.ids.length === 1 && p.id === "10007");
 const station = stops.places.find((p) => p.name === "Englewood Station");
@@ -54,9 +55,11 @@ const browser = await webkit.launch();
 async function open(scheme, width, { answers = true } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme, timezoneId: "Asia/Tokyo" });
   const page = await context.newPage();
+  const photos = []; // the photos asked for: none before a tap
   page.setDefaultTimeout(15_000);
   page.on("pageerror", (e) => fail(`${scheme} ${width}: page error: ${String(e.message).slice(0, 200)}`));
   await useFixedFeed(context, page, vehicles, { makeStops: tripStops });
+  await page.route((u) => u.href.startsWith(PHOTOS), (route) => { photos.push(route.request().url()); return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#678"/></svg>' }); });
   const watched = [];
   await page.routeWebSocket(/for=card/, (ws) => {
     let timer = null;
@@ -73,7 +76,7 @@ async function open(scheme, width, { answers = true } = {}) {
   });
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__perf?.firstVehicle != null || document.querySelector(".vehicle-badge"), null, { timeout: 30_000 });
-  return { context, page, watched, shot: (name) => page.screenshot({ path: `${out}/${name}-${width}-${scheme}.png`, animations: "disabled" }) };
+  return { context, page, watched, photos, shot: (name) => page.screenshot({ path: `${out}/${name}-${width}-${scheme}.png`, animations: "disabled" }) };
 }
 const type = async (page, text) => {
   if (await page.locator("#map-find-panel").isHidden()) await page.locator("#map-find-toggle").tap();
@@ -95,7 +98,7 @@ const read = (page) => page.evaluate(() => {
 
 async function run(scheme, width) {
   const tag = (m) => `${scheme} ${width}: ${m}`;
-  const { context, page, watched, shot } = await open(scheme, width);
+  const { context, page, watched, photos, shot } = await open(scheme, width);
   // by number, then by name
   await type(page, other.id);
   await page.locator(`[data-stop="${other.id}"]`).waitFor();
@@ -110,6 +113,7 @@ async function run(scheme, width) {
   let s = await read(page);
   await shot("2-stop");
   console.log(tag(JSON.stringify(s.rows)));
+  if (await page.locator("[data-stop-photo]").count()) fail(tag("a station of two stops offers one stop's photo"));
   if (s.panel || !s.shown || s.name !== place.name) fail(tag(`the card shows "${s.name}" (panel open: ${s.panel})`));
   if (!s.fits || s.wide) fail(tag("the card runs off the screen"));
   if (!s.mark?.inView) fail(tag(`the stop's ring is not in view above the card: ${JSON.stringify(s.mark)}`));
@@ -131,7 +135,22 @@ async function run(scheme, width) {
   s = await read(page);
   if (s.name !== other.name || !/nothing coming/.test(s.note) || s.signs.length) fail(tag(`a stop with nothing due: ${JSON.stringify(s)}`));
   if (!s.sub.includes(`stop ${other.id}`)) fail(tag(`under the name: "${s.sub}"`));
+  // its photo: fetched on the tap, closed again with the card still there
+  const show = page.locator("[data-stop-photo]");
+  await show.waitFor();
   await shot("3-nothing");
+  const link = await page.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect(), b = box("[data-stop-photo]"), sub = box(".stop-card-sub");
+    return { h: b.height, oneLine: sub.height < 26, inside: b.right <= box("#stop-card").right - 44 };
+  });
+  if (link.h < 40 || !link.oneLine || !link.inside) fail(tag(`the photo's link is not on the line with the stop's number: ${JSON.stringify(link)}`));
+  if (photos.length) fail(tag(`a photo was fetched before the tap: ${photos}`));
+  await show.tap();
+  await page.waitForFunction(() => document.getElementById("stop-photo-frame").dataset.state === "ready").catch(() => fail(tag("the stop's photo does not open")));
+  if (photos.length !== 1 || !photos[0].endsWith(`/${other.id}.webp`)) fail(tag(`the photos asked for: ${photos}`));
+  await page.locator("#stop-photo-close").tap();
+  const after = await page.evaluate(() => ({ photo: document.getElementById("stop-photo").hidden, card: !document.getElementById("stop-card").hidden, focus: document.activeElement?.hasAttribute("data-stop-photo") }));
+  if (!after.photo || !after.card || !after.focus) fail(tag(`after the photo is closed: ${JSON.stringify(after)}`));
   // a route takes its place; then the close button
   await type(page, "20");
   await page.locator('[data-route="20"]').tap();

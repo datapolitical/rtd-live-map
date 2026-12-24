@@ -924,7 +924,7 @@ const stopPhotoUi = createStopPhotoUi({
   caption: document.getElementById("stop-photo-caption"),
   close: document.getElementById("stop-photo-close"),
   retry: document.getElementById("stop-photo-retry"),
-  fallbackFocus: () => cardBodyEl.querySelector("[data-show-stop]") ?? cardBarEl
+  fallbackFocus: () => (stopCardEl.hidden ? cardBodyEl.querySelector("[data-show-stop]") ?? cardBarEl : stopCardEl.querySelector("[data-stop-photo]"))
 });
 
 // The photo of the stop picked in the card's list or on the route line, matched by stop id; null with nothing picked or no photo.
@@ -2389,6 +2389,7 @@ async function loadStopPhotoList() {
   }
   stopPhotoLoading = false;
   if (stopPhotoList && !cardEl.hidden) renderStopsList();
+  syncStopCard();
   updateStopPhotoButton();
 }
 
@@ -2695,6 +2696,7 @@ function openStop(place, stops) {
   // The stop goes above the middle, clear of the card.
   const zoom = Math.max(map.getZoom(), 16);
   map.setView(map.unproject(map.project([place.lat, place.lng], zoom).add([0, map.getSize().y / 6]), zoom), zoom, { animate: false });
+  loadStopPhotoList();
   stopFeed?.stop(); // a socket of its own for each stop: an answer for the one before cannot be taken for this one's
   syncStopFeed();
   syncHubFold();
@@ -2727,13 +2729,16 @@ function syncStopFeed() {
   stopFeed.watch(stopPick.place.ids.slice(0, MAX_WATCH_IDS));
 }
 
+// A photo shows one stop, so a station of several has none here (a bus's list offers the one it calls at).
+const foundStopPhoto = () => (stopPick?.place.ids.length === 1 ? photoFor(stopPhotoList, stopPick.place.id) : null);
+
 function syncStopCard() {
   if (stopPick) {
     const liveTrips = new Set((lastVehiclePayload ?? []).filter((v) => v.tripId && !v.positionUncertain).map((v) => String(v.tripId)));
     stopPick.departures = stopPick.message
       ? stopDepartures({ stops: stopPick.stops, place: stopPick.place, message: stopPick.message, nowMs: Date.now(), liveTrips })
       : stopPick.late ? null : undefined;
-    const html = stopCardHtml(stopPick.place, stopPick.departures, depLook);
+    const html = stopCardHtml(stopPick.place, stopPick.departures, depLook, { photo: Boolean(foundStopPhoto()) });
     const body = stopCardEl.querySelector(".stop-card-body");
     if (body.dataset.html !== html) { const top = body.scrollTop; body.innerHTML = html; body.dataset.html = html; body.scrollTop = top; }
   }
@@ -2741,6 +2746,12 @@ function syncStopCard() {
 }
 document.getElementById("stop-card-close").addEventListener("click", closeStop);
 stopCardEl.addEventListener("click", (event) => {
+  const showStop = event.target.closest("[data-stop-photo]");
+  if (showStop) {
+    const photo = foundStopPhoto();
+    if (photo) stopPhotoUi.open(photo, showStop);
+    return;
+  }
   const trip = event.target.closest("[data-stop-trip]")?.dataset.stopTrip;
   const vehicle = trip && (lastVehiclePayload ?? []).find((v) => String(v.tripId) === trip);
   if (vehicle) openVehicleFromFind(vehicle);

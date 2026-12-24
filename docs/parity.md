@@ -33,7 +33,7 @@ the page works without it and has a TODO at the spot).
 | Map moves to keep a followed bus in view | kept |
 | Magnifying-glass button, opening a search box along the top of the screen: type a route to show only that route (buses fitted, its line drawn in both directions, the bar showing the route, how many are out and how they are running, and a clear button), or a fleet number to jump to that bus and open its card; never remembered | new |
 | Finding a stop by name or number, with no location needed: its next buses with their destinations, and minutes on those buses only | new |
-| From a stop in a bus's list to everything coming there; the gate, track or street of each line at a station | new |
+| From a stop in a bus's list to everything coming there; the gate, track or street of each line at a station; the stop's photo | new |
 
 ## The card and the stops
 
