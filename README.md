@@ -92,7 +92,8 @@ A push to `main` does not reach production until the real page has passed its ch
    five minutes for https://live.chrisfnicholson.com to serve the commit in its `build-info` tag.
 
 A failed, skipped or cancelled step blocks production, and the run is red. Assertions and the
-stale-data scenarios block. A slow first-vehicle or tap-to-stops time is a warning unless it is
+stale-data scenarios block. The search and the stations' line are checked on scripted vehicles (`scripts/test-feed.mjs`), so
+they never depend on the hour; first vehicle, tap to stops and the vehicle bar are checked on live data. A slow first-vehicle or tap-to-stops time is a warning unless it is
 far past its target (10 s and 4 s). If no vehicle is drawn and the page has no errors, `scripts/live-control.mjs` reads the live
 feed from Node and counts vehicles in the opening view: 3 or more fails the check (the feed has
 vehicles and this build did not draw them); fewer, or a feed that cannot be reached (overnight,
@@ -196,7 +197,9 @@ shows its plain background.
 - Nothing is committed. The `tiles` workflow (Actions, Run workflow; also the first of each
   month) draws everything and publishes it as the asset `tiles.tar` of the release `tiles`;
   `scripts/fetch-tiles.sh` puts it into `dist/tiles` in every deploy. Normal pushes never
-  render tiles. On pull requests that touch `tiles/`, the workflow only draws a few dozen
+  render tiles. `scripts/tile-date.mjs` picks the Protomaps build: the monthly run and a run by hand use the newest one (all
+  three sets, zoom 9-17, from the same build); checks and test pages use the date in `tiles/DATA_DATE` while Protomaps still
+  has it, and the newest after that. The new tiles go live with the next deploy. On pull requests that touch `tiles/`, the workflow only draws a few dozen
   tiles beside OpenStreetMap's for a look at the style (artifact `compare`).
 - `/styles.html` lets you pick a base map (OSM, ours light, ours dark) and times its first
   screen on the device, cold and warm.

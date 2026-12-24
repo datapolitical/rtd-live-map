@@ -56,7 +56,7 @@ async function open(scheme, width, { answers = true } = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   page.on("pageerror", (e) => fail(`${scheme} ${width}: page error: ${String(e.message).slice(0, 200)}`));
-  await useFixedFeed(context, page, vehicles, { stopsOf: tripStops });
+  await useFixedFeed(context, page, vehicles, { makeStops: tripStops });
   const watched = [];
   await page.routeWebSocket(/for=card/, (ws) => {
     let timer = null;
