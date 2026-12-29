@@ -1,0 +1,336 @@
+{
+  "snapshot": {
+    "v": 2,
+    "kind": "snapshot",
+    "seq": 420,
+    "at": 1798586900000,
+    "vehicles": {
+      "at": 1798586900,
+      "list": [
+        [
+          "6142",
+          "15",
+          "trip-a",
+          null,
+          -104.9881,
+          39.74,
+          90,
+          1798586892,
+          2,
+          "stop",
+          2,
+          8,
+          "East Colfax",
+          "Eastbound",
+          null,
+          null,
+          null,
+          null,
+          false,
+          null,
+          null,
+          180,
+          false
+        ],
+        [
+          "4001",
+          "A",
+          "trip-b",
+          null,
+          -105.002,
+          39.753,
+          20,
+          1798586740,
+          null,
+          "",
+          null,
+          null,
+          "Airport",
+          "Eastbound",
+          null,
+          null,
+          null,
+          null,
+          false,
+          null,
+          null,
+          null,
+          false
+        ],
+        [
+          "6304",
+          null,
+          null,
+          null,
+          -105,
+          39.7,
+          0,
+          1798586900,
+          null,
+          "",
+          null,
+          null,
+          null,
+          "Unknown",
+          "15",
+          "East Colfax",
+          {
+            "source": "gtfs-block"
+          },
+          null,
+          false,
+          null,
+          null,
+          null,
+          true
+        ]
+      ]
+    },
+    "routes": {
+      "columns": [
+        "id",
+        "shortName",
+        "longName",
+        "routeType",
+        "mode",
+        "kind",
+        "of"
+      ],
+      "rows": [
+        [
+          "15",
+          "15",
+          "East Colfax Avenue",
+          3,
+          "bus",
+          "",
+          null
+        ],
+        [
+          "A",
+          "A",
+          "Union Station to Airport",
+          2,
+          "rail",
+          "",
+          null
+        ]
+      ]
+    }
+  },
+  "update": {
+    "v": 2,
+    "kind": "update",
+    "seq": 421,
+    "at": 1798586910000,
+    "vehiclesAt": 1798586910,
+    "changed": [
+      [
+        "6142",
+        null,
+        null,
+        null,
+        71,
+        -19,
+        90,
+        -3,
+        2,
+        null,
+        2,
+        8,
+        "East Colfax",
+        "Eastbound",
+        null,
+        null,
+        null,
+        null,
+        false,
+        null,
+        null,
+        240,
+        false
+      ],
+      [
+        "6110",
+        "15",
+        "trip-c",
+        null,
+        -10498900,
+        3974000,
+        90,
+        0,
+        2,
+        "stop",
+        2,
+        8,
+        "East Colfax",
+        "Eastbound",
+        null,
+        null,
+        null,
+        null,
+        false,
+        null,
+        null,
+        180,
+        false
+      ]
+    ],
+    "seen": [
+      [
+        "4001",
+        1798586904
+      ]
+    ],
+    "gone": [
+      "6304"
+    ]
+  },
+  "complete": {
+    "v": 2,
+    "kind": "snapshot",
+    "seq": 421,
+    "at": 1798586910000,
+    "vehicles": {
+      "at": 1798586910,
+      "list": [
+        [
+          "6142",
+          "15",
+          "trip-a",
+          null,
+          -104.98739,
+          39.73981,
+          90,
+          1798586907,
+          2,
+          "stop",
+          2,
+          8,
+          "East Colfax",
+          "Eastbound",
+          null,
+          null,
+          null,
+          null,
+          false,
+          null,
+          null,
+          240,
+          false
+        ],
+        [
+          "4001",
+          "A",
+          "trip-b",
+          null,
+          -105.002,
+          39.753,
+          20,
+          1798586904,
+          null,
+          "",
+          null,
+          null,
+          "Airport",
+          "Eastbound",
+          null,
+          null,
+          null,
+          null,
+          false,
+          null,
+          null,
+          null,
+          false
+        ],
+        [
+          "6110",
+          "15",
+          "trip-c",
+          null,
+          -104.989,
+          39.74,
+          90,
+          1798586910,
+          2,
+          "stop",
+          2,
+          8,
+          "East Colfax",
+          "Eastbound",
+          null,
+          null,
+          null,
+          null,
+          false,
+          null,
+          null,
+          180,
+          false
+        ]
+      ]
+    }
+  },
+  "skip": {
+    "v": 2,
+    "kind": "update",
+    "seq": 422,
+    "at": 1798586920000,
+    "vehiclesAt": 1798586920,
+    "changed": [
+      [
+        "6142",
+        "",
+        "",
+        null,
+        0,
+        0,
+        90,
+        0,
+        2,
+        null,
+        2,
+        8,
+        "East Colfax",
+        "Eastbound",
+        null,
+        null,
+        null,
+        null,
+        false,
+        null,
+        null,
+        240,
+        false
+      ]
+    ],
+    "gone": [
+      "6110"
+    ]
+  },
+  "tick": {
+    "v": 2,
+    "kind": "tick",
+    "seq": 421,
+    "at": 1798586910000
+  },
+  "trip": {
+    "type": "trip",
+    "tripId": "trip-a",
+    "at": 1798586900000,
+    "stops": [
+      {
+        "stopName": "Lincoln",
+        "stopSequence": 9,
+        "scheduledArrival": 1798587080000
+      },
+      {
+        "stopName": "Broadway",
+        "stopSequence": 8,
+        "predictedArrival": 1798586960,
+        "scheduledArrival": 1798586930
+      }
+    ]
+  }
+}

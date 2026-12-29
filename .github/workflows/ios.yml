@@ -1,0 +1,24 @@
+name: iPhone
+
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - "shared/fixtures/**"
+      - "public/relay.mjs"
+      - "public/routes.mjs"
+      - "test/ios-contract.test.mjs"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --test test/ios-contract.test.mjs
+      - run: bash ios/test.sh
