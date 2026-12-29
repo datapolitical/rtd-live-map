@@ -112,7 +112,7 @@ test("relay: frames that arrived before the module loaded are applied in order, 
   early.ws.readyState = 1;
   const states = [];
   const connection = [];
-  createRelay({ url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, onState: (s) => states.push(s.seq), onTrip() {}, onConnection: (up) => connection.push(up) });
+  createRelay({ now: NOW, url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, onState: (s) => states.push(s.seq), onTrip() {}, onConnection: (up) => connection.push(up) });
   assert.deepEqual(connection, [true]);
   assert.equal(FakeSocket.all.length, 1, "no second socket is opened");
   early.sink(JSON.stringify({ v: 2, kind: "update", seq: 2, at: 1, vehiclesAt: 1000, changed: [], seen: [] }));
@@ -218,7 +218,7 @@ test("relay: an HTTP snapshot goes through the same guards: old, unreadable, oth
 test("relay: a trip request goes out on the open socket and its answer reaches onTrip; tripped replies and errors both arrive", async () => {
   FakeSocket.all = [];
   const trips = [];
-  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, onState() {}, onTrip: (id, result) => trips.push([id, result]) });
+  const relay = createRelay({ now: NOW, url: "u", WebSocketImpl: FakeSocket, onState() {}, onTrip: (id, result) => trips.push([id, result]) });
   const socket = FakeSocket.all[0];
   relay.requestTrip("t1");
   assert.deepEqual(socket.sent, [], "nothing is sent before the socket is open");
@@ -235,7 +235,7 @@ test("relay: a trip request goes out on the open socket and its answer reaches o
 test("relay: a seq gap closes the socket and a new one is opened for a fresh snapshot", async () => {
   FakeSocket.all = [];
   const timers = [];
-  createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn, ms) => timers.push([fn, ms]), onState() {}, onTrip() {} });
+  createRelay({ now: NOW, url: "u", WebSocketImpl: FakeSocket, setTimer: (fn, ms) => timers.push([fn, ms]), onState() {}, onTrip() {} });
   const socket = FakeSocket.all[0];
   socket.open();
   socket.push(snapshot(1, [row("a")]));
@@ -251,7 +251,7 @@ test("relay: a seq gap closes the socket and a new one is opened for a fresh sna
 test("relay: a wanted trip is asked again after a reconnect; a forgotten one is not", () => {
   FakeSocket.all = [];
   const timers = [];
-  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
+  const relay = createRelay({ now: NOW, url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
   FakeSocket.all[0].open();
   relay.requestTrip("keep");
   relay.requestTrip("drop");
@@ -265,7 +265,7 @@ test("relay: a wanted trip is asked again after a reconnect; a forgotten one is 
 test("relay: a trip two owners want is asked again until both have forgotten it", () => {
   FakeSocket.all = [];
   const timers = [];
-  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
+  const relay = createRelay({ now: NOW, url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
   FakeSocket.all[0].open();
   relay.requestTrip("shared", "card");
   relay.requestTrip("shared", "find");
@@ -286,7 +286,7 @@ test("relay: a trip two owners want is asked again until both have forgotten it"
 test("relay: asking for the same trip again (the card's refresh) does not need a second forget", () => {
   FakeSocket.all = [];
   const timers = [];
-  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
+  const relay = createRelay({ now: NOW, url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
   FakeSocket.all[0].open();
   relay.requestTrip("t", "card");
   relay.requestTrip("t", "card");
@@ -300,7 +300,7 @@ test("relay: asking for the same trip again (the card's refresh) does not need a
 test("relay: close() stays closed until reopen()", () => {
   FakeSocket.all = [];
   const timers = [];
-  const relay = createRelay({ url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
+  const relay = createRelay({ now: NOW, url: "u", WebSocketImpl: FakeSocket, setTimer: (fn) => timers.push(fn), onState() {}, onTrip() {} });
   FakeSocket.all[0].open();
   relay.close();
   assert.equal(timers.length, 0, "a page-initiated close does not retry");

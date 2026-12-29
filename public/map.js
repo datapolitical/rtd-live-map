@@ -16,7 +16,7 @@ import { targetFromDirectionName } from "/freeride.mjs";
 import { offlineHelperState, retireOldWorkerWhenIdle, updateNow } from "/offline.mjs";
 import { ROUTE_COLOURS } from "/routes.mjs";
 import {
-  cardBarHtml, cardHeadHtml as cardHeadHtmlFor, cardTripId, clockTime, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, isUnrouted, markerLook, routeColours, statusPill,
+  cardBarHtml, cardHeadHtml as cardHeadHtmlFor, cardTripId, clockTime, displayRouteId, drawnVehicles, guessedFreeRideEnd, hubEscape, inferredRouteOf, isGuessed, isRail, isUnrouted, markerLook, routeColours, statusPill, dataOldWords,
   lightState, routeLineLatLngs, routeLongName, routeNamesFrom, toggleHub
 } from "/display.mjs";
 
@@ -65,6 +65,8 @@ let lastHiddenCount = 0;
 let socketDown = false;
 let needsReload = false; // the relay speaks a schema this page cannot read
 let lastVehiclesAtS = null; // `vehicles.at` of the newest relay state: epoch seconds of the newest vehicle data
+let relayHolding = false; // the relay's first snapshot is old and not drawn (relay.mjs onHold); `heldAtS` is its vehicle time
+let heldAtS = null;
 let lastDrawnCount = 0;
 let httpSnapshotAt = null; // performance.now() when the snapshot fetched over HTTP was drawn (null: the socket was first, or it failed)
 let firstMessageAt = null; // performance.now() of the first relay message this page saw
@@ -100,7 +102,13 @@ function readSnapshot() {
 }
 
 function renderStatus() {
-  if (lastVehicleCount === null) return; // still on the initial "Loading vehicles…" text
+  if (lastVehicleCount === null) { // nothing drawn yet: still the initial "Loading vehicles…" text, unless the relay only had old data
+    if (relayHolding && !socketDown) {
+      const old = Number.isFinite(heldAtS) ? dataOldWords(dataAgeSeconds(heldAtS, Date.now())) : "old";
+      setStatus("Waiting for RTD…", "loading", `RTD's vehicle data is ${old}; the vehicles appear as soon as it updates`);
+    }
+    return;
+  }
   if (needsReload) {
     const pill = statusPill({ needsReload, shown: lastVehicleCount, total: lastVehicleCount + lastHiddenCount });
     setStatus(pill.text, pill.state, pill.title);
@@ -2857,6 +2865,7 @@ const relay = createRelay({
     lastUpdateAt = Date.now(); if (firstMessageAt === null) firstMessageAt = performance.now();
     renderStatus();
   },
+  onHold: (held, state) => { relayHolding = held; heldAtS = held ? state?.vehicles?.at ?? null : null; renderStatus(); },
   onFault: () => { lastUpdateAt = null; renderStatus(); }, // until a state is drawn again the bar must not say "now"
   onIncompatible: () => {
     // Another schema version: the page cannot read the relay. Say so, stop pretending to be live, and take the
