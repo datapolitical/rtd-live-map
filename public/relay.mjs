@@ -183,12 +183,16 @@ const RECONNECT_MAX_MS = 30_000;
  *                            dropped and the socket is closed, so the normal reconnect fetches a fresh snapshot
  *   onIncompatible()         the relay speaks a schema this page cannot read: the socket is closed and
  *                            stays closed (reconnecting would only get the same answer); the page needs a reload
+ *   onHold(held, state)      true: a new socket's first snapshot has vehicle data older than the page's "old data" limit (the
+ *                            relay was idle and sent what it had stored). It is kept as the state, so the updates that follow
+ *                            apply to it, but not drawn; false: it was drawn (current data arrived) or dropped with its socket.
+ *                            Messages while held still count as the relay being alive.
  *   onHttpSnapshot()         the state just drawn came from `early.snap` (the same snapshot fetched over HTTP while the
  *                            socket was still connecting), before the socket delivered anything. It is called after the
  *                            state was drawn, and only for a snapshot the page could read and whose vehicle data is
  *                            not old (see offerSnapshot).
  */
-export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, onFault = () => {}, onIncompatible = () => {}, onHttpSnapshot = () => {}, setTimer = setTimeout, parse = parseFrame, now = () => Date.now() }) {
+export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebSocket, onState, onTrip, onConnection = () => {}, onAlive = () => {}, onFault = () => {}, onIncompatible = () => {}, onHold = () => {}, onHttpSnapshot = () => {}, setTimer = setTimeout, parse = parseFrame, now = () => Date.now() }) {
   let socket = null;
   let state = null;
   let closedByPage = false;
@@ -198,8 +202,16 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   let generation = 0;
   let incompatible = false;
   let socketStateSeen = false; // a state from the socket was applied: an HTTP snapshot can no longer be newer
+  let held = false; // the socket's first snapshot is old: kept as the state, not drawn until current vehicle data arrives
   let startedAt = Date.now(); // when the current socket was started
   const wantedTrips = new Map(); // tripId -> the owners that still want it (the open card, the search's route lines)
+
+  function setHeld(value) {
+    const changed = held !== value;
+    held = value;
+    if (changed || value) onHold(value, value ? state : null); // while held it is told again as each old state arrives
+  }
+  const vehicleDataIsOld = (s) => dataAgeSeconds(s.vehicles?.at, now()) > OLD_DATA_S; // an unknown age is not old: it is drawn as before
 
   // Queue work behind the frames already queued. A failure costs only that task: it is reported and
   // the chain carries on (one rejected promise must not skip every later frame).
@@ -215,6 +227,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   function fault(error) {
     if (error) console.error("relay: a state message failed, reconnecting", error);
     state = null;
+    setHeld(false);
     onFault();
     generation++;
     try { socket?.close(); } catch { /* already closed */ }
@@ -232,6 +245,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
         incompatible = true;
         closedByPage = true;
         state = null;
+        setHeld(false);
         clearTimeout(retryTimer);
         try { socket?.close(); } catch { /* already closed */ }
         onIncompatible();
@@ -250,7 +264,15 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
           fault(null);
           return;
         }
-        if (next !== state) { state = next; socketStateSeen = true; onState(state); }
+        if (next !== state) {
+          const first = state === null;
+          state = next;
+          socketStateSeen = true;
+          // A new socket's first snapshot is the relay's stored state: hours old when nobody was watching. Do not draw
+          // it; keep it, so the update the relay's next poll sends applies to it, and draw once the data is current.
+          if ((first && message.kind === "snapshot" || held) && vehicleDataIsOld(state)) setHeld(true);
+          else { setHeld(false); onState(state); }
+        }
       } catch (error) {
         fault(error);
         return;
@@ -276,6 +298,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   function connect() {
     clearTimeout(retryTimer);
     state = null;
+    setHeld(false);
     closedByPage = false;
     startedAt = Date.now();
     const ws = new WebSocketImpl(url);
@@ -285,6 +308,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
 
   function adopt(e) {
     state = null;
+    setHeld(false);
     startedAt = Date.now();
     const mine = attach(e.ws);
     const frames = e.buf.splice(0);
@@ -362,6 +386,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     },
     reopen() { if (incompatible) return; if (closedByPage || !socket || socket.readyState > 1) connect(); },
     get state() { return state; },
+    get held() { return held; },
     get startedAt() { return startedAt; },
     get stopped() { return incompatible; },
     get open() { return socket?.readyState === 1; }

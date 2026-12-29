@@ -276,11 +276,13 @@ await scenario("silent-socket", { byConn: { 2: (ws) => ws.close(), 3: (ws) => ws
 });
 
 await scenario("old-data", {}, async (c) => {
+  // A new socket's first snapshot with old vehicle data (the relay was idle and sent what it had stored) is not drawn:
+  // the bar says it is waiting for RTD, and a tick does not change that.
   c.push(snap(1, [row({ id: "1515", trip: "t1", at: nowS() - 600 })], { vehiclesAt: nowS() - 600 }));
-  await c.until(() => /^1[01] min old$/.test(document.getElementById("map-status-text").textContent));
+  await c.until(() => document.getElementById("map-status-text").textContent === "Waiting for RTD…");
   c.push({ v: 2, kind: "tick", seq: 1, at: Date.now() });
   await c.page.waitForTimeout(500);
-  c.check(/^1[01] min old$/.test(await c.bar()), `a tick freshened old data: ${await c.bar()}`);
+  c.check((await c.bar()) === "Waiting for RTD…", `a tick freshened old data: ${await c.bar()}`);
   await c.shot("old");
 });
 
