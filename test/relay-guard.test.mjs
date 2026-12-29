@@ -187,3 +187,46 @@ test("restart on an open socket works, and not after an unsupported schema", asy
   assert.equal(FakeSocket.all.length, 2, "no new socket once the page needs a reload");
   assert.equal(relay.stopped, true);
 });
+
+// The live relay never answers a close frame that has no status code (what a page's socket.close() sends): the browser's
+// "close" event only comes after the browser's own closing timeout (about 20 s in Node, measured on 2026-12-29). A page that
+// waits for that event before it reconnects sits on its old picture meanwhile. The relay also hands a page that connects
+// after a quiet spell its stored state first, and can send the first poll's update before it (seen live: update seq 13762,
+// then snapshot seq 13761). The update has nothing to apply to, so the page must drop that socket for good: the snapshot
+// that follows it on the same socket is the old state and must not be drawn.
+class UnansweredCloseSocket extends FakeSocket {
+  close() { this.readyState = 2; this.closed = true; } // closing: the relay never completes the handshake, no "close" event
+}
+
+test("an update that arrives before any snapshot drops that socket at once: its late snapshot is not drawn and the reconnect does not wait for a close event", async () => {
+  await quiet(async () => {
+    UnansweredCloseSocket.all = [];
+    const timers = [];
+    const drawn = [];
+    const connection = [];
+    let faults = 0;
+    createRelay({
+      url: "u", WebSocketImpl: UnansweredCloseSocket, setTimer: (fn, ms) => timers.push([fn, ms]),
+      onState: (s) => drawn.push(s.seq), onFault: () => { faults += 1; }, onConnection: (up) => connection.push(up), onTrip() {}
+    });
+    const first = UnansweredCloseSocket.all[0];
+    first.open();
+    first.push({ v: 2, kind: "update", seq: 13762, at: 6000, vehiclesAt: 2000, changed: [row("a")] });
+    first.push(snapshot(13761)); // the stored state, sent after the update that follows it
+    await settle();
+    assert.equal(faults, 1);
+    assert.deepEqual(drawn, [], "the old snapshot that trails the update is never drawn");
+    assert.deepEqual(connection, [true, false], "the page is told at once that it is reconnecting");
+    assert.equal(timers.length, 1, "the reconnect is scheduled without waiting for the socket's close event");
+    assert.equal(timers[0][1], 1000);
+    timers.shift()[0]();
+    assert.equal(UnansweredCloseSocket.all.length, 2);
+    first.emit("close", {}); // the old socket's close event, whenever the browser finally sends it, changes nothing
+    assert.equal(timers.length, 0, "no second reconnect from the old socket's late close event");
+    const fresh = UnansweredCloseSocket.all[1];
+    fresh.open();
+    fresh.push(snapshot(13762));
+    await settle();
+    assert.deepEqual(drawn, [13762]);
+  });
+});
