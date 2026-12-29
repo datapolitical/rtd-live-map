@@ -207,13 +207,20 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     chain = chain.then(task).catch((error) => { console.error("relay: a frame was skipped", error); });
   }
 
-  // A state message that cannot be applied or drawn: drop the state and let the socket's normal reconnect
-  // (with back-off) fetch a fresh snapshot. Nothing about it counts as alive.
+  // A state message that cannot be applied or drawn: drop the state, drop the socket and reconnect (with back-off)
+  // for a fresh snapshot. Nothing about it counts as alive. The reconnect is scheduled here, not on the socket's
+  // "close" event: the relay does not answer a close frame without a status code, so that event can take the
+  // browser's whole closing timeout. A new generation also means frames still queued from this socket (the stored
+  // snapshot that trails an update the relay sent first) are ignored, not drawn.
   function fault(error) {
     if (error) console.error("relay: a state message failed, reconnecting", error);
     state = null;
     onFault();
+    generation++;
     try { socket?.close(); } catch { /* already closed */ }
+    onConnection(false);
+    clearTimeout(retryTimer);
+    if (!closedByPage) { retryTimer = setTimer(connect, retryMs); retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS); }
   }
 
   function handleFrame(data, mine) {
