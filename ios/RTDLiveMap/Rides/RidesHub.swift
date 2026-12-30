@@ -54,6 +54,7 @@ final class RidesHub: ObservableObject {
 
     private(set) weak var model: LiveModel?
     private var sendCommand: ((MapCommand) -> Void)?
+    private var pickVehicle: ((String) -> Void)?     // the map screen's own way to select a vehicle (it clears a route filter that hides it)
     private var bag = Set<AnyCancellable>()
     private var active = false
     private var riderStarted = false
@@ -98,10 +99,11 @@ final class RidesHub: ObservableObject {
 
     // MARK: Connecting to the map
 
-    func attach(model: LiveModel, command: @escaping (MapCommand) -> Void) {
+    func attach(model: LiveModel, command: @escaping (MapCommand) -> Void, pick: @escaping (String) -> Void) {
         guard self.model == nil else { return }
         self.model = model
         sendCommand = command
+        pickVehicle = pick
         model.$stops.sink { [weak self] value in self?.stopsChanged(value) }.store(in: &bag)
         model.$fleet.sink { [weak self] value in self?.diagnostics.noteFleet(value) }.store(in: &bag)
         model.$fleet.throttle(for: .seconds(3), scheduler: DispatchQueue.main, latest: true)
@@ -384,7 +386,7 @@ final class RidesHub: ObservableObject {
             if select, !self.riderStarted, let departure = AlertEngine.match(observation.departures, trip: trip, expected: candidate.expected),
                let vehicle = self.model?.fleet?.vehicles.values.first(where: { $0.trip == departure.tripId && !$0.trip.isEmpty }) {
                 self.selectingByApp = true
-                self.model?.select(vehicle.id)
+                self.pickVehicle?(vehicle.id)
             }
         }
     }
@@ -564,9 +566,8 @@ final class RidesHub: ObservableObject {
         }
         guard let vehicle = model.fleet?.vehicles[target.vehicle] else { return }
         pendingLink = nil
-        model.filter = nil
         selectingByApp = true
-        model.select(vehicle.id)
+        pickVehicle?(vehicle.id)
         sendCommand?(MapCommand(.street, [vehicle.coordinate]))
         if let sequence = target.stopSequence { pendingStop = sequence }
     }

@@ -39,6 +39,8 @@ Test a missed removal and a fresh heartbeat over stale positions. Keep the new b
 
 ### 3. Verify Justride access for My Rides
 
+**Status: not started.** Nothing in the app connects to Justride, MyRide, NextRide, RTD or Masabi, and nothing reads their apps or sites. The steps below are unchanged.
+
 [Jack Rosenthal’s MyRide Explorer](https://github.com/jackrosenthal/myride-explorer/blob/818bbf7fa708515f5a4f212a73846b7cde21d44b/src/client/justride.ts) shows how a client requested RTD tap history by date. Ask [RTD](https://www.rtd-denver.com/fares-passes/myride) and [Masabi](https://api.justride.com/) how a rider can grant read-only access. Current access and the fields returned for each payment method are unverified.
 
 - With the rider’s consent, compare results with their MyRide travel history. Check retention, pagination, time zones, reporting delay and which records represent accepted boardings. Test passes, MyRide cards, QR codes and linked contactless payments where available.
@@ -87,6 +89,31 @@ Only suggest a vehicle if measured tap latency and matching accuracy make the su
 ### 9. Extend trip tracking and add widgets
 
 Let riders start a Live Activity manually for any trip, even with predictions disabled. After they choose to follow a vehicle, show upcoming stops and end tracking when the ride ends or the activity expires. Evaluate a favorite-stop widget for the Home Screen and Lock Screen.
+
+## Built on the phone, without Justride (branch `ios/my-rides`)
+
+Steps 4 to 9 above assume ride history from Justride. This branch builds what can be built without it. A ride is recorded only when the rider taps "I'm on this bus" on a vehicle's card, or says yes to the app's question "Are you on this bus?" after the phone has moved along with one vehicle. A guess is never a ride and a prediction is never a ride. Everything is off until the rider turns it on, and the app works fully, with the same first vehicles on screen, with every feature off and every permission refused.
+
+**Where the code is.** `ios/RTDLiveMap/Rides/` holds the rides, learning, prediction, alert and Live Activity code. `ios/Shared/` holds the Denver calendar and the Live Activity views, compiled into both the app and the widget extension. `ios/RTDLiveMapWidgets/` is the extension: the Live Activity and a stop widget. `ios/screenshots-rides.sh` takes the screenshots in CI. The decisions (matching, prediction, learning, alerts, statistics, calendar) are plain functions tested with made-up rides on Linux and in `ios/RTDLiveMapTests`.
+
+| Piece | What it does | How it was checked |
+| --- | --- | --- |
+| Live Activity the rider starts | Lock Screen and Dynamic Island; started from a vehicle's card; stale after 2 minutes without a new position and then says "Not updated" instead of counting down; tapping opens the trip; ends when the ride ends, on dismissal or on expiry; no push updates (updates are one function, so pushes can be added later) | Compiled in CI; wording and stale rules unit tested; views looked at in simulator screenshots; not run on a phone |
+| Rides on the phone | Calendar, a day in Denver time, statistics with a map of boarding places and a date range, past rides on a vehicle's card, edit, delete one, delete all; inferred stops are labelled | Logic unit tested; screens looked at in screenshots |
+| Predicted trips | Opens on the likely trip when strong, offers two when close, otherwise leaves the map alone; says why; Not today, Choose another trip, Stop suggesting this trip; never moves the map once the rider has touched it | Unit tested with made-up weeks; banner looked at in a screenshot |
+| Alerts and automatic Live Activities | Separate opt-ins, local notifications only, quiet hours, no duplicates; missing or old data is silence, never "canceled" or "on time"; background checks only with a separate Always permission | Decisions unit tested; notification delivery and region wake-ups not tested here |
+| Favourite-stop widget | Home Screen and Lock Screen; the rider picks a stop; the widget asks the relay's stop feed itself and keeps its own copy of the stop list, so no App Group is needed | Compiled in CI; whether the widget can open its own connection on a phone is not tested |
+| Diagnostics | Launch and recovery times, time to first current vehicles, the selected vehicle's report age, the build; copyable; no location and no rides | Compiled; screen in screenshots |
+
+**Privacy.** Rides, learned trips and locations never leave the phone: no analytics, no logs of them. The rides file uses complete file protection and is left out of backups. One deliberate exception: the alert plan (copies of the learned trips, and the alerts already sent) uses protection until first unlock, because iOS cannot open a "complete" file while the phone is locked and background wake-ups need to read it. It exists only while notifications, automatic Live Activities or background checks are on, and is erased when they are turned off or everything is deleted. It holds no ride list. `PrivacyInfo.xcprivacy` and the permission texts say this plainly.
+
+**Free Apple account.** No App Groups, push, associated domains or time-sensitive notifications. The CI package job checks that the unsigned IPA holds the extension under the app's own bundle id, with the right extension point and no provisioning profile of its own.
+
+**Left for later or only provable on a phone.**
+- Justride, MyRide and NextRide: not started (see step 3). There is a small place where imported rides could enter later (`RideOrigin.imported` and `RideBook.merge(imported:)`), and nothing uses it.
+- Restore the last map view when no trip is predicted: not built. The map's camera belongs to the parity work on `ios/live-map`, and the app currently opens as it always did.
+- Live Activities start on their own only while the app is open. On iOS 26 and later a start can be scheduled from the open app; that path is behind an availability check and has not run here. A closed app only sends notifications.
+- Live Activity on the Lock Screen and Dynamic Island, notification delivery, Always-location wake-ups, the stop widget's connection, and re-signing with a free account must be tried on a real iPhone.
 
 ## Before distribution
 

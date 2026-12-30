@@ -7,13 +7,14 @@ import UIKit
 struct RidesLayer: ViewModifier {
     @ObservedObject var hub: RidesHub
     let model: LiveModel
+    let pick: (String) -> Void
     @Binding var command: MapCommand?
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         content
             .environment(\.rides, hub)
-            .task { hub.attach(model: model, command: { value in command = value }) }
+            .task { hub.attach(model: model, command: { value in command = value }, pick: pick) }
             .onChange(of: phase, initial: true) { _, next in hub.setActive(next == .active) }
             .onOpenURL { hub.open($0) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
