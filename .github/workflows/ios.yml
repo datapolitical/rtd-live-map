@@ -92,6 +92,10 @@ jobs:
           test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
           xcrun lipo "$app/RTDLiveMap" -verify_arch arm64
           test ! -e "$app/embedded.mobileprovision"
+          # The home screen icon: the compiled asset catalog and the entry iOS reads.
+          test -f "$app/Assets.car"
+          test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = AppIcon
+          ls "$app"/AppIcon*.png
 
           # The Live Activity extension must be inside the app, under the app's own bundle id, with the right
           # extension point and no provisioning profile of its own.

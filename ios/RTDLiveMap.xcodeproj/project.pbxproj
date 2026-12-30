@@ -18,6 +18,10 @@
 			isa = PBXBuildFile;
 			fileRef = 6D123AE8AB04EEE632CC6C18;
 		};
+		A1C0A55E7500000000000002 /* Assets.xcassets in build */ = {
+			isa = PBXBuildFile;
+			fileRef = A1C0A55E7500000000000001;
+		};
 		28CBBF061EF68B0EF1D504B2 /* RTDLiveMapApp.swift in build */ = {
 			isa = PBXBuildFile;
 			fileRef = 9DEF8E2FD746CFE9A8C2D520;
@@ -381,6 +385,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = text.xml;
 			path = PrivacyInfo.xcprivacy;
+			sourceTree = "<group>";
+		};
+		A1C0A55E7500000000000001 /* Assets.xcassets */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			path = Assets.xcassets;
 			sourceTree = "<group>";
 		};
 		9DEF8E2FD746CFE9A8C2D520 /* RTDLiveMapApp.swift */ = {
@@ -877,6 +887,7 @@
 				DD6FF043AAD6AABE526F2622,
 				AFDCC5EA8DEAD46F08A98043,
 				6D123AE8AB04EEE632CC6C18,
+				A1C0A55E7500000000000001,
 				9DEF8E2FD746CFE9A8C2D520,
 				FECE828CE11444D64E6B0742,
 				58E3CD735B9E9D362857FD47,
@@ -1108,6 +1119,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CAFCB6A27E057100372F5F96,
+				A1C0A55E7500000000000002,
 				9127BB06889097C5215B898D,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1288,6 +1300,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrisfnicholson.RTDLiveMap;
 				CURRENT_PROJECT_VERSION = 1;
 				MARKETING_VERSION = 0.1.0;
@@ -1310,6 +1323,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrisfnicholson.RTDLiveMap;
 				CURRENT_PROJECT_VERSION = 1;
 				MARKETING_VERSION = 0.1.0;
