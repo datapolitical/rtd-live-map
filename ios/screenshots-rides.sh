@@ -46,6 +46,9 @@ for mode in light dark; do
   shoot 3-day "$mode" 4 -SampleScreen day
   shoot 4-statistics "$mode" "${SETTLE_SECONDS:-10}" -SampleScreen stats
   shoot 5-alert-settings "$mode" 4 -SampleScreen alerts
+  # Bringing in a MyRide file: what the file holds before anything is added, and a day of imported rides.
+  shoot 5b-import-preview "$mode" 4 -SampleScreen import
+  shoot 5c-import-day "$mode" 4 -SampleScreen importday
   # The map opening on a likely trip, and a vehicle's card with its ride row.
   shoot 6-predicted-trip "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides
   shoot 7-vehicle-card "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides -SampleSelect 6142 -SampleCardOpen

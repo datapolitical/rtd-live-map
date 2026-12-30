@@ -245,7 +245,7 @@ struct MapScreen: View {
         .onChange(of: browse.command?.token, initial: true) { _, _ in
             if let next = browse.command { command = next }
         }
-        .modifier(RidesLayer(hub: rides, model: model, pick: { browse.pickVehicle($0) }, command: $command))
+        .modifier(RidesLayer(hub: rides, model: model, site: browse.site, pick: { browse.pickVehicle($0) }, command: $command))
         .onChange(of: model.selection) { _, _ in expanded = false }
         .alert("Location unavailable", isPresented: $locator.denied) {
             Button("OK", role: .cancel) {}

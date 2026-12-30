@@ -40,6 +40,7 @@ struct RidesRoot: View {
                 case .trips: TripsScreen(hub: hub)
                 case .settings: RidesSettingsScreen(hub: hub)
                 case .diagnostics: DiagnosticsScreen(hub: hub, model: model)
+                case .importFile: ImportScreen(hub: hub)
                 }
             }
         }
@@ -160,31 +161,70 @@ struct DayScreen: View {
     }
 }
 
+// The badge for a tap on a station platform whose file names no line. The route colour table has nothing for it, so it
+// is plain gray with white text, the same in light and dark. White on this gray reads at 6.9 to 1 (the tests hold
+// it above 4.5 to 1). Only a train tap with no route uses it; every other badge stays a RouteBadge.
+enum TrainTapColors {
+    static let fill = 0x5A5A5E
+    static let ink = 0xFFFFFF
+
+    static func color(_ hex: Int) -> Color {
+        Color(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+
+    // WCAG contrast ratio of two colours given as 0xRRGGBB.
+    static func contrast(_ first: Int, _ second: Int) -> Double {
+        func light(_ hex: Int) -> Double {
+            func channel(_ shift: Int) -> Double {
+                let value = Double((hex >> shift) & 255) / 255
+                return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        let high = max(light(first), light(second)), low = min(light(first), light(second))
+        return (high + 0.05) / (low + 0.05)
+    }
+}
+
+struct TrainTapBadge: View {
+    let label: String
+
+    // Same size, type and corners as the rail RouteBadge, so a row looks the same either way.
+    var body: some View {
+        Text(label)
+            .font(.headline.weight(.heavy))
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
+            .foregroundStyle(TrainTapColors.color(TrainTapColors.ink))
+            .padding(.horizontal, 10)
+            .frame(minWidth: 42, minHeight: 36)
+            .background(TrainTapColors.color(TrainTapColors.fill), in: RoundedRectangle(cornerRadius: 9))
+            .accessibilityLabel("Train tap, line not known")
+    }
+}
+
 struct RideRow: View {
     let ride: Ride
 
+    // A ride brought in from a MyRide file can lack a vehicle, a direction, a destination or a stop. Every line below
+    // reads well without them (see Ride.badgeLabel, stopWords and detailWords).
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            RouteBadge(route: Route(label: ride.routeLabel.isEmpty ? "?" : ride.routeLabel, name: "", isRail: false, colorKey: ride.colorKey),
-                       guess: ride.routeGuessed)
+            if ride.isTrainTap && ride.routeLabel.isEmpty {
+                TrainTapBadge(label: ride.badgeLabel)
+            } else {
+                RouteBadge(route: Route(label: ride.badgeLabel, name: "", isRail: ride.isTrainTap, colorKey: ride.colorKey),
+                           guess: ride.routeGuessed)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(Denver.clock(ride.boardedAt) + (ride.destination.isEmpty ? "" : " · " + ride.destination))
                     .font(.headline).lineLimit(2)
-                Text(stopLine).font(.subheadline).foregroundStyle(.secondary)
-                Text("Vehicle \(ride.vehicle)" + (ride.direction.isEmpty ? "" : " · " + ride.direction))
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text(ride.stopWords).font(.subheadline).foregroundStyle(.secondary)
+                Text(ride.detailWords).font(.footnote).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-    }
-
-    private var stopLine: String {
-        guard let stop = ride.boardingStop else { return "Boarding stop not worked out" }
-        var text = "Boarded at " + stop.name
-        if stop.inferred { text += " (worked out from the bus's position)" }
-        if let leaving = ride.leavingStop { text += " · left at " + leaving.name + (leaving.inferred ? " (worked out)" : "") }
-        return text
     }
 }
 
@@ -243,11 +283,7 @@ struct EditRideScreen: View {
         }
     }
 
-    private var originText: String {
-        guard let ride else { return "" }
-        let how = ride.origin == .suggestionConfirmed ? "after the app asked" : "by you"
-        return "Vehicle \(ride.vehicle) · marked \(how)"
-    }
+    private var originText: String { ride?.originWords ?? "" }
 
     private func save() {
         guard var edited = ride else { return }

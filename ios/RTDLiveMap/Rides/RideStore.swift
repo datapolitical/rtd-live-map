@@ -140,6 +140,23 @@ final class RideStore: ObservableObject {
         save()
     }
 
+    // Rides from a MyRide file, skipping the ones already here. Returns how many were added, or nil when the saved
+    // rides have not been read yet (nothing is changed then).
+    func addImported(_ rides: [Ride]) -> Int? {
+        guard loaded else { return nil }
+        let added = book.merge(imported: rides)
+        if added > 0 { save() }
+        return added
+    }
+
+    // Takes away every ride that came from a file; rides recorded in the app stay. Nil when the rides are not loaded.
+    func removeImported() -> Int? {
+        guard loaded else { return nil }
+        let removed = book.removeImported()
+        if removed > 0 { save() }
+        return removed
+    }
+
     func remove(_ id: UUID) {
         guard loaded else { return }
         book.remove(id)

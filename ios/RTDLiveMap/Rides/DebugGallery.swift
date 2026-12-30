@@ -85,7 +85,7 @@ extension RidesHub {
     }
 }
 
-// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|calendar|day|stats|alerts`.
+// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|calendar|day|stats|alerts|import|importday`.
 struct RidesGallery: View {
     static var requested: String? { UserDefaults.standard.string(forKey: "SampleScreen") }
 
@@ -102,8 +102,90 @@ struct RidesGallery: View {
         case "day": NavigationStack { DayScreen(hub: hub, key: Denver.key(Denver.addDays(Date(), -2))) }
         case "stats": NavigationStack { StatsScreen(hub: hub) }
         case "alerts": NavigationStack { RidesSettingsScreen(hub: hub) }
+        case "import": ImportGallery(page: .preview)
+        case "importday": ImportGallery(page: .day)
         default: Text("Unknown sample screen: \(screen)")
         }
+    }
+}
+
+// A made-up MyRide file in the web page's format, with a few of everything the importer meets: a bus stop in the list,
+// a retired stop, the three renamed routes, a station platform tap that matches a station, one that does not, a numbered
+// validator and rows with no position. Nothing here is a real rider's trip.
+enum SampleMyRide {
+    static let header = "boarded_at,route,vehicle,latitude,longitude,stop_or_validator,product,media,result,trip_start,product_end,scan_id"
+
+    static let stops = ImportStops(places: [
+        StopPlace(id: "90001", name: "Colfax & Broadway", dir: "east", latitude: 39.7404, longitude: -104.9877,
+                  ids: ["90001"], gates: [:], routes: ["15"], words: []),
+        StopPlace(id: "90002", name: "Broadway Station", dir: "", latitude: 39.7352, longitude: -104.9877,
+                  ids: ["90002"], gates: [:], routes: ["0"], words: []),
+        StopPlace(id: "90003", name: "16th Street / Stout Station", dir: "", latitude: 39.7458, longitude: -104.9930,
+                  ids: ["90003"], gates: [:], routes: [], words: [])
+    ])
+
+    private static func stamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = Denver.zone
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+
+    // Rows for yesterday and the day before, oldest first.
+    static func csv(now: Date) -> String {
+        func at(_ back: Int, _ minute: Int) -> String { stamp(Denver.date(on: Denver.addDays(now, -back), minuteOfDay: minute)) }
+        let pass = "\"Made-up pass\r\nSecond line of the name\""
+        func row(_ time: String, _ route: String, _ vehicle: String, _ lat: String, _ lon: String, _ stop: String, _ scan: String) -> String {
+            [time, route, vehicle, lat, lon, stop, pass, "SMARTCARD", "NEW_FARE", "", "", scan].joined(separator: ",")
+        }
+        let rows = [
+            row(at(2, 8 * 60 + 5), "15", "7001", "39.7404", "-104.9877", "90001", "10001"),
+            row(at(2, 17 * 60 + 40), "400", "7002", "39.7352", "-104.9877", "90002", "10002"),
+            row(at(1, 7 * 60 + 50), "18", "7003", "39.7500", "-104.9800", "90404", "10003"),
+            row(at(1, 8 * 60 + 30), "", "16th Stout", "39.7458", "-104.9930", "", "10004"),
+            row(at(1, 12 * 60 + 15), "350", "7004", "", "", "90001", "10005"),
+            row(at(1, 17 * 60 + 5), "", "18th Stout", "", "", "", "10006"),
+            row(at(1, 17 * 60 + 50), "", "TRE-VAL-0001", "", "", "", "10007"),
+            row(at(1, 18 * 60 + 20), "232", "7005", "39.7600", "-104.9700", "90001", "10008")
+        ]
+        return ([header] + rows).joined(separator: "\r\n") + "\r\n"
+    }
+}
+
+enum ImportGalleryPage { case preview, day }
+
+// The import page with a made-up file that is marked INCOMPLETE and already half here, and a day of imported rides.
+struct ImportGallery: View {
+    let page: ImportGalleryPage
+    @StateObject private var hub = RidesHub.sampleImport()
+
+    var body: some View {
+        NavigationStack {
+            switch page {
+            case .preview: ImportScreen(hub: hub)
+            case .day: DayScreen(hub: hub, key: Denver.key(Denver.addDays(Date(), -1)))
+            }
+        }
+    }
+}
+
+extension RidesHub {
+    // A hub whose rides are the made-up file's rides (so the day view has them) and whose import page shows the same file
+    // as an offer, with two of its rides already here.
+    static func sampleImport() -> RidesHub {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "rides-sample-import", directoryHint: .isDirectory)
+        let store = RideStore(disk: RideDisk(folder: folder))
+        var settings = AlertSettings()
+        settings.keepRides = true
+        let hub = RidesHub(store: store, settings: settings, observer: { _, _ in nil })
+        let name = "myride-rides-2026-12-30-INCOMPLETE.csv"
+        if case .success(let file) = MyRideImport.read(text: SampleMyRide.csv(now: Date()), fileName: name, stops: SampleMyRide.stops) {
+            store.seedForSamples(file.rides)
+            var offerBook = RideBook()
+            _ = offerBook.merge(imported: Array(file.rides.prefix(2)))
+            hub.importState = .offer(ImportOffer(fileName: name, file: file, book: offerBook))
+        }
+        return hub
     }
 }
 

@@ -40,7 +40,7 @@ struct StopRef: Codable, Equatable {
 enum RideOrigin: String, Codable {
     case tapped               // the rider pressed "I'm on this bus"
     case suggestionConfirmed  // the app saw the phone move with one vehicle and the rider said yes
-    case imported             // rides added later by an importer; nothing in the app creates this yet
+    case imported             // rides brought in from a MyRide file (MyRideImport.swift)
 }
 
 struct Ride: Codable, Identifiable, Equatable {
@@ -61,8 +61,12 @@ struct Ride: Codable, Identifiable, Equatable {
     var origin: RideOrigin
     var note = ""
     var routeGuessed = false          // the relay was guessing the route: kept, but never used to learn trips
+    // Only on imported rides. Both are optional so a rides file saved before they existed still opens.
+    var scanId: String?               // the MyRide scan id (or one made from the row): a file is never added twice
+    var trainTap: Bool?               // a tap on a station platform: the file does not say which line or vehicle
 
     var resolved: Bool { boardingStop != nil && !route.isEmpty && !routeGuessed }
+    var isTrainTap: Bool { trainTap == true }
 }
 
 enum AddResult: Equatable {
@@ -80,7 +84,8 @@ struct RideBook: Codable, Equatable {
 
     @discardableResult
     mutating func add(_ ride: Ride) -> AddResult {
-        if let same = rides.first(where: {
+        // A ride with no vehicle (a train tap) is never "the same vehicle" as another one.
+        if !ride.vehicle.isEmpty, let same = rides.first(where: {
             $0.vehicle == ride.vehicle && abs($0.boardedAt.timeIntervalSince(ride.boardedAt)) < Self.duplicateWindow
         }) { return .duplicate(same.id) }
         rides.append(ride)
@@ -97,17 +102,45 @@ struct RideBook: Codable, Equatable {
     mutating func remove(_ id: UUID) { rides.removeAll { $0.id == id } }
     mutating func removeAll() { rides = [] }
 
-    // Rides an importer brought in, skipping any already here (same vehicle within a minute).
-    mutating func merge(imported: [Ride]) -> Int {
-        var added = 0
-        for ride in imported where !rides.contains(where: {
-            $0.vehicle == ride.vehicle && abs($0.boardedAt.timeIntervalSince(ride.boardedAt)) < 60
-        }) {
-            rides.append(ride)
-            added += 1
+    // Imported rides that are not here yet, and how many are. A ride is already here when its scan id is (so the
+    // same file twice, or a newer file that overlaps an older one, adds only what is new), or when it is on the
+    // same vehicle within a minute of a ride recorded in the app. Rides with no vehicle never meet that second rule.
+    func split(imported: [Ride]) -> (fresh: [Ride], already: Int) {
+        var known = Set(rides.compactMap(\.scanId))
+        var fresh = [Ride]()
+        var already = 0
+        for ride in imported {
+            if let scan = ride.scanId, !known.insert(scan).inserted {
+                already += 1
+            } else if !ride.vehicle.isEmpty, rides.contains(where: {
+                // Rides that came from a file are told apart by their scan ids, not by time.
+                ($0.origin != .imported || $0.scanId == nil)
+                    && $0.vehicle == ride.vehicle && abs($0.boardedAt.timeIntervalSince(ride.boardedAt)) < 60
+            }) {
+                already += 1
+            } else {
+                fresh.append(ride)
+            }
         }
+        return (fresh, already)
+    }
+
+    // Rides an importer brought in, skipping any already here (see split). Returns how many were added.
+    mutating func merge(imported: [Ride]) -> Int {
+        let fresh = split(imported: imported).fresh
+        rides.append(contentsOf: fresh)
         sort()
-        return added
+        return fresh.count
+    }
+
+    var importedCount: Int { rides.filter { $0.origin == .imported }.count }
+
+    // Takes away every ride that came from a file. Rides recorded in the app stay. Returns how many went.
+    @discardableResult
+    mutating func removeImported() -> Int {
+        let before = rides.count
+        rides.removeAll { $0.origin == .imported }
+        return before - rides.count
     }
 
     private mutating func sort() { rides.sort { $0.boardedAt < $1.boardedAt } }
@@ -165,7 +198,8 @@ struct RideStats: Equatable {
                 let old = byRoute[ride.route]
                 byRoute[ride.route] = (ride.routeLabel, ride.colorKey, (old?.count ?? 0) + 1)
             }
-            vehicles.insert(ride.vehicle)
+            // A train tap has no vehicle: the station it names is never counted as one.
+            if !ride.vehicle.isEmpty { vehicles.insert(ride.vehicle) }
             if let stop = ride.boardingStop, let point = stop.point {
                 let old = byPlace[stop.key]
                 byPlace[stop.key] = (stop.name, point, (old?.count ?? 0) + 1, true)
