@@ -26,6 +26,16 @@ final class RideActivities: ObservableObject {
         var place: String?
         var routeLabel: String
         var destination: String
+        var locked: Int? = nil      // the stop near the rider, once chosen, so a few metres of GPS drift never swaps it
+        var onBus = false           // the rider said "I'm on this bus": no stop near them is guessed
+    }
+
+    // Why a followed vehicle stopped being followed. The background updates and the diagnostics screen read it.
+    enum EndReason: String {
+        case arrived = "the vehicle reached your stop"
+        case unfollowed = "you stopped following"
+        case dismissed = "the Live Activity was dismissed"
+        case tripEnded = "the trip ended"
     }
 
     @Published private(set) var followed: Followed?
@@ -37,6 +47,9 @@ final class RideActivities: ObservableObject {
     private var missingSince: TimeInterval?
     // Trips whose activity ended (by the rider, the system or arrival): never started again automatically today.
     private(set) var endedTripIds = Set<String>()
+    private(set) var lastEnd: EndReason?
+    private(set) var targetRow: Arrival?      // the rider's stop on the followed trip, for the light feed while locked
+    var lastSentState: RideActivityState? { lastState }
 
     var enabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
@@ -62,15 +75,16 @@ final class RideActivities: ObservableObject {
         watcher = Task { [weak self] in
             for await state in value.activityStateUpdates {
                 if state == .ended || state == .dismissed {
-                    self?.finish(id)
+                    self?.finish(id, reason: .dismissed)
                     return
                 }
             }
         }
     }
 
-    private func finish(_ id: String) {
+    private func finish(_ id: String, reason: EndReason) {
         guard activity?.id == id else { return }
+        lastEnd = reason
         if let followed { endedTripIds.insert(followed.tripId) }
         activity = nil
         followed = nil
@@ -83,17 +97,16 @@ final class RideActivities: ObservableObject {
 
     static func attributes(vehicle: Vehicle, route: Route, rows: [Arrival]?, stopSequence: Int?) -> RideActivityAttributes {
         let paint = Paint(route.colorKey)
-        let stop = stopSequence.flatMap { id in rows?.first { $0.id == id }?.stop }
         let destination = vehicle.destination.isEmpty ? (route.name.isEmpty ? "Route \(route.label)" : route.name) : vehicle.destination
         return RideActivityAttributes(kind: stopSequence == nil ? .vehicle : .departure, routeLabel: route.label,
                                       fillHex: paint.fill.rideHex, inkHex: paint.ink.rideHex, isRail: route.isRail,
-                                      destination: destination, stopName: stop ?? "Next stop", vehicleId: vehicle.id,
+                                      destination: destination, stopName: "", vehicleId: vehicle.id,
                                       tripId: vehicle.trip, stopSequence: stopSequence, scheduledStart: false, place: nil)
     }
 
     // Starts (or replaces) the activity. Returns words for the rider when it could not start.
     @discardableResult
-    func start(_ attributes: RideActivityAttributes, state: RideActivityState) -> String? {
+    func start(_ attributes: RideActivityAttributes, state: RideActivityState, locked: Int? = nil, onBus: Bool = false) -> String? {
         guard enabled else {
             message = "Live Activities are turned off for this app. You can turn them on in Settings."
             return message
@@ -103,6 +116,9 @@ final class RideActivities: ObservableObject {
             let content = ActivityContent(state: state, staleDate: state.staleDate)
             let made = try Activity.request(attributes: attributes, content: content, pushType: nil)
             track(made)
+            followed?.locked = locked
+            followed?.onBus = onBus
+            lastEnd = nil
             lastState = state
             message = nil
             return nil
@@ -142,32 +158,65 @@ final class RideActivities: ObservableObject {
     }
 
     // Called with what the app currently knows about the followed vehicle.
-    func refresh(vehicle: Vehicle?, rows: [Arrival]?, tripReceived: Date?, fleetKnown: Bool, now: Date = Date()) {
+    func refresh(vehicle: Vehicle?, rows: [Arrival]?, tripReceived: Date?, fleetKnown: Bool, rider: GeoPoint?,
+                 now: Date = Date()) {
         guard let followed, activity != nil else { return }
         let time = now.timeIntervalSince1970
         if vehicle == nil { missingSince = missingSince ?? time } else { missingSince = nil }
         let received = tripReceived?.timeIntervalSince1970
+        let state = RideActivityFeed.state(vehicle: vehicle, rows: rows, picked: followed.stopSequence, locked: followed.locked,
+                                           rider: rider, onBus: followed.onBus, tripReceived: received, now: time)
+        // The stop near the rider, once chosen, stays for the trip.
+        var target: Int?
+        if let rows, let choice = RiderStop.choose(rows: rows, picked: followed.stopSequence, locked: followed.locked,
+                                                   rider: rider, onBus: followed.onBus, now: time) {
+            targetRow = choice.row
+            if choice.role == .nearYou, followed.locked == nil { self.followed?.locked = choice.row.id }
+            if choice.role != .next { target = choice.row.id }
+        }
         if let end = RideActivityFeed.finished(vehicle: vehicle, fleetKnown: fleetKnown, missingSince: missingSince,
-                                               rows: rows, stopSequence: followed.stopSequence, now: time) {
+                                               rows: rows, target: target, now: time) {
             switch end {
-            case .arrived: stop(after: 120)
-            case .vehicleGone: stop(after: 0)
+            case .arrived:
+                let at = rows?.first { $0.id == target }?.time.map { Date(timeIntervalSince1970: $0) }
+                stop(reason: .arrived, final: RideActivityFeed.arrived(lastState ?? state, at: at, now: now), after: 120)
+            case .vehicleGone:
+                stop(reason: .tripEnded)
             }
             return
         }
-        push(RideActivityFeed.state(vehicle: vehicle, rows: rows, stopSequence: followed.stopSequence,
-                                    tripReceived: received, now: time))
+        push(state)
     }
 
-    func stop(after seconds: TimeInterval = 0) {
+    // The rider picked another stop on the vehicle's card after following started: it replaces the target.
+    func retarget(stop sequence: Int?) {
+        guard followed != nil, followed?.stopSequence != sequence else { return }
+        followed?.stopSequence = sequence
+        followed?.locked = nil
+    }
+
+    // "I'm on this bus": no stop near the rider is guessed any more; the vehicle's next stop is used until they pick one.
+    func setOnBus(_ vehicleId: String) {
+        guard followed?.vehicleId == vehicleId, followed?.onBus == false else { return }
+        followed?.onBus = true
+        if followed?.stopSequence == nil { followed?.locked = nil }
+    }
+
+    func stop(reason: EndReason = .unfollowed, final: RideActivityState? = nil, after seconds: TimeInterval = 0) {
         guard let activity else { return }
+        lastEnd = reason
         if let followed { endedTripIds.insert(followed.tripId) }
         self.activity = nil
         followed = nil
         lastState = nil
         watcher?.cancel()
         Task {
-            await activity.end(nil, dismissalPolicy: seconds > 0 ? .after(Date().addingTimeInterval(seconds)) : .immediate)
+            let policy: ActivityUIDismissalPolicy = seconds > 0 ? .after(Date().addingTimeInterval(seconds)) : .immediate
+            if let final {
+                await activity.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: policy)
+            } else {
+                await activity.end(nil, dismissalPolicy: policy)
+            }
         }
     }
 

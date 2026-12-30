@@ -37,6 +37,21 @@ export const lineStops = (tripId) => [[39.7480, -104.9870], [39.7420, -104.9930]
 
 // Answers the page's socket with a fresh snapshot on every connection and every 5 s, and trip requests with one stop, or what
 // makeStops(tripId) gives, in the relay's form (null: the one stop).
+// The station boxes start folded to one slim line. This taps every folded name that a tap opens (a hand's way), then keeps them open
+// for longer than the 15 s fold with a touch on the strip every 4 s (it must not bubble: a touch outside the search panel closes it).
+export async function openBoxes(page) {
+  await page.waitForFunction(() => document.querySelector(".map-hub-fold, .map-hub-section"), null, { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => {
+    if (!window.__keepBoxes) window.__keepBoxes = setInterval(() => document.getElementById("map-hub-strip")?.dispatchEvent(new Event("pointerdown", { bubbles: false })), 4000);
+  });
+  for (let i = 0; i < 4; i++) {
+    const fold = page.locator(".map-hub-fold[data-hub-unmin]").first();
+    if (!(await fold.count())) break;
+    await fold.tap({ timeout: 5000 });
+    await page.waitForTimeout(250);
+  }
+}
+
 export async function useFixedFeed(context, page, makeRows = stationRows, { makeStops = null } = {}) {
   await context.route("**/live/snapshot*", (route) => route.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
   let seq = 0;

@@ -20,21 +20,16 @@ struct RideLiveActivity: Widget {
                 .widgetURL(context.attributes.link)
         } dynamicIsland: { context in
             let info = context.attributes.info
-            let display = RideActivityDisplay.make(context.state, isStale: context.isStale, now: Date())
+            let text = RideCardText.make(info: info, state: context.state, isStale: context.isStale, now: Date())
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { RideBadgeSmall(info: info) }
-                DynamicIslandExpandedRegion(.trailing) {
-                    RideCountdown(display: display, now: Date(), size: .title3.weight(.bold))
-                        .frame(maxWidth: 110, alignment: .trailing)
-                }
-                DynamicIslandExpandedRegion(.center) { RideIslandCenter(info: info, state: context.state) }
-                DynamicIslandExpandedRegion(.bottom) {
-                    RideIslandBottom(state: context.state, isStale: context.isStale)
-                }
+                DynamicIslandExpandedRegion(.trailing) { RideIslandTrailing(text: text) }
+                DynamicIslandExpandedRegion(.center) { RideIslandCenter(text: text) }
+                DynamicIslandExpandedRegion(.bottom) { RideIslandBottom(text: text) }
             } compactLeading: {
                 RideBadgeSmall(info: info, compact: true)
             } compactTrailing: {
-                RideIslandCompactTrailing(state: context.state, isStale: context.isStale)
+                RideIslandCompactTrailing(text: text)
             } minimal: {
                 RideBadgeSmall(info: info, compact: true)
             }

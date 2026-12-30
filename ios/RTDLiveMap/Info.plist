@@ -18,7 +18,11 @@
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Shows where you are on the map. If you turn on ride suggestions, the app also uses your location to notice when you are riding along with one bus or train. Your location stays on this iPhone.</string>
+	<string>Your position, kept on this iPhone, shows the blue dot, the minutes on the buses coming to your nearby stops, and centers the map on you when you open the app. If you follow a bus or train on your Lock Screen, the app keeps using your approximate position, with the screen locked, until the vehicle reaches your stop, so the updates keep coming. If you turn on ride suggestions, it also notices when you are riding along with one bus or train.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Only if you turn on background checks: lets the app notice when you arrive at a stop you usually board at, even when it is closed, so it can warn you about a delay. Your location stays on this iPhone.</string>
 </dict>

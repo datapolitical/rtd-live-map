@@ -18,7 +18,7 @@ struct RideActivityAttributes: ActivityAttributes {
     var inkHex: String
     var isRail: Bool
     var destination: String
-    var stopName: String      // the stop the countdown is for; for a vehicle, "Next stop"
+    var stopName: String      // a usual trip's boarding stop; empty for a followed vehicle, whose stop is in the state
     var vehicleId: String
     var tripId: String
     var stopSequence: Int?

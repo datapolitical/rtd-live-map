@@ -75,40 +75,296 @@ final class RideActivityFeedTests: XCTestCase {
          Arrival(id: 3, stop: "Colfax & Grant", time: now + 900, predicted: false, scheduled: now + 900)]
     }
 
-    func testFollowingAVehicleShowsItsNextStopWithBothTimes() {
-        let state = RideActivityFeed.state(vehicle: vehicle(), rows: rows(), stopSequence: nil, tripReceived: now - 5, now: now)
-        XCTAssertEqual(state.basis, .live)
-        XCTAssertEqual(state.nextStop, "Colfax & Speer")
-        XCTAssertEqual(state.predicted, Date(timeIntervalSince1970: now + 600))
-        XCTAssertEqual(state.scheduled, Date(timeIntervalSince1970: now))
+    private func state(vehicle: Vehicle?, rows: [Arrival]?, picked: Int? = nil, received: TimeInterval? = nil) -> RideActivityState {
+        RideActivityFeed.state(vehicle: vehicle, rows: rows, picked: picked, locked: nil, rider: nil, onBus: false,
+                               tripReceived: received ?? now, now: now)
+    }
+
+    func testFollowingWithNoStopPickedCountsDownToTheNextStopAndSaysSo() {
+        let result = state(vehicle: vehicle(), rows: rows(), received: now - 5)
+        XCTAssertEqual(result.basis, .live)
+        XCTAssertEqual(result.stopName, "Colfax & Speer")
+        XCTAssertEqual(result.role, .next)
+        XCTAssertEqual(result.stopsAway, 1)
+        XCTAssertEqual(result.predicted, Date(timeIntervalSince1970: now + 600))
+        XCTAssertEqual(result.scheduled, Date(timeIntervalSince1970: now))
         // Its data is only as new as the older of the vehicle's report and the trip answer.
-        XCTAssertEqual(state.reportedAt, Date(timeIntervalSince1970: now - 10))
+        XCTAssertEqual(result.reportedAt, Date(timeIntervalSince1970: now - 10))
     }
 
     func testChosenStopAndScheduleOnlyRows() {
-        let chosen = RideActivityFeed.state(vehicle: vehicle(), rows: rows(), stopSequence: 3, tripReceived: now, now: now)
+        let chosen = state(vehicle: vehicle(), rows: rows(), picked: 3)
         XCTAssertEqual(chosen.basis, .scheduleOnly)
         XCTAssertNil(chosen.predicted)
-        XCTAssertNil(chosen.nextStop)
+        XCTAssertEqual(chosen.stopName, "Colfax & Grant")
+        XCTAssertEqual(chosen.role, .picked)
+        XCTAssertEqual(chosen.stopsAway, 2)
     }
 
     func testMissingOrUndatedDataIsNeverLive() {
-        XCTAssertEqual(RideActivityFeed.state(vehicle: nil, rows: rows(), stopSequence: nil, tripReceived: now, now: now).basis, .unavailable)
-        XCTAssertEqual(RideActivityFeed.state(vehicle: vehicle(), rows: nil, stopSequence: nil, tripReceived: nil, now: now).basis, .unavailable)
-        let undated = RideActivityFeed.state(vehicle: vehicle(uncertain: true), rows: rows(), stopSequence: nil, tripReceived: now, now: now)
+        XCTAssertEqual(state(vehicle: nil, rows: rows()).basis, .unavailable)
+        XCTAssertEqual(RideActivityFeed.state(vehicle: vehicle(), rows: nil, picked: nil, locked: nil, rider: nil, onBus: false,
+                                              tripReceived: nil, now: now).basis, .unavailable)
+        let undated = state(vehicle: vehicle(uncertain: true), rows: rows())
         XCTAssertNil(undated.reportedAt)
         XCTAssertFalse(RideActivityDisplay.make(undated, isStale: false, now: Date(timeIntervalSince1970: now)).current)
-        let old = RideActivityFeed.state(vehicle: vehicle(seen: 400), rows: rows(), stopSequence: nil, tripReceived: now, now: now)
+        let old = state(vehicle: vehicle(seen: 400), rows: rows())
         XCTAssertFalse(RideActivityDisplay.make(old, isStale: false, now: Date(timeIntervalSince1970: now)).current)
     }
 
     func testEndingWhenArrivedOrWhenTheVehicleIsLongGone() {
-        XCTAssertNil(RideActivityFeed.finished(vehicle: vehicle(), fleetKnown: true, missingSince: nil, rows: rows(), stopSequence: 2, now: now))
-        XCTAssertEqual(RideActivityFeed.finished(vehicle: vehicle(), fleetKnown: true, missingSince: nil, rows: rows(), stopSequence: 1, now: now), .arrived)
-        XCTAssertNil(RideActivityFeed.finished(vehicle: nil, fleetKnown: true, missingSince: now - 100, rows: nil, stopSequence: nil, now: now))
-        XCTAssertEqual(RideActivityFeed.finished(vehicle: nil, fleetKnown: true, missingSince: now - 700, rows: nil, stopSequence: nil, now: now), .vehicleGone)
+        XCTAssertNil(RideActivityFeed.finished(vehicle: vehicle(), fleetKnown: true, missingSince: nil, rows: rows(), target: 2, now: now))
+        XCTAssertEqual(RideActivityFeed.finished(vehicle: vehicle(), fleetKnown: true, missingSince: nil, rows: rows(), target: 1, now: now), .arrived)
+        // Only the rider's own stop ends it: the vehicle's next stop moves on.
+        XCTAssertNil(RideActivityFeed.finished(vehicle: vehicle(), fleetKnown: true, missingSince: nil, rows: rows(), target: nil, now: now))
+        XCTAssertNil(RideActivityFeed.finished(vehicle: nil, fleetKnown: true, missingSince: now - 100, rows: nil, target: nil, now: now))
+        XCTAssertEqual(RideActivityFeed.finished(vehicle: nil, fleetKnown: true, missingSince: now - 700, rows: nil, target: nil, now: now), .vehicleGone)
         // No fleet yet is not the same as a vanished vehicle.
-        XCTAssertNil(RideActivityFeed.finished(vehicle: nil, fleetKnown: false, missingSince: now - 700, rows: nil, stopSequence: nil, now: now))
+        XCTAssertNil(RideActivityFeed.finished(vehicle: nil, fleetKnown: false, missingSince: now - 700, rows: nil, target: nil, now: now))
+    }
+
+    func testTheLastUpdateSaysArrivedAndIsNeverOld() {
+        let live = state(vehicle: vehicle(), rows: rows(), picked: 2)
+        let last = RideActivityFeed.arrived(live, at: Date(timeIntervalSince1970: now - 30), now: Date(timeIntervalSince1970: now))
+        XCTAssertEqual(last.arrivedAt, Date(timeIntervalSince1970: now - 30))
+        XCTAssertNil(last.staleDate)
+        XCTAssertNil(last.stopsAway)
+        // A time in the future (a late update) is never shown as the arrival.
+        let early = RideActivityFeed.arrived(live, at: Date(timeIntervalSince1970: now + 90), now: Date(timeIntervalSince1970: now))
+        XCTAssertEqual(early.arrivedAt, Date(timeIntervalSince1970: now))
+    }
+
+    func testTheLightFeedUpdatesTimesDropsStopsAwayAndIgnoresOldOrMissingAnswers() {
+        let at = Date(timeIntervalSince1970: now)
+        let live = RideActivityState(scheduled: at.addingTimeInterval(300), predicted: at.addingTimeInterval(600), reportedAt: at.addingTimeInterval(-30),
+                                     basis: .live, stopName: "Colfax & Grant", role: .picked, stopsAway: 3)
+        let fresh = StopObservation(stopKey: "S3", departures: [
+            TripDeparture(tripId: "T9", route: "15", scheduled: at.addingTimeInterval(300), predicted: at.addingTimeInterval(720), canceled: false)],
+                                    observedAt: at.addingTimeInterval(-5))
+        let next = RideActivityFeed.background(from: fresh, tripId: "T9", previous: live, now: at)
+        XCTAssertEqual(next?.predicted, at.addingTimeInterval(720))
+        XCTAssertEqual(next?.reportedAt, at.addingTimeInterval(-5))
+        XCTAssertNil(next?.stopsAway)           // no vehicle position in this feed: never left to look current
+        XCTAssertEqual(next?.stopName, "Colfax & Grant")
+        XCTAssertNil(RideActivityFeed.background(from: fresh, tripId: "OTHER", previous: live, now: at))
+        XCTAssertNil(RideActivityFeed.background(from: nil, tripId: "T9", previous: live, now: at))
+        let old = StopObservation(stopKey: "S3", departures: fresh.departures, observedAt: at.addingTimeInterval(-300))
+        XCTAssertNil(RideActivityFeed.background(from: old, tripId: "T9", previous: live, now: at))
+    }
+}
+
+// Which stop the Lock Screen counts down to: picked, else near the rider, else the vehicle's next stop; and what
+// happens when the rider switches.
+final class RiderStopTests: XCTestCase {
+    let now: TimeInterval = 10_000
+    let rider = GeoPoint(latitude: 39.7400, longitude: -104.9900)
+
+    // Id 1 is right at the rider but passed. Id 3 is 100 m away, id 2 (the vehicle's next stop) 200 m, id 4 far.
+    private func rows() -> [Arrival] {
+        [Arrival(id: 1, stop: "Passed", time: now - 300, predicted: true, stopId: "S1", latitude: 39.7400, longitude: -104.9900),
+         Arrival(id: 2, stop: "Next one", time: now + 240, predicted: true, stopId: "S2", latitude: 39.7418, longitude: -104.9900),
+         Arrival(id: 3, stop: "Near you", time: now + 480, predicted: true, stopId: "S3", latitude: 39.7409, longitude: -104.9900),
+         Arrival(id: 4, stop: "Far", time: now + 900, predicted: true, stopId: "S4", latitude: 39.7600, longitude: -104.9900)]
+    }
+
+    private func choose(picked: Int? = nil, locked: Int? = nil, rider: GeoPoint?, onBus: Bool = false) -> RiderStop.Choice? {
+        RiderStop.choose(rows: rows(), picked: picked, locked: locked, rider: rider, onBus: onBus, now: now)
+    }
+
+    func testAStopPickedOnTheCardWins() {
+        let choice = choose(picked: 4, rider: rider)
+        XCTAssertEqual(choice?.row.id, 4)
+        XCTAssertEqual(choice?.role, .picked)
+    }
+
+    func testWithoutAPickTheClosestStopNotYetReachedIsUsed() {
+        let choice = choose(rider: rider)
+        XCTAssertEqual(choice?.row.id, 3)            // not the passed stop at 0 m, not the next stop at 200 m
+        XCTAssertEqual(choice?.role, .nearYou)
+    }
+
+    func testOtherwiseTheNextStopIsUsedAndLabelledAsSuch() {
+        for choice in [choose(rider: nil), choose(rider: rider, onBus: true),
+                       choose(rider: GeoPoint(latitude: 39.7700, longitude: -104.9900))] {
+            XCTAssertEqual(choice?.row.id, 2)
+            XCTAssertEqual(choice?.role, .next)
+        }
+        let state = RideActivityFeed.state(vehicle: nil, rows: rows(), picked: nil, locked: nil, rider: nil, onBus: false, tripReceived: now, now: now)
+        XCTAssertEqual(state.basis, .unavailable)    // no vehicle, no countdown
+    }
+
+    func testWalkingDistanceIsTheMapsNearDistance() {
+        XCTAssertEqual(RiderStop.walkM, 400)
+        // 445 m north of stop 3 is outside it; stop 2 is then 345 m away from there and is the closest within reach.
+        let edge = GeoPoint(latitude: 39.7409 + 0.0040, longitude: -104.9900)
+        XCTAssertEqual(choose(rider: edge)?.row.id, 2)
+    }
+
+    func testSwitchingStopsReplacesTheTargetAndALockedStopStays() {
+        XCTAssertEqual(choose(rider: rider)?.row.id, 3)                       // near you
+        XCTAssertEqual(choose(picked: 4, rider: rider)?.row.id, 4)            // then a stop is picked: it replaces it
+        XCTAssertEqual(choose(picked: nil, locked: 3, rider: nil)?.row.id, 3) // pick cleared: the locked stop stays, even with no fix
+        XCTAssertEqual(choose(picked: nil, locked: 3, rider: GeoPoint(latitude: 39.7700, longitude: -104.99))?.row.id, 3)
+        // A locked stop stays after the vehicle passed it: that is the arrival, not a new target.
+        let passed = [Arrival(id: 3, stop: "Near you", time: now - 200, predicted: true), Arrival(id: 4, stop: "Far", time: now + 600, predicted: true)]
+        XCTAssertEqual(RiderStop.choose(rows: passed, picked: nil, locked: 3, rider: nil, onBus: false, now: now)?.row.id, 3)
+    }
+
+    func testStopsAwayCountsStopsNotYetReachedUpToTheTarget() {
+        let all = rows()
+        XCTAssertEqual(RiderStop.stopsAway(rows: all, target: all[1], now: now), 1)
+        XCTAssertEqual(RiderStop.stopsAway(rows: all, target: all[2], now: now), 2)
+        XCTAssertEqual(RiderStop.stopsAway(rows: all, target: all[3], now: now), 3)
+        XCTAssertNil(RiderStop.stopsAway(rows: all, target: all[0], now: now))
+    }
+}
+
+final class RideCardTextTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 10_000)
+    let info = RideInfo(routeLabel: "20", fillHex: "0F6FB0", inkHex: "FFFFFF", isRail: false,
+                        destination: "Colfax & Billings", stopName: "", vehicleId: "6142")
+
+    private func live(_ seconds: TimeInterval, late minutes: Double = 5, role: RideActivityState.StopRole = .picked,
+                      away: Int? = 3, reported: TimeInterval = -9, stop: String = "16th & California") -> RideActivityState {
+        let predicted = now.addingTimeInterval(seconds)
+        return RideActivityState(scheduled: predicted.addingTimeInterval(-minutes * 60), predicted: predicted,
+                                 reportedAt: now.addingTimeInterval(reported), basis: .live, stopName: stop, role: role, stopsAway: away)
+    }
+
+    func testMinutesAreWholeMinutesInWordsAndNowUnderAMinute() {
+        XCTAssertEqual(RideWords.minutes(0), "now")
+        XCTAssertEqual(RideWords.minutes(59), "now")
+        XCTAssertEqual(RideWords.minutes(60), "1 min")
+        XCTAssertEqual(RideWords.minutes(479), "7 min")
+        XCTAssertEqual(RideWords.minutes(480), "8 min")
+        XCTAssertEqual(RideWords.minutes(3600), "1 h")
+        XCTAssertEqual(RideWords.minutes(3900), "1 h 5 min")
+        XCTAssertEqual(RideWords.compact(480), "8m")
+        XCTAssertEqual(RideWords.compact(30), "now")
+        XCTAssertEqual(RideWords.stops(1), "1 stop away")
+        XCTAssertEqual(RideWords.stops(3), "3 stops away")
+    }
+
+    func testTheAgreedLayoutForARiderStop() {
+        let text = RideCardText.make(info: info, state: live(485), isStale: false, now: now)
+        XCTAssertEqual(text.title, "to Colfax & Billings")
+        XCTAssertEqual(text.stopLine, "16th & California")
+        XCTAssertEqual(text.big, "8 min")
+        XCTAssertNotNil(text.bigDate)
+        XCTAssertEqual(text.status, "5 min late \u{00B7} 3 stops away")
+        XCTAssertEqual(text.compact, "8m")
+        XCTAssertTrue(text.current)
+    }
+
+    func testTheVehiclesNextStopIsLabelledAndHasNoStopsAway() {
+        let text = RideCardText.make(info: info, state: live(120, late: 0, role: .next, away: 1, stop: "17th St & Market St"),
+                                     isStale: false, now: now)
+        XCTAssertEqual(text.stopLine, "Next stop: 17th St & Market St")
+        XCTAssertEqual(text.status, "On time")
+        XCTAssertEqual(text.big, "2 min")
+    }
+
+    func testEarlyAndNowWording() {
+        XCTAssertEqual(RideCardText.make(info: info, state: live(40, late: -2, away: nil), isStale: false, now: now).status, "2 min early")
+        let soon = RideCardText.make(info: info, state: live(40, late: 0, away: 1), isStale: false, now: now)
+        XCTAssertEqual(soon.big, "now")
+        XCTAssertNil(soon.bigDate)
+    }
+
+    func testOldDataNeverLooksCurrent() {
+        // Flagged stale by the system.
+        let flagged = RideCardText.make(info: info, state: live(485), isStale: true, now: now)
+        XCTAssertEqual(flagged.big, "Last known")
+        XCTAssertNil(flagged.bigDate)
+        XCTAssertFalse(flagged.current)
+        // Not flagged, but the report is older than two minutes (updates stopped while the phone slept).
+        let aged = RideCardText.make(info: info, state: live(485, reported: -400), isStale: false, now: now)
+        XCTAssertEqual(aged.big, "Last known")
+        XCTAssertTrue(aged.status.hasPrefix("Not updated"))
+        XCTAssertFalse(aged.big.contains("min") && !aged.big.contains("Last"))
+        // Age is only mentioned when the data is old.
+        XCTAssertFalse(RideCardText.make(info: info, state: live(485), isStale: false, now: now).status.contains("ago"))
+        XCTAssertEqual(live(485).staleDate, now.addingTimeInterval(-9 + 120))
+    }
+
+    func testScheduleOnlyNeverShowsMinutes() {
+        let state = RideActivityState(scheduled: now.addingTimeInterval(120), predicted: nil, reportedAt: nil, basis: .scheduleOnly,
+                                      stopName: "16th & California", role: .picked)
+        let text = RideCardText.make(info: info, state: state, isStale: false, now: now)
+        XCTAssertEqual(text.big, "Scheduled")
+        XCTAssertNil(text.bigDate)
+        XCTAssertFalse(text.current)
+    }
+
+    func testCanceledAndArrived() {
+        var state = live(485)
+        state.canceled = true
+        XCTAssertEqual(RideCardText.make(info: info, state: state, isStale: false, now: now).big, "Canceled")
+        let arrived = RideActivityFeed.arrived(live(30), at: now.addingTimeInterval(-20), now: now)
+        let text = RideCardText.make(info: info, state: arrived, isStale: true, now: now)
+        XCTAssertEqual(text.big, "Arrived")
+        XCTAssertFalse(text.small.isEmpty)
+    }
+
+    func testLongNamesShortenToOneLineAndTheStateStaysSmall() throws {
+        let long = String(repeating: "Extraordinarily Long Boulevard & ", count: 6)
+        let state = live(485, stop: RideWords.shorten(long, limit: RideWords.stopLimit))
+        let longInfo = RideInfo(routeLabel: "20", fillHex: "0F6FB0", inkHex: "FFFFFF", isRail: false, destination: long, stopName: "", vehicleId: "6142")
+        let text = RideCardText.make(info: longInfo, state: state, isStale: false, now: now)
+        XCTAssertLessThanOrEqual(text.title.count, 3 + RideWords.destinationLimit)
+        XCTAssertLessThanOrEqual(text.stopLine.count, RideWords.stopLimit)
+        XCTAssertTrue(text.title.hasSuffix("\u{2026}"))
+        let attributes = RideActivityAttributes(kind: .vehicle, routeLabel: "20", fillHex: "0F6FB0", inkHex: "FFFFFF", isRail: false,
+                                                destination: RideWords.shorten(long, limit: 80), stopName: "", vehicleId: "6142",
+                                                tripId: String(repeating: "T", count: 60), stopSequence: 12, scheduledStart: false, place: nil)
+        let size = try JSONEncoder().encode(state).count + JSONEncoder().encode(attributes).count
+        XCTAssertLessThan(size, 4096)
+        XCTAssertEqual(RideWords.shorten("Short", limit: 44), "Short")
+    }
+}
+
+// When the background session (coarse location, light feed) starts and stops.
+final class FollowPolicyTests: XCTestCase {
+    let start = Date(timeIntervalSince1970: 50_000)
+
+    func testItStartsOnlyFromTheForegroundWhileFollowingAVehicleWithLocationAllowed() {
+        XCTAssertTrue(FollowPolicy.shouldStart(followingVehicle: true, running: false, allowed: true, foreground: true))
+        XCTAssertFalse(FollowPolicy.shouldStart(followingVehicle: false, running: false, allowed: true, foreground: true))
+        XCTAssertFalse(FollowPolicy.shouldStart(followingVehicle: true, running: true, allowed: true, foreground: true))
+        XCTAssertFalse(FollowPolicy.shouldStart(followingVehicle: true, running: false, allowed: false, foreground: true))
+        XCTAssertFalse(FollowPolicy.shouldStart(followingVehicle: true, running: false, allowed: true, foreground: false))
+    }
+
+    func testItKeepsRunningUntilAReasonToStop() {
+        XCTAssertNil(FollowPolicy.stopReason(followingVehicle: true, end: nil, startedAt: start, now: start, allowed: true))
+        XCTAssertNil(FollowPolicy.stopReason(followingVehicle: true, end: nil, startedAt: start,
+                                             now: start.addingTimeInterval(7199), allowed: true))
+    }
+
+    func testTheTwoHourLimitIsHard() {
+        XCTAssertEqual(FollowPolicy.hardLimit, 7200)
+        XCTAssertEqual(FollowPolicy.stopReason(followingVehicle: true, end: nil, startedAt: start,
+                                               now: start.addingTimeInterval(7200), allowed: true), .timeLimit)
+    }
+
+    func testItStopsForEachReasonTheRiderOrTheTripCanEndFollowing() {
+        func reason(_ end: RideActivities.EndReason?) -> FollowPolicy.Reason? {
+            FollowPolicy.stopReason(followingVehicle: false, end: end, startedAt: start, now: start, allowed: true)
+        }
+        XCTAssertEqual(reason(.arrived), .arrived)
+        XCTAssertEqual(reason(.tripEnded), .tripEnded)
+        XCTAssertEqual(reason(.dismissed), .dismissed)
+        XCTAssertEqual(reason(.unfollowed), .unfollowed)
+        XCTAssertEqual(reason(nil), .unfollowed)
+        XCTAssertEqual(FollowPolicy.stopReason(followingVehicle: true, end: nil, startedAt: start, now: start, allowed: false), .permission)
+    }
+
+    func testTheLightFeedIsAskedEveryMinuteAndEveryHalfMinuteNearTheStop() {
+        XCTAssertEqual(FollowPolicy.pollInterval(secondsToStop: nil), 60)
+        XCTAssertEqual(FollowPolicy.pollInterval(secondsToStop: 1800), 60)
+        XCTAssertEqual(FollowPolicy.pollInterval(secondsToStop: 601), 60)
+        XCTAssertEqual(FollowPolicy.pollInterval(secondsToStop: 600), 30)
+        XCTAssertEqual(FollowPolicy.pollInterval(secondsToStop: -20), 30)
     }
 }
 

@@ -8,6 +8,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { webkit } from "playwright";
+import { openBoxes } from "./test-feed.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) {
@@ -359,6 +360,7 @@ for (const mode of ["light", "dark"]) {
     c.check(spots.length === CASES.length, `only ${spots.length} places inside the Union Station catchment`);
     await page.evaluate(() => window.__leafletMap.setView([39.7544, -105.0013], 17, { animate: false }));
     c.push(snap(1, CASES.map((k, i) => row({ ...k, lat: spots[i][0], lng: spots[i][1] }))));
+    await openBoxes(page);
     await c.until((n) => document.querySelectorAll(".map-hub-vehicle[data-vehicle-key]").length === n, CASES.length);
     await page.waitForTimeout(500);
     const entries = await c.hub();

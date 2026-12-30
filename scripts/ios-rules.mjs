@@ -207,7 +207,7 @@ const sections = {
   boxClock(input) {
     const clock = createBoxClock();
     return input.ops.map((op) => {
-      if (op.op === "update") clock.update("union", { inView: op.inView, auto: op.auto }, op.now);
+      if (op.op === "update") clock.update("union", { auto: op.auto }, op.now);
       else if (op.op === "touch") clock.touch("union", op.now);
       else if (op.op === "open") clock.open("union", op.now);
       else if (op.op === "fold") clock.fold("union");

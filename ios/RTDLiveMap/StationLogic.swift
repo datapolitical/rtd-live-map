@@ -156,39 +156,36 @@ enum Stations {
 
 // MARK: The box's timer
 
-// departures.mjs createBoxClock: per station, a box opened at some time folds once 15 s have passed without a touch;
-// a folded box stays folded while the map moves and opens by itself only after its station was off screen three
-// minutes. A box folded by hand stays folded. Every time is passed in, so a test needs no timers.
+// departures.mjs createBoxClock, per station. Away from a station every box starts folded to the slim line and stays so
+// until it is tapped; a tapped box folds again once 15 s have passed without a touch. Nothing else opens it: not time,
+// not the map moving, not its station being off screen for a long while. At the station (`auto: false`, departures
+// listed) the box is open with no timer, unless it was folded by hand; when the rider leaves, it stays open 15 s and
+// then folds like a tapped box. Every time is passed in, so a test needs no timers.
 struct BoxClock {
     static let minimizeMs = 15_000.0
-    static let repopMs = 180_000.0
 
     private struct State {
         var openedAt: Double?
-        var minimized = false
+        var minimized = true
         var manual = false
-        var offSince: Double?
+        var atStation = false
     }
     private var all: [String: State] = [:]
 
-    mutating func update(_ id: String, inView: Bool, auto: Bool, now: Double) {
+    mutating func update(_ id: String, auto: Bool, now: Double) {
         var s = all[id] ?? State()
         defer { all[id] = s }
         if !auto {
             // Departures are listed: no timer, and a box that folded itself while the times were missing opens again.
+            s.atStation = true
             if !s.manual { s.minimized = false }
             s.openedAt = nil
-            s.offSince = nil
             return
         }
-        if inView {
-            if let off = s.offSince {
-                if s.minimized, !s.manual, now - off >= Self.repopMs { s.minimized = false; s.openedAt = now }
-                s.offSince = nil
-            }
-            if s.openedAt == nil, !s.minimized { s.openedAt = now }
-        } else if s.offSince == nil {
-            s.offSince = now
+        if s.atStation {
+            // Just left the station, or its times went missing: an open box counts 15 s from now.
+            s.atStation = false
+            if !s.minimized { s.openedAt = now }
         }
         if !s.minimized, let opened = s.openedAt, now - opened >= Self.minimizeMs { s.minimized = true }
     }
@@ -206,7 +203,6 @@ struct BoxClock {
         s.minimized = false
         s.manual = false
         s.openedAt = now
-        s.offSince = nil
         all[id] = s
     }
 
@@ -218,7 +214,8 @@ struct BoxClock {
         all[id] = s
     }
 
-    func isMinimized(_ id: String) -> Bool { all[id]?.minimized ?? false }
+    // A box nobody has touched is the slim line.
+    func isMinimized(_ id: String) -> Bool { all[id]?.minimized ?? true }
     func isManual(_ id: String) -> Bool { all[id]?.manual ?? false }
 
     // Milliseconds until the next box is due to fold, or nil.
@@ -233,6 +230,7 @@ struct BoxClock {
         return due
     }
 }
+
 
 // MARK: Departures at a station
 

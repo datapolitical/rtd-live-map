@@ -4,7 +4,7 @@
 // Close-ups at 402, light and dark. Usage: PREVIEW_URL=https://... node scripts/debug-strip-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
-import { useFixedFeed } from "./test-feed.mjs";
+import { useFixedFeed, openBoxes } from "./test-feed.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) { console.log("No PREVIEW_URL: nothing to check."); process.exit(0); }
@@ -30,6 +30,7 @@ async function open(width, scheme = "light") {
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
   await page.evaluate(() => window.__leafletMap.setView([39.7455, -104.9925], 15, { animate: false }));
+  await openBoxes(page);
   await page.waitForFunction(() => document.querySelector(".map-hub-slot-union") && document.getElementById("map-debug-text").textContent.split(" · ").length >= 3, null, { timeout: 15_000 }).catch(() => {});
   await page.waitForTimeout(700);
   return { context, page };

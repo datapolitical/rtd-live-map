@@ -39,6 +39,9 @@ shoot() {
 for mode in light dark; do
   # Screens that need no map tiles settle quickly.
   shoot 1-live-activity "$mode" 4 -SampleScreen liveactivity
+  shoot 1b-live-activity-words "$mode" 4 -SampleScreen liveactivity2
+  shoot 1c-live-activity-more "$mode" 4 -SampleScreen liveactivity3
+  shoot 1d-live-activity-island "$mode" 4 -SampleScreen liveactivity4
   shoot 2-calendar "$mode" 4 -SampleScreen calendar
   shoot 3-day "$mode" 4 -SampleScreen day
   shoot 4-statistics "$mode" "${SETTLE_SECONDS:-10}" -SampleScreen stats

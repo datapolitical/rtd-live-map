@@ -131,7 +131,7 @@ body:has(.vehicle-card:not([hidden])) .map-find-chip {
   .vehicle-card,
   .departure-card,
   .map-find-chip,
-  .map-hub-strip-folded {
+  .map-hub-strip-folding {
     animation: none !important;
   }
 }
@@ -239,6 +239,10 @@ body:has(.vehicle-card:not([hidden])) .map-find-chip {
 /* All folded: one slim line. */
 .map-hub-strip-folded {
   min-height: 0;
+}
+
+/* Only when an open box folds into it, not when the page opens with the line already there. */
+.map-hub-strip-folding {
   animation: hub-folded 900ms ease-out;
 }
 

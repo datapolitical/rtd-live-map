@@ -48,6 +48,13 @@ for mode in light dark; do
   shoot 11-settings "$mode" -SampleSettings -SampleColourByDelay
   shoot 12-minutes-on-buses "$mode" -SampleRider colfax -SampleStreet
   shoot 13-station-vehicles "$mode" -SampleExpand union
+  # First open on a phone that has allowed location: the app asks on open, the dot and the minutes appear and the map
+  # moves to the rider once. The simulator is given the permission and a position beforehand.
+  xcrun simctl privacy "$udid" grant location "$bundle" || true
+  xcrun simctl location "$udid" set 39.7406,-104.9970 || true
+  shoot 14-first-open "$mode" -SampleAskOnOpen
+  xcrun simctl location "$udid" clear || true
+  xcrun simctl privacy "$udid" reset location "$bundle" || true
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
 ls -l "$out"

@@ -58,6 +58,7 @@ final class RidesHub: ObservableObject {
     let activities = RideActivities()
     let location = RiderLocation()
     let diagnostics = Diagnostics()
+    lazy var background = BackgroundFollow(activities: activities, location: location, diagnostics: diagnostics)
 
     private(set) weak var model: LiveModel?
     private var sendCommand: ((MapCommand) -> Void)?
@@ -110,8 +111,14 @@ final class RidesHub: ObservableObject {
         }.store(in: &bag)
         activities.$followed.dropFirst().sink { [weak self] value in
             if value == nil || value?.vehicleId.isEmpty == true { self?.model?.pinnedVehicle = nil }
+            self?.syncBackground()
         }.store(in: &bag)
-        location.onFix = { [weak self] fix in self?.fixArrived(fix) }
+        location.$status.dropFirst().sink { [weak self] _ in self?.syncBackground() }.store(in: &bag)
+        location.onFix = { [weak self] fix in
+            self?.fixArrived(fix)
+            // A fix may be the first one that tells which stop is near the rider.
+            if self?.activities.followed != nil { self?.refreshActivity(self?.model?.fleet) }
+        }
     }
 
     // MARK: Connecting to the map
@@ -125,7 +132,15 @@ final class RidesHub: ObservableObject {
         model.$fleet.sink { [weak self] value in self?.diagnostics.noteFleet(value) }.store(in: &bag)
         model.$fleet.throttle(for: .seconds(3), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] value in self?.fleetChanged(value) }.store(in: &bag)
-        model.$state.sink { [weak self] value in self?.selectionChanged(value.vehicle) }.store(in: &bag)
+        model.$state.sink { [weak self] value in
+            // A stop picked on the followed vehicle's card after following started replaces the stop it counts down to.
+            if let self, let followed = self.activities.followed, followed.vehicleId == value.vehicle,
+               let stop = value.stop, stop != followed.stopSequence {
+                self.activities.retarget(stop: stop)
+                self.refreshActivity(self.model?.fleet)
+            }
+            self?.selectionChanged(value.vehicle)
+        }.store(in: &bag)
         // Rides are read only after the first vehicles are on the screen (or after a few seconds without any).
         model.$fleet.compactMap { $0 }.first().sink { [weak self] _ in self?.scheduleLoad() }.store(in: &bag)
         Task { [weak self] in
@@ -162,6 +177,31 @@ final class RidesHub: ObservableObject {
             samples = []
         }
         syncFollowing()
+        syncBackground()
+    }
+
+    // Background location and the light feed for a followed vehicle: see BackgroundFollow.
+    private func syncBackground() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.background.sync(foreground: self.active)
+            self.objectWillChange.send()
+        }
+    }
+
+    // The words under the follow buttons: what updates while the phone is locked, or why not.
+    func followNote(for vehicle: Vehicle) -> String? {
+        guard let followed = activities.followed, followed.vehicleId == vehicle.id else { return nil }
+        var lines: [String] = []
+        if followed.onBus, followed.stopSequence == nil {
+            lines.append("Pick the stop where you get off on this card and the Lock Screen counts down to it.")
+        }
+        if location.refused {
+            lines.append("Location is off for this app, so updates stop when the phone is locked. Allow it in Settings to keep them coming.")
+        } else if background.isRunning {
+            lines.append("Keeps updating while the phone is locked, until the vehicle reaches your stop (2 hours at most). Your location stays on this iPhone.")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     // The rider has started using the map: a panned or zoomed map, a search, a located position.
@@ -224,11 +264,13 @@ final class RidesHub: ObservableObject {
 
     private func refreshActivity(_ fleet: Fleet?) {
         guard let followed = activities.followed, !followed.vehicleId.isEmpty else { return }
+        // While the phone is locked and the light feed is running, only it updates the activity.
+        guard active || !background.isRunning else { return }
         let now = Date()
         let current = fleet.map { $0.current(at: now.timeIntervalSince1970) } ?? false
         let seen = rows(for: followed.vehicleId)
         activities.refresh(vehicle: fleet?.vehicles[followed.vehicleId], rows: seen?.rows, tripReceived: seen?.at,
-                           fleetKnown: current, now: now)
+                           fleetKnown: current, rider: location.point, now: now)
     }
 
     // MARK: Live Activities the rider starts
@@ -238,11 +280,21 @@ final class RidesHub: ObservableObject {
         let seen = rows(for: vehicle.id)
         let attributes = RideActivities.attributes(vehicle: vehicle, route: route, rows: seen?.rows, stopSequence: stop)
         let now = Date()
-        let state = RideActivityFeed.state(vehicle: vehicle, rows: seen?.rows, stopSequence: stop,
+        let rider = location.point
+        let state = RideActivityFeed.state(vehicle: vehicle, rows: seen?.rows, picked: stop, locked: nil, rider: rider, onBus: false,
                                            tripReceived: seen?.at.timeIntervalSince1970, now: now.timeIntervalSince1970)
-        if activities.start(attributes, state: state) == nil {
+        // The stop near the rider is chosen once and kept for the trip.
+        var locked: Int?
+        if let rows = seen?.rows,
+           let choice = RiderStop.choose(rows: rows, picked: stop, locked: nil, rider: rider, onBus: false, now: now.timeIntervalSince1970),
+           choice.role == .nearYou { locked = choice.row.id }
+        if activities.start(attributes, state: state, locked: locked) == nil {
             model?.pinnedVehicle = vehicle.id
             say("Following on your Lock Screen")
+            // Following is what needs location (a stop near you, updates while locked): ask when it is first used.
+            location.askWhenInUse()
+            location.requestOnce()
+            syncBackground()
         } else {
             say(activities.message)
         }
@@ -256,6 +308,9 @@ final class RidesHub: ObservableObject {
     // MARK: Recording a ride
 
     func markOnBus(_ vehicle: Vehicle, route: Route, origin: RideOrigin = .tapped) {
+        // On the bus: the stop near the rider is no longer guessed; the Lock Screen uses the next stop until they pick theirs.
+        activities.setOnBus(vehicle.id)
+        refreshActivity(model?.fleet)
         guard settings.keepRides else {
             pendingRecord = (vehicle, route, origin)
             askKeep = true

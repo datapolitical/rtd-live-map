@@ -40,6 +40,25 @@ final class RelayTests: XCTestCase {
         XCTAssertEqual(cleared.vehicles["6142"]?.route, "")
     }
 
+    // The web's badge says the route's id: "FMR" for the Free MetroRide. The relay's short name is "MetroRide".
+    func testBadgeLabelIsTheRouteIdAndTheSearchStillKnowsTheShortName() async throws {
+        var message = try XCTUnwrap(JSONSerialization.jsonObject(with: data("snapshot")) as? [String: Any])
+        var table = try XCTUnwrap(message["routes"] as? [String: Any])
+        var rows = try XCTUnwrap(table["rows"] as? [[Any]])
+        rows.append(["FMR", "MetroRide", "Free MetroRide", 3, "bus", "", NSNull()])
+        rows.append(["METRORIDE", "MetroRide", "Free MetroRide", 3, "bus", "alias", "FMR"])
+        table["rows"] = rows
+        message["routes"] = table
+        let frame = try await Relay.decode(JSONSerialization.data(withJSONObject: message), after: nil)
+        guard case .snapshot(let fleet) = frame else { return XCTFail("not a snapshot") }
+        XCTAssertEqual(fleet.route("FMR").label, "FMR")
+        XCTAssertEqual(fleet.route("FMR").shortName, "MetroRide")
+        XCTAssertEqual(fleet.route("FMR").name, "Free MetroRide")
+        let catalog = RouteCatalog.build(routes: fleet.routes, vehicles: [])
+        XCTAssertEqual(catalog.groups.first { $0.id == "FMR" }?.label, "FMR")
+        XCTAssertTrue(catalog.groups.first { $0.id == "FMR" }?.keys.contains(Words.norm("MetroRide")) ?? false)
+    }
+
     func testGapsIncludingHeartbeatRequireResync() async throws {
         let base = try await read("snapshot")
         let current = try await read("complete")

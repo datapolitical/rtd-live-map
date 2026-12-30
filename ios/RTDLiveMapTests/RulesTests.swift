@@ -268,7 +268,7 @@ final class RulesTests: XCTestCase {
             return ((input["ops"] as? [[String: Any]]) ?? []).map { op -> [Any] in
                 let now = self.number(op["now"]) ?? 0
                 switch op["op"] as? String {
-                case "update": clock.update("union", inView: op["inView"] as? Bool ?? false, auto: op["auto"] as? Bool ?? false, now: now)
+                case "update": clock.update("union", auto: op["auto"] as? Bool ?? false, now: now)
                 case "touch": clock.touch("union", now: now)
                 case "open": clock.open("union", now: now)
                 case "fold": clock.fold("union")

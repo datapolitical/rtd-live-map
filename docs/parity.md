@@ -91,6 +91,7 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 | --- | --- |
 | Badge with a solid pointer toward the service direction | kept (drawn in Core Graphics, no pointer when no direction) |
 | Route colours | kept (`RouteColors.json`, made from `public/routes.mjs` by `scripts/ios-colors.mjs`) |
+| Route name on a badge, a station's list and the cards | kept: the route's id, as the web's (`badgeStyle`: `label: route`), so the Free MetroRide says **FMR** and BOND says BOND, not the relay's short names ("MetroRide", "Bound"), which the search still matches |
 | FreeRide endpoint-coded dots | kept (the end comes from the relay, else the headsign) |
 | No-route vehicles as small dim dots | kept |
 | Position age unknown, worded plainly | kept (a vehicle is "last known" by its own report: 120 s or older, or no report time) |
@@ -104,7 +105,7 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 | Stations in the bar with a count and the first few routes; tap for the whole list | kept (see the station rows below) |
 | Status message only while not live | kept: the pill shows only while the map is not live (Reconnecting, Last known, Waiting for RTD, Connecting, Sample vehicles; live means a confirmed feed under 3 minutes old, as the web's old-data limit) and has a solid background with a border in the status colour, so the map's labels do not show through; a tap refreshes. The feed's age and a "Refresh vehicles now" button are in Settings under Debug information |
 | Map opens at the last view | kept |
-| Blue dot with accuracy circle, locate button | kept (location is asked for only when the arrow is tapped) |
+| Blue dot with accuracy circle, locate button | kept: the app asks for location when it opens, as the web page does (map.js getCurrentPosition at load, then a live watch), so the first launch shows the blue dot and the minutes on the buses coming to the nearby stops. The first reading moves the map once, to the rider and no farther out than zoom 15, unless the rider has already touched the map or something else (a vehicle, a stop, a route, a usual-trip banner) has framed it; later readings move the dot only. If permission is refused, nothing is said on open; the "Location unavailable" message stays for a tap on the arrow. The reading never leaves the phone |
 | Pan, zoom, double-tap zoom, tap through a pile | kept |
 | Only vehicles near the view are drawn | kept in effect: the app gives MapKit the whole set and MapKit draws the ones on screen |
 | Closes the socket after a minute hidden, reopens on return | kept |
@@ -131,7 +132,7 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 
 | Feature | iPhone |
 | --- | --- |
-| Station strip for Union Station, Civic Center, Decatur-Federal with a count marker on the map | kept (count and the first few routes; tap for the whole list; Decatur only when the web would show it) |
+| Station strip for Union Station, Civic Center, Decatur-Federal with a count marker on the map | kept (count and the first few routes; tap for the whole list; Decatur only when the web would show it). Every box starts as the slim line with the station's name; a tap opens it and it folds 15 s after the last touch; time, a map move or being off screen never opens it; at a station the departures open it by themselves and it stays open, and leaving folds it 15 s later (`BoxClock`, the port of `createBoxClock` from branch `feat/boxes-start-condensed`) |
 | Departures at Union Station and Civic Center while the rider is there; a picked line puts minutes on its own vehicles | kept (by route and destination with gate or track; falls back to the vehicle list when the trip file is older than RTD's schedule, as the web does) |
 | Tap a count marker to draw every vehicle, tap again to fold | kept (per station, forgotten on relaunch) |
 | Dashed station outlines | kept: drawn in screen points as the web's (orange, 4 wide, dashed 10 on 7 off, round ends, no fill, 90% opaque); the first build used the map's own polygon renderer, which drew them about twice as thick and with long blurred dashes |
@@ -145,7 +146,7 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 | Feature | iPhone |
 | --- | --- |
 | Minutes on the buses at the rider's nearby stops, by the web's rules (close in only, own buses only, gold when the trip's own vehicle reports, gray for RTD's prediction only) | kept; overlapping signs slide apart and are drawn in the web's order by a port of `badge-slide.mjs` (`BadgeSlide.swift`), run against the same examples as the web (`shared/fixtures/rules.json`, sections `badgeSlide` and `stackOrder`); the vehicle's own place never moves, only the badge's view |
-| Zoom levels (Leaflet zoom) | changed: MapKit has no zoom number, so the app converts metres per point (3.674 = zoom 15); a found stop opens at zoom 16 |
+| Zoom levels (Leaflet zoom) | changed: MapKit has no zoom number, so the app converts metres per point (3.674 = zoom 15, the limit for the minutes); a found stop opens at zoom 16. The web opens at zoom 14 (7.35 m/pt) and a first reading takes it to zoom 15 or closer; the app opens at about 5 m/pt and a first reading or the arrow takes it to street level. MapKit fits the region it is asked for inside the map's margins and returned 3.85 to 3.95 m/pt for an ask of 3.674 (5 to 8 per cent wider, outside the limit), so the app asks for 3.31 (10 per cent closer, `Framing.framedMetersPerPoint`) and keeps the limit at the web's 3.674; a unit test checks that a 10 per cent overshoot still shows the minutes |
 | `stops.json`, `near-stops.json`, `station-trips.json`, `stop-photos.json` | kept: downloaded when first needed, cached, refreshed when changed (ETag), not bundled; a screen that needs one that cannot load says so plainly |
 | Recovering missed updates on the same connection | kept: the app acknowledges only fully applied updates, asks for a sync on the same socket after a gap, a bad change or a mismatched tick, accepts the confirmation or a snapshot, and reconnects if the repair does not come in about five seconds or the relay ignores the request; the examples in `test/relay-ack.test.mjs` are run against the Swift code too |
 
@@ -154,3 +155,10 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 The rows dropped or not chosen for the web (status page link, push alerts, board cards and kiosk mode, frequent
 buses bright, service alerts, bunching flags, polling helpers) are not in the app either. Live Activities,
 notifications, My Rides and the Justride work are later steps in `docs/ios-plan.md`, built on another branch.
+
+## Live Activity and following with the phone locked (rides branch)
+
+| Web | iPhone app |
+| --- | --- |
+| No Lock Screen | new: Lock Screen and Dynamic Island card: badge, "to destination", the rider's stop, "5 min late · 3 stops away", a big "8 min" ("now" under a minute) with the predicted time. The stop is the one picked on the vehicle's card, else the closest stop near the rider (400 m) the trip has not reached, else the next stop, labelled "Next stop". Old data is worded as old, never as minutes |
+| No background updates | new: while (and only while) a vehicle is followed, coarse background location keeps the app running with the phone locked (blue location indicator shown) and the light per-stop feed is read every 30-60 seconds; stops at the rider's stop, on unfollow or dismissal, at the trip's end, when location is turned off and after 2 hours. The position never leaves the phone. Not run on a phone yet |

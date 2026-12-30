@@ -186,6 +186,14 @@
 			isa = PBXBuildFile;
 			fileRef = 698EE89CEA562C906A85B3B3;
 		};
+		6EF683845F610E86BEA514BD /* BackgroundFollow.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = AFC4A38435EB17E58DD6FEAF;
+		};
+		7B49977BBE0297F19520F489 /* RiderStop.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 22DC50801D39CAD0CA742D9C;
+		};
 		7AA0D048E341783F812479C6 /* RideMatcher.swift in app */ = {
 			isa = PBXBuildFile;
 			fileRef = BCFFB897A6D5AF3458FEF90F;
@@ -642,6 +650,18 @@
 			path = RideActivityFeed.swift;
 			sourceTree = "<group>";
 		};
+		AFC4A38435EB17E58DD6FEAF /* BackgroundFollow.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BackgroundFollow.swift;
+			sourceTree = "<group>";
+		};
+		22DC50801D39CAD0CA742D9C /* RiderStop.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RiderStop.swift;
+			sourceTree = "<group>";
+		};
 		BCFFB897A6D5AF3458FEF90F /* RideMatcher.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -944,6 +964,8 @@
 				CBB16135A41658BC6312A91E,
 				E2A2E6A443DA76A77CA5519E,
 				698EE89CEA562C906A85B3B3,
+				AFC4A38435EB17E58DD6FEAF,
+				22DC50801D39CAD0CA742D9C,
 				BCFFB897A6D5AF3458FEF90F,
 				2F94AF2664DE0573D3B6932D,
 				8077A591CCF53EB2D4CB5509,
@@ -1153,6 +1175,8 @@
 				914528A4BE012914E551355A,
 				E67E4D9AB036C8FA84CF41B2,
 				95ABC9B0C91AD7BF7B9354FA,
+				6EF683845F610E86BEA514BD,
+				7B49977BBE0297F19520F489,
 				7AA0D048E341783F812479C6,
 				D9082AB6B04F34CF52506E6A,
 				9393B1AE4994C8A4AAB57980,

@@ -21,14 +21,6 @@ struct RideInfo: Equatable {
     var vehicleId: String
 }
 
-extension RideInfo {
-    // The line under the destination: the stop the vehicle is heading for, or the stop being counted down to.
-    static func subtitle(_ info: RideInfo, _ state: RideActivityState) -> String {
-        if let next = state.nextStop, !next.isEmpty { return "Next stop: " + next }
-        return info.stopName
-    }
-}
-
 struct RideBadgeSmall: View {
     let info: RideInfo
     var compact = false
@@ -46,32 +38,33 @@ struct RideBadgeSmall: View {
     }
 }
 
-// The big number: a countdown that ticks by itself while the data is current, and plain words when it is not.
-struct RideCountdown: View {
-    let display: RideActivityDisplay
-    let now: Date
-    var size: Font = .title.weight(.bold)
+// The big number: whole minutes in words ("8 min", "now"), never m:ss. From iOS 18 the system keeps the minutes ticking
+// down by itself between updates (SystemFormatStyle.Timer at minute precision); before that the app pushes an update each
+// time the minute changes. Words ("Scheduled", "Last known", "Canceled", "Arrived") are plain text.
+struct RideBigText: View {
+    let text: RideCardText
+    var font: Font = .title2.weight(.bold)
+    var limit: CGFloat = 130
 
     var body: some View {
         Group {
-            if let target = display.target, target > now {
-                Text(timerInterval: now...target, pauseTime: nil, countsDown: true, showsHours: false)
-                    .monospacedDigit()
-                    .font(size)
-                    .lineLimit(1)
+            if #available(iOS 18.0, *), let target = text.bigDate {
+                Text(.currentDate, format: .timer(countingDownIn: Swift.min(Date(), target)..<target, showsHours: false, maxFieldCount: 1,
+                                                  maxPrecision: .seconds(60)))
             } else {
-                // Words ("Scheduled 2:10 AM", "Last known 2:02 AM", "Canceled") may take two lines.
-                Text(display.headline)
-                    .font(.title3.weight(.bold))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
+                Text(text.big)
             }
         }
-        .multilineTextAlignment(.trailing)
-        .foregroundStyle(tint(display.tone))
+        .font(font)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .foregroundStyle(RideTint.color(text.tone))
+        .frame(maxWidth: limit, alignment: .trailing)
     }
+}
 
-    private func tint(_ tone: RideActivityDisplay.Tone) -> Color {
+enum RideTint {
+    static func color(_ tone: RideActivityDisplay.Tone) -> Color {
         switch tone {
         case .normal: return .primary
         case .late: return .orange
@@ -80,8 +73,13 @@ struct RideCountdown: View {
         case .muted: return .secondary
         }
     }
+
+    static func status(_ tone: RideActivityDisplay.Tone) -> Color {
+        tone == .late || tone == .warning ? .orange : (tone == .early ? .blue : .secondary)
+    }
 }
 
+// The Lock Screen card. Every line is one line; a long name shortens at the end and shrinks a little first.
 struct RideLockScreenView: View {
     let info: RideInfo
     let state: RideActivityState
@@ -89,86 +87,74 @@ struct RideLockScreenView: View {
     var now = Date()
 
     var body: some View {
-        let display = RideActivityDisplay.make(state, isStale: isStale, now: now)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 10) {
-                RideBadgeSmall(info: info)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(info.destination.isEmpty ? "Route \(info.routeLabel)" : info.destination)
-                        .font(.headline).lineLimit(1)
-                    Text(RideInfo.subtitle(info, state)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                        .minimumScaleFactor(0.85)
-                        .fixedSize(horizontal: false, vertical: true)
+        let text = RideCardText.make(info: info, state: state, isStale: isStale, now: now)
+        HStack(alignment: .top, spacing: 10) {
+            RideBadgeSmall(info: info)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(text.title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                Text(text.stopLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                if !text.status.isEmpty {
+                    Text(text.status).font(.footnote.weight(.semibold)).foregroundStyle(RideTint.status(text.tone))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
-                Spacer(minLength: 8)
-                RideCountdown(display: display, now: now)
-                    .frame(maxWidth: 130, alignment: .trailing)
             }
-            HStack(spacing: 6) {
-                Text(display.status).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(display.tone == .late || display.tone == .warning ? Color.orange : Color.primary)
-                Text(display.detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 2) {
+                RideBigText(text: text)
+                if !text.small.isEmpty {
+                    Text(text.small).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
-            if display.current, let reported = state.reportedAt {
-                HStack(spacing: 4) {
-                    Text("Updated").font(.caption)
-                    Text(reported, style: .timer).font(.caption).monospacedDigit()
-                    Text("ago").font(.caption)
-                }.foregroundStyle(.secondary)
-            }
+            .layoutPriority(1)
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, 16).padding(.vertical, 14)
         .accessibilityElement(children: .combine)
     }
 }
 
 // Pieces of the Dynamic Island, shared by the real island and the gallery.
 struct RideIslandCenter: View {
-    let info: RideInfo
-    let state: RideActivityState
+    let text: RideCardText
     var body: some View {
         VStack(spacing: 1) {
-            Text(info.destination.isEmpty ? "Route \(info.routeLabel)" : info.destination)
-                .font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(RideInfo.subtitle(info, state)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(text.title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
+            Text(text.stopLine).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
         }
     }
 }
 
 struct RideIslandBottom: View {
-    let state: RideActivityState
-    let isStale: Bool
-    var now = Date()
-
+    let text: RideCardText
     var body: some View {
-        let display = RideActivityDisplay.make(state, isStale: isStale, now: now)
-        HStack(spacing: 6) {
-            Text(display.status).font(.footnote.weight(.semibold))
-                .foregroundStyle(display.tone == .late || display.tone == .warning ? Color.orange : Color.primary)
-            Text(display.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+        if !text.status.isEmpty {
+            Text(text.status).font(.footnote.weight(.semibold)).foregroundStyle(RideTint.status(text.tone))
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+    }
+}
+
+struct RideIslandTrailing: View {
+    let text: RideCardText
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            RideBigText(text: text, font: .title3.weight(.bold), limit: 110)
+            if !text.small.isEmpty { Text(text.small).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
     }
 }
 
 struct RideIslandCompactTrailing: View {
-    let state: RideActivityState
-    let isStale: Bool
-    var now = Date()
+    let text: RideCardText
 
     var body: some View {
-        let display = RideActivityDisplay.make(state, isStale: isStale, now: now)
         Group {
-            if let target = display.target, target > now {
-                Text(timerInterval: now...target, pauseTime: nil, countsDown: true, showsHours: false)
-                    .monospacedDigit().frame(maxWidth: 52)
-            } else if display.current {
-                Text("Now")
+            if let icon = text.compactIcon {
+                Image(systemName: icon)
             } else {
-                Image(systemName: "clock.badge.exclamationmark")
+                Text(text.compact).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 52)
             }
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(display.current ? Color.primary : Color.orange)
+        .foregroundStyle(text.current ? Color.primary : Color.orange)
     }
 }

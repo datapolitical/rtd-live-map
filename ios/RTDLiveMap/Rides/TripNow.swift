@@ -44,7 +44,7 @@ enum TripNowBuilder {
         else if found.scheduled != nil { basis = .scheduleOnly }
         else { basis = .unavailable }
         let state = RideActivityState(scheduled: found.scheduled, predicted: found.predicted, reportedAt: reported,
-                                      basis: basis, nextStop: nil, canceled: found.canceled)
+                                      basis: basis, canceled: found.canceled)
         return TripNow(tripId: found.tripId, state: state, vehicle: found.canceled ? nil : vehicle,
                        also: also(for: found, among: departures, trip: trip, now: now))
     }

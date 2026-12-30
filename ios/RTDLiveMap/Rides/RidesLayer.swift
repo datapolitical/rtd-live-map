@@ -220,6 +220,9 @@ struct RideActionsRow: View {
             if let notice = hub.notice {
                 Text(notice).font(.footnote).foregroundStyle(.secondary)
             }
+            if let note = hub.followNote(for: item) {
+                Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             pastRides
         }
     }

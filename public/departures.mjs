@@ -1,5 +1,5 @@
-// The station boxes' two modes. Away from a station, or with no position: the box lists the vehicles there now, and
-// folds itself to the slim line after a while (BoxClock). At the station: the box lists departures, built here from
+// The station boxes' two modes. Away from a station, or with no position: the box starts as the slim line and a tap opens
+// it to list the vehicles there now, folding again after a while (BoxClock). At the station: the box lists departures, built here from
 // the relay's predicted times and a small file naming the trips (station-trips.json, made by scripts/make-station-trips.py).
 // Pure functions and strings, so Node's tests can run them. The page's side is in map.js.
 import { hubEscape } from "./display.mjs";
@@ -8,8 +8,7 @@ import { metres, relayNowS } from "./arrival.mjs";
 export const AT_ENTER_M = 120; // "at the station": inside the catchment or this close to it
 export const AT_LEAVE_M = 180; // and not "away" until this far, so the box does not flip back and forth
 export const MAX_ACCURACY_M = 100; // a position less sure than this changes nothing
-export const MINIMIZE_MS = 15_000; // away: the open box folds to the slim line after this
-export const REPOP_MS = 180_000; // and opens by itself again only after the station was off screen this long
+export const MINIMIZE_MS = 15_000; // away: a tapped-open box folds to the slim line again after this long without a touch
 export const RESTING_ITEMS = 8; // at rest: two rows of four
 export const LEFT_GRACE_S = 300; // a departure whose time has passed stays (as "now") while its bus is still in the station, up to this long
 export const FREE_ROUTES = new Set(["FREE", "FMR"]); // FreeRide and MetroRide: last in the list, not in the resting rows
@@ -48,41 +47,40 @@ export function nextAtStation(previous, pos, accuracy, polygon) {
   return previous ? d <= AT_LEAVE_M : d <= AT_ENTER_M;
 }
 
-// --- Away: when the box folds and when it opens again ---------------------------------
+// --- Away: the slim line, and when a tapped box folds again ---------------------------------
 
 /**
- * Per station: opened at `openedAt`; folded once MINIMIZE_MS has passed without a touch; a folded box stays folded
- * while the map moves and opens by itself only after its station was off screen REPOP_MS. A box folded by hand stays
- * folded. All times are passed in, so a test needs no timers.
+ * Per station. Away from a station every box starts folded to the slim line and stays so until it is tapped; a tapped box
+ * folds again once MINIMIZE_MS has passed without a touch. Nothing else opens it: not time, not the map moving, not its
+ * station being off screen for a long while. At the station (`auto: false`, departures listed) the box is open with no
+ * timer, unless it was folded by hand; when the person leaves, it stays open MINIMIZE_MS and then folds like a tapped box.
+ * All times are passed in, so a test needs no timers.
  */
 export function createBoxClock() {
   const all = new Map();
   const get = (id) => {
-    if (!all.has(id)) all.set(id, { openedAt: null, minimized: false, manual: false, offSince: null });
+    if (!all.has(id)) all.set(id, { openedAt: null, minimized: true, manual: false, atStation: false });
     return all.get(id);
   };
   return {
-    update(id, { inView, auto }, now) {
+    update(id, { auto }, now) {
       const s = get(id);
       if (!auto) { // departures are listed: no timer, and a box that folded itself while the times were missing opens again
+        s.atStation = true;
         if (!s.manual) s.minimized = false;
         s.openedAt = null;
-        s.offSince = null;
         return;
       }
-      if (inView) {
-        if (s.offSince !== null) {
-          if (s.minimized && !s.manual && now - s.offSince >= REPOP_MS) { s.minimized = false; s.openedAt = now; }
-          s.offSince = null;
-        }
-        if (s.openedAt === null && !s.minimized) s.openedAt = now;
-      } else if (s.offSince === null) s.offSince = now;
+      if (s.atStation) { // just left the station (or its times went missing): an open box counts MINIMIZE_MS from now
+        s.atStation = false;
+        if (!s.minimized) s.openedAt = now;
+      }
       if (!s.minimized && s.openedAt !== null && now - s.openedAt >= MINIMIZE_MS) s.minimized = true;
     },
     /** A touch or scroll in the box restarts its countdown. */
     touch(id, now) { const s = get(id); if (!s.minimized) s.openedAt = now; },
     /** Tapped open (from the slim line, or arriving at the station). */
-    open(id, now) { const s = get(id); s.minimized = false; s.manual = false; s.openedAt = now; s.offSince = null; },
+    open(id, now) { const s = get(id); s.minimized = false; s.manual = false; s.openedAt = now; },
     /** Folded by hand. */
     fold(id) { const s = get(id); s.minimized = true; s.manual = true; },
     isMinimized: (id) => get(id).minimized,

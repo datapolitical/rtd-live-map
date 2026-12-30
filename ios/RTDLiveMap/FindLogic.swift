@@ -94,7 +94,7 @@ struct RouteCatalog {
         if routes.isEmpty {
             for key in Paint.knownKeys { rows.append(Row(id: key, short: key, long: "", real: key)) }
         } else {
-            for (id, route) in routes { rows.append(Row(id: id, short: route.label, long: route.name, real: route.alias ?? id)) }
+            for (id, route) in routes { rows.append(Row(id: id, short: route.shortName ?? route.label, long: route.name, real: route.alias ?? id)) }
         }
         rows.sort { Words.before($0.id, $1.id) }
         for row in rows {

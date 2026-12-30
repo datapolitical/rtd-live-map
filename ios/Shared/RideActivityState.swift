@@ -2,6 +2,7 @@ import Foundation
 
 // What a Live Activity shows, as plain values and words. The app and the widget extension both compile this
 // file, and the unit tests run it with made-up times. Nothing here reads a clock the caller did not hand in.
+// The whole state, with the attributes, must stay under four kilobytes: every name in it is cut to a short length.
 
 struct RideActivityState: Codable, Hashable {
     enum Basis: String, Codable, Hashable {
@@ -10,20 +11,69 @@ struct RideActivityState: Codable, Hashable {
         case unavailable     // the feed has nothing for this stop right now
     }
 
+    // Why this stop is the one the minutes are for.
+    enum StopRole: String, Codable, Hashable {
+        case picked          // the rider picked it on the vehicle's card
+        case nearYou         // the closest stop to the rider that the trip has not reached yet
+        case next            // neither: the vehicle's next stop, labelled as such
+    }
+
     var scheduled: Date?
     var predicted: Date?
     var reportedAt: Date?    // when the vehicle or prediction last reported
     var basis: Basis
-    var nextStop: String?    // the stop the vehicle is heading for, when following a vehicle
+    var stopName: String? = nil     // the rider's stop; nil for a usual trip's departure, whose stop is fixed (the attributes)
+    var role: StopRole = .picked
+    var stopsAway: Int? = nil       // stops left to the rider's stop, counting it; nil when not known
     var canceled = false
+    var arrivedAt: Date? = nil      // set on the last update: the vehicle reached the rider's stop
 
     // How long after its last report the data stops counting as current: the same two minutes the map uses.
     static let freshSeconds: TimeInterval = 120
 
     // The date the system should call this content old. It never sits in the future past the freshness limit.
+    // The last update ("Arrived") is never old.
     var staleDate: Date? {
-        reportedAt.map { $0.addingTimeInterval(Self.freshSeconds) }
+        arrivedAt != nil ? nil : reportedAt.map { $0.addingTimeInterval(Self.freshSeconds) }
     }
+}
+
+// Words and shortened names.
+enum RideWords {
+    // "now" under a minute, then whole minutes (rounded down: "8 min" means at least eight), then hours.
+    static func minutes(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return "now" }
+        let whole = Int(seconds / 60)
+        if whole < 60 { return "\(whole) min" }
+        let hours = whole / 60
+        let rest = whole % 60
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    }
+
+    // The Dynamic Island's narrow slot: "8m", "now", "1h5m".
+    static func compact(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return "now" }
+        let whole = Int(seconds / 60)
+        if whole < 60 { return "\(whole)m" }
+        let rest = whole % 60
+        return rest == 0 ? "\(whole / 60)h" : "\(whole / 60)h\(rest)m"
+    }
+
+    static func stops(_ count: Int) -> String { count == 1 ? "1 stop away" : "\(count) stops away" }
+
+    // A name cut to `limit` characters at a word when that keeps most of it, with an ellipsis. Never longer than `limit`.
+    static func shorten(_ text: String, limit: Int) -> String {
+        let clean = text.split(whereSeparator: { $0 == " " || $0 == "\n" }).joined(separator: " ")
+        guard clean.count > limit, limit > 1 else { return clean }
+        let head = String(clean.prefix(limit - 1))
+        if let space = head.lastIndex(of: " "), head.distance(from: head.startIndex, to: space) >= (limit - 1) * 6 / 10 {
+            return String(head[..<space]) + "\u{2026}"
+        }
+        return head.trimmingCharacters(in: .whitespaces) + "\u{2026}"
+    }
+
+    static let stopLimit = 44
+    static let destinationLimit = 40
 }
 
 // The words and numbers on screen for one state at one moment.
@@ -91,6 +141,77 @@ struct RideActivityDisplay: Equatable {
         if seconds < 60 { return "\(seconds) s" }
         if seconds < 3600 { return "\(seconds / 60) min" }
         return "\(seconds / 3600) hr"
+    }
+}
+
+// The Lock Screen card and the Dynamic Island, as words: what each line says right now.
+//   [20]  to Colfax & Billings        8 min
+//         16th & California         8:06 AM
+//         5 min late · 3 stops away
+struct RideCardText: Equatable {
+    var title: String             // "to Colfax & Billings"
+    var stopLine: String          // the rider's stop; "Next stop: ..." when it is only the vehicle's next stop
+    var big: String               // "8 min", "now", "Scheduled", "Last known", "Canceled", "Arrived"
+    var bigDate: Date?            // while the big text is whole minutes: when it reaches zero (iOS 18 keeps it ticking by itself)
+    var small: String             // under the big text: the time, "8:06 AM"
+    var status: String            // "5 min late · 3 stops away"; empty when there is nothing to say
+    var compact: String           // the island's trailing text, "8m"; empty when an icon is used
+    var compactIcon: String?
+    var tone: RideActivityDisplay.Tone
+    var current: Bool             // false whenever the data is old, missing or only the timetable
+
+    static func make(info: RideInfo, state: RideActivityState, isStale: Bool, now: Date) -> RideCardText {
+        let title = info.destination.isEmpty ? "Route \(info.routeLabel)"
+            : "to " + RideWords.shorten(info.destination, limit: RideWords.destinationLimit)
+        let name = RideWords.shorten((state.stopName ?? info.stopName), limit: RideWords.stopLimit)
+        let stopLine: String
+        if name.isEmpty { stopLine = "Finding your stop" }
+        else if state.stopName != nil, state.role == .next { stopLine = "Next stop: " + name }
+        else { stopLine = name }
+        func card(_ big: String, small: String = "", status: String = "", compact: String = "", icon: String? = nil,
+                  tone: RideActivityDisplay.Tone, current: Bool, date: Date? = nil) -> RideCardText {
+            RideCardText(title: title, stopLine: stopLine, big: big, bigDate: date, small: small, status: status,
+                         compact: compact, compactIcon: icon, tone: tone, current: current)
+        }
+
+        if let arrived = state.arrivedAt {
+            return card("Arrived", small: Denver.clock(arrived), icon: "checkmark.circle", tone: .normal, current: false)
+        }
+        if state.canceled {
+            return card("Canceled", status: "Check another trip", icon: "xmark.circle", tone: .warning, current: false)
+        }
+        let age = state.reportedAt.map { max(0, now.timeIntervalSince($0)) }
+        let old = isStale || (age ?? .infinity) > RideActivityState.freshSeconds
+        switch state.basis {
+        case .unavailable:
+            return card("No time", status: "RTD has no time for this stop", icon: "questionmark.circle", tone: .muted, current: false)
+        case .scheduleOnly:
+            // Only the timetable: never minutes, whatever the clock says.
+            let when = state.scheduled.map { Denver.clock($0) } ?? ""
+            return card("Scheduled", small: when, status: "No live position yet", icon: "calendar", tone: .muted, current: false)
+        case .live:
+            guard let predicted = state.predicted else {
+                return card("No time", status: "RTD has no time for this stop", icon: "questionmark.circle", tone: .muted, current: false)
+            }
+            if old {
+                let note = age.map { "Not updated \u{00B7} " + RideActivityDisplay.elapsed(Int($0)) + " ago" } ?? "Not updated \u{00B7} update time unknown"
+                return card("Last known", small: Denver.clock(predicted), status: note, icon: "clock.badge.exclamationmark",
+                            tone: .warning, current: false)
+            }
+            let seconds = predicted.timeIntervalSince(now)
+            var parts: [String] = []
+            var tone = RideActivityDisplay.Tone.normal
+            if let scheduled = state.scheduled {
+                let minutes = Int((predicted.timeIntervalSince(scheduled) / 60).rounded())
+                if minutes == 0 { parts.append("On time") }
+                else if minutes > 0 { parts.append("\(minutes) min late"); tone = .late }
+                else { parts.append("\(-minutes) min early"); tone = .early }
+            }
+            if state.role != .next, let away = state.stopsAway, away >= 1 { parts.append(RideWords.stops(away)) }
+            return card(RideWords.minutes(seconds), small: Denver.clock(predicted),
+                        status: parts.isEmpty ? "Live" : parts.joined(separator: " \u{00B7} "), compact: RideWords.compact(seconds),
+                        tone: tone, current: true, date: seconds >= 60 ? predicted : nil)
+        }
     }
 }
 

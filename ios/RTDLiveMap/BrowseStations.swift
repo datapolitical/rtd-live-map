@@ -224,7 +224,7 @@ extension BrowseModel {
             let shownNow = hubCentreInView(hub) && (visible || departures)
             if shownNow { inView.insert(hub.id) }
             if departures { hasDepartures.insert(hub.id) }
-            boxes.update(hub.id, inView: shownNow, auto: !departures, now: nowMs)
+            boxes.update(hub.id, auto: !departures, now: nowMs)
         }
         if let id = pickedHub, !inView.contains(id) { pickedHub = nil }
         if let id = foldOpenHub, !inView.contains(id) { foldOpenHub = nil }

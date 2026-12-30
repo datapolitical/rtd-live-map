@@ -15,6 +15,8 @@ final class Diagnostics: ObservableObject {
     @Published private(set) var firstCurrent: Double?     // and to vehicles reported within the last 3 minutes
     @Published private(set) var firstCurrentCount = 0
     @Published private(set) var resumes: [Resume] = []
+    @Published private(set) var follows: [String] = []    // start, stop and why, for following while the phone is locked
+    @Published private(set) var polls = 0                 // light-feed updates while locked, since the app opened
 
     private let opened = ProcessInfo.processInfo.systemUptime
     private var returned: Double?
@@ -38,6 +40,13 @@ final class Diagnostics: ObservableObject {
     }
 
     func noteBackground() { sawBackground = true }
+
+    func noteFollow(_ text: String, at date: Date = Date()) {
+        follows.append("\(Denver.clock(date)) \(text)")
+        if follows.count > 8 { follows.removeFirst(follows.count - 8) }
+    }
+
+    func notePoll(at date: Date) { polls += 1 }
 
     func noteActive() {
         guard sawBackground else { return }
@@ -72,6 +81,12 @@ final class Diagnostics: ObservableObject {
             for item in resumes { lines.append("  \(seconds(item.seconds)) (\(item.vehicles) in service)") }
         }
         lines.append("Feed: \(feed)")
+        if follows.isEmpty {
+            lines.append("Following while locked: not used yet")
+        } else {
+            lines.append("Following while locked (\(polls) light updates):")
+            for item in follows { lines.append("  \(item)") }
+        }
         if let selectedAge {
             lines.append("Selected vehicle: last reported \(selectedAge) s ago")
         } else {

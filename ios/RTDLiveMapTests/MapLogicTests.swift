@@ -11,6 +11,51 @@ final class MapLogicTests: XCTestCase {
                 delay: nil, uncertain: uncertain, directionName: direction, freeRideTarget: end)
     }
 
+    // MARK: Location on open, and the opening zoom
+
+    func testMinutesShowAtTheWebsZoom15AndCloserOnly() {
+        func shows(_ metres: Double) -> Bool {
+            ViewInfo(south: 0, north: 1, west: 0, east: 1, metresPerPoint: metres).showsMinutes
+        }
+        XCTAssertEqual(ViewInfo.minutesMetresPerPoint, 3.674)
+        XCTAssertTrue(shows(3.674))
+        XCTAssertTrue(shows(1.8))
+        XCTAssertFalse(shows(3.675))
+        XCTAssertFalse(shows(3.85))   // Chris's screenshot: 3.85 to 3.95 was outside
+        XCTAssertFalse(shows(3.95))
+        XCTAssertFalse(shows(0))      // no measurement yet
+    }
+
+    func testStreetFramingStaysInsideTheLimitEvenWhenMapKitGivesBackTenPercentMore() {
+        XCTAssertLessThan(Framing.framedMetersPerPoint, ViewInfo.minutesMetresPerPoint)
+        XCTAssertLessThanOrEqual(Framing.framedMetersPerPoint * 1.10, ViewInfo.minutesMetresPerPoint)
+        // What was measured when the app asked for 3.674: 3.95 at worst, 1.075 times the ask.
+        XCTAssertLessThanOrEqual(Framing.framedMetersPerPoint * 1.075, ViewInfo.minutesMetresPerPoint)
+        // The "never zoom out" test still uses the web's zoom 15.
+        XCTAssertFalse(Framing.isFarOut(metersPerPoint: 3.674))
+        XCTAssertTrue(Framing.isFarOut(metersPerPoint: 5.2))   // the opening view is about 5 m/pt
+    }
+
+    func testOpenAskFollowsThePermissionAndSaysNothingWhenRefused() {
+        XCTAssertEqual(OpenAsk.onOpen(.notDetermined), .askPermission)
+        XCTAssertEqual(OpenAsk.onOpen(.authorizedWhenInUse), .readNow)
+        XCTAssertEqual(OpenAsk.onOpen(.authorizedAlways), .readNow)
+        XCTAssertEqual(OpenAsk.onOpen(.denied), .nothing)
+        XCTAssertEqual(OpenAsk.onOpen(.restricted), .nothing)
+    }
+
+    func testFirstReadingMovesTheMapOnceUnlessTheRiderOrAnotherViewGotThereFirst() {
+        var fresh = OpenFix()
+        XCTAssertTrue(fresh.moves(riderMoved: false, framed: false))
+        XCTAssertFalse(fresh.moves(riderMoved: false, framed: false), "only the first reading moves the map")
+        var touched = OpenFix()   // the rider touched the map before the reading came: the map stays, and the chance is spent
+        XCTAssertFalse(touched.moves(riderMoved: true, framed: false))
+        XCTAssertFalse(touched.moves(riderMoved: false, framed: false))
+        var framed = OpenFix()    // a usual-trip banner, a vehicle or a route already framed the map
+        XCTAssertFalse(framed.moves(riderMoved: false, framed: true))
+        XCTAssertFalse(framed.moves(riderMoved: false, framed: false))
+    }
+
     // MARK: Direction
 
     func testServiceDirectionTakesTheFirstNamedCompassPoint() {

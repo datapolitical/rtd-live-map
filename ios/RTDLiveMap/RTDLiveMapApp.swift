@@ -45,12 +45,15 @@ struct RTDLiveMapApp: App {
 
 @MainActor
 final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published var denied = false          // only a real refusal or restriction sets this
+    @Published var denied = false          // only a real refusal or restriction sets this, and only after a tap on the arrow
     @Published var locating = false
     @Published private(set) var authorized = false
-    @Published private(set) var command: MapCommand?
+    @Published private(set) var command: MapCommand?     // the arrow's answer
+    @Published private(set) var openFix: MapCommand?     // the first reading after open, for the map to use once
     private let manager = CLLocationManager()
     private var retries = 0
+    private var opening = false     // the reading asked for at open is still to come: no spinner, no message
+    private var openStarted = false
 
     override init() {
         super.init()
@@ -63,8 +66,25 @@ final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
         status == .authorizedAlways || status == .authorizedWhenInUse
     }
 
+    // map.js asks for the position when the page opens. Once per launch; a refusal is not mentioned.
+    func startOnOpen() {
+        guard !openStarted else { return }
+        openStarted = true
+        switch OpenAsk.onOpen(manager.authorizationStatus) {
+        case .askPermission:
+            opening = true
+            manager.requestWhenInUseAuthorization()
+        case .readNow:
+            opening = true
+            manager.requestLocation()
+        case .nothing:
+            break
+        }
+    }
+
     func locate() {
         locating = true
+        opening = false
         retries = 0
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
@@ -75,16 +95,29 @@ final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorized = Self.allowed(manager.authorizationStatus)
-        if locating, manager.authorizationStatus != .notDetermined { locate() }
+        if locating, manager.authorizationStatus != .notDetermined {
+            locate()
+        } else if opening, manager.authorizationStatus != .notDetermined {
+            if authorized { manager.requestLocation() } else { opening = false }
+        }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        locating = false
         guard let point = locations.last else { return }   // no fix yet: nothing to say
-        command = MapCommand(.street, [point.coordinate])
+        if locating {
+            locating = false
+            command = MapCommand(.street, [point.coordinate])
+        } else if opening {
+            opening = false
+            openFix = MapCommand(.street, [point.coordinate])
+        }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if !locating {
+            opening = false   // at open: no message, and the dot comes from the map's own updates
+            return
+        }
         switch LocationFailure.classify(error) {
         case .denied:
             locating = false
@@ -114,12 +147,23 @@ struct MapScreen: View {
     @State private var sampleFind = ""
     @State private var expanded = MapScreen.startsOpen
     @State private var roomHeight: CGFloat = 800
+    @State private var openFix = OpenFix()
+    @State private var handTouched = false
 
     private static var startsOpen: Bool {
         #if DEBUG
         CommandLine.arguments.contains("-SampleCardOpen")
         #else
         false
+        #endif
+    }
+
+    // The sample screenshots do not ask, so no system dialog sits over them, except the one that shows the first open.
+    private static var asksOnOpen: Bool {
+        #if DEBUG
+        !CommandLine.arguments.contains("-SampleFleet") || CommandLine.arguments.contains("-SampleAskOnOpen")
+        #else
+        true
         #endif
     }
 
@@ -147,6 +191,7 @@ struct MapScreen: View {
                                    model.riderMoved()
                                    browse.handMoved()
                                    rides.touched()
+                                   handTouched = true
                                },
                                viewChanged: { browse.mapMoved($0) },
                                riderFixed: { browse.riderFixed($0) })
@@ -190,6 +235,13 @@ struct MapScreen: View {
         .onChange(of: locator.command?.token) { _, _ in
             if let point = locator.command { command = point }
         }
+        .onChange(of: locator.openFix?.token) { _, _ in
+            // The first reading after open: the same rule as the web's page (see OpenFix). `command` is non-nil once
+            // anything else has moved the map.
+            guard let point = locator.openFix else { return }
+            if openFix.moves(riderMoved: handTouched, framed: command != nil || rides.banner != nil) { command = point }
+        }
+        .task { if Self.asksOnOpen { locator.startOnOpen() } }
         .onChange(of: browse.command?.token, initial: true) { _, _ in
             if let next = browse.command { command = next }
         }

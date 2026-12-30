@@ -85,7 +85,7 @@ extension RidesHub {
     }
 }
 
-// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|calendar|day|stats|alerts`.
+// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|calendar|day|stats|alerts`.
 struct RidesGallery: View {
     static var requested: String? { UserDefaults.standard.string(forKey: "SampleScreen") }
 
@@ -94,7 +94,10 @@ struct RidesGallery: View {
 
     var body: some View {
         switch screen {
-        case "liveactivity": LiveActivityGallery()
+        case "liveactivity": LiveActivityGallery(page: 1)
+        case "liveactivity2": LiveActivityGallery(page: 2)
+        case "liveactivity3": LiveActivityGallery(page: 3)
+        case "liveactivity4": LiveActivityGallery(page: 4)
         case "calendar": NavigationStack { CalendarScreen(hub: hub) }
         case "day": NavigationStack { DayScreen(hub: hub, key: Denver.key(Denver.addDays(Date(), -2))) }
         case "stats": NavigationStack { StatsScreen(hub: hub) }
@@ -104,81 +107,105 @@ struct RidesGallery: View {
     }
 }
 
+// The Live Activity's Lock Screen card and Dynamic Island, with made-up vehicles, in four pages (one screenshot each):
+// 1 the agreed layout (picked stop, near you, next stop, now), 2 long names and old or missing data, 3 arrived,
+// no time, a usual trip and a train, 4 the Dynamic Island.
 struct LiveActivityGallery: View {
-    private let info = RideInfo(routeLabel: "15", fillHex: Paint("15").fill.rideHex, inkHex: Paint("15").ink.rideHex,
-                                isRail: false, destination: "East Colfax", stopName: "Colfax & Grant", vehicleId: "6142")
+    let page: Int
 
-    private func minutes(_ value: Double) -> Date { Date().addingTimeInterval(value * 60) }
-
-    private var live: RideActivityState {
-        RideActivityState(scheduled: minutes(4), predicted: minutes(7), reportedAt: Date().addingTimeInterval(-15), basis: .live)
-    }
-    private var following: RideActivityState {
-        RideActivityState(scheduled: minutes(2), predicted: minutes(3), reportedAt: Date().addingTimeInterval(-9), basis: .live,
-                          nextStop: "Colfax & Grant")
-    }
-    private var timetable: RideActivityState {
-        RideActivityState(scheduled: minutes(11), predicted: nil, reportedAt: nil, basis: .scheduleOnly)
-    }
-    private var old: RideActivityState {
-        RideActivityState(scheduled: minutes(4), predicted: minutes(6), reportedAt: Date().addingTimeInterval(-8 * 60), basis: .live)
-    }
-    private var canceled: RideActivityState {
-        RideActivityState(scheduled: minutes(4), predicted: nil, reportedAt: Date().addingTimeInterval(-20), basis: .live, canceled: true)
+    private func info(_ label: String = "20", to destination: String = "Colfax & Billings", stop: String = "", rail: Bool = false,
+                      vehicle: String = "6142") -> RideInfo {
+        RideInfo(routeLabel: label, fillHex: Paint(label).fill.rideHex, inkHex: Paint(label).ink.rideHex, isRail: rail,
+                 destination: destination, stopName: stop, vehicleId: vehicle)
     }
 
-    private func lock(_ title: String, _ state: RideActivityState, stale: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func at(_ value: Double) -> Date { Date().addingTimeInterval(value * 60) }
+
+    private func live(_ minutes: Double, late: Double = 5, stop: String = "16th & California", role: RideActivityState.StopRole = .picked,
+                      away: Int? = 3, reported: Double = -9) -> RideActivityState {
+        RideActivityState(scheduled: at(minutes - late), predicted: at(minutes), reportedAt: Date().addingTimeInterval(reported), basis: .live,
+                          stopName: stop, role: role, stopsAway: away)
+    }
+
+    private func lock(_ title: String, _ info: RideInfo, _ state: RideActivityState, stale: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             RideLockScreenView(info: info, state: state, isStale: stale)
                 .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
         }
     }
 
-    private func island(_ state: RideActivityState, stale: Bool = false) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                HStack {
-                    RideBadgeSmall(info: info, compact: true)
-                    Spacer(minLength: 40)
-                    RideIslandCompactTrailing(state: state, isStale: stale)
-                }
-                .padding(.horizontal, 12).frame(width: 220, height: 38)
-                .background(Color.black, in: Capsule())
-                RideBadgeSmall(info: info, compact: true)
-                    .frame(width: 38, height: 38).background(Color.black, in: Circle())
-            }
+    private func island(_ title: String, _ info: RideInfo, _ state: RideActivityState, stale: Bool = false) -> some View {
+        let text = RideCardText.make(info: info, state: state, isStale: stale, now: Date())
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             VStack(spacing: 8) {
-                HStack {
-                    RideBadgeSmall(info: info)
-                    Spacer()
-                    RideCountdown(display: RideActivityDisplay.make(state, isStale: stale, now: Date()), now: Date(),
-                                  size: .title3.weight(.bold)).frame(maxWidth: 110, alignment: .trailing)
+                HStack(spacing: 12) {
+                    HStack {
+                        RideBadgeSmall(info: info, compact: true)
+                        Spacer(minLength: 40)
+                        RideIslandCompactTrailing(text: text)
+                    }
+                    .padding(.horizontal, 12).frame(width: 220, height: 38)
+                    .background(Color.black, in: Capsule())
+                    RideBadgeSmall(info: info, compact: true)
+                        .frame(width: 38, height: 38).background(Color.black, in: Circle())
                 }
-                RideIslandCenter(info: info, state: state)
-                RideIslandBottom(state: state, isStale: stale)
+                VStack(spacing: 6) {
+                    HStack(alignment: .top) {
+                        RideBadgeSmall(info: info)
+                        RideIslandCenter(text: text).frame(maxWidth: .infinity)
+                        RideIslandTrailing(text: text)
+                    }
+                    RideIslandBottom(text: text)
+                }
+                .padding(16).frame(maxWidth: .infinity)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 36))
             }
-            .padding(16).frame(maxWidth: .infinity)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 40))
+            .environment(\.colorScheme, .dark)
         }
-        .environment(\.colorScheme, .dark)
+    }
+
+    private var long: String { "Extraordinarily Long Boulevard & Northwest Something Parkway Station" }
+
+    @ViewBuilder private var content: some View {
+        switch page {
+        case 1:
+            Text("Following a vehicle (sample)").font(.title3.bold())
+            lock("Stop you picked, late", info(), live(8))
+            lock("Closest stop to you, on time", info(), live(12, late: 0, stop: "Colfax & Speer", role: .nearYou, away: 7))
+            lock("Only the next stop (no pick, nothing near)", info(), live(2, late: -1, stop: "17th St & Market St", role: .next, away: 1))
+            lock("Under a minute", info(), live(0.6, late: 1, stop: "16th & California", away: 1))
+        case 2:
+            Text("Names, old data, timetable (sample)").font(.title3.bold())
+            lock("Very long names", info("20", to: long), live(8, stop: RideWords.shorten(long, limit: RideWords.stopLimit)))
+            lock("Timetable only (no live position)", info(), RideActivityState(scheduled: at(11), predicted: nil, reportedAt: nil, basis: .scheduleOnly,
+                                                                              stopName: "16th & California"))
+            lock("Marked old by the system", info(), live(8), stale: true)
+            lock("Not updated for 8 minutes", info(), live(8, reported: -8 * 60))
+            lock("Canceled", info(), RideActivityState(scheduled: at(4), predicted: nil, reportedAt: Date().addingTimeInterval(-20), basis: .live,
+                                                       stopName: "16th & California", canceled: true))
+        case 3:
+            Text("Arrived, no time, usual trip, train (sample)").font(.title3.bold())
+            lock("Arrived", info(), RideActivityFeed.arrived(live(0, late: 0, away: 1), at: at(-0.5), now: Date()))
+            lock("RTD has no time for the stop", info(), RideActivityState(scheduled: nil, predicted: nil, reportedAt: nil, basis: .unavailable,
+                                                                           stopName: "16th & California"))
+            lock("Usual trip (fixed boarding stop)", info("15", to: "East Colfax", stop: "Colfax & Grant", vehicle: ""),
+                 RideActivityState(scheduled: at(5), predicted: at(7), reportedAt: Date().addingTimeInterval(-15), basis: .live))
+            lock("Train", info("A", to: "Denver Airport", stop: "Union Station", rail: true),
+                 live(14, late: 0, stop: "Union Station", role: .nearYou, away: 4))
+        default:
+            Text("Dynamic Island (sample)").font(.title3.bold())
+            island("Compact (trailing '8m'), minimal, expanded", info(), live(8))
+            island("Next stop, early", info(), live(2, late: -1, stop: "17th St & Market St", role: .next, away: 1))
+            island("Very long names", info("20", to: long), live(8, stop: RideWords.shorten(long, limit: RideWords.stopLimit)))
+            island("Old data", info(), live(8), stale: true)
+        }
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Live Activity (sample)").font(.title2.bold())
-                lock("Lock Screen: following a vehicle", following)
-                lock("Lock Screen: a stop, running late", live)
-                lock("Lock Screen: timetable only", timetable)
-                lock("Lock Screen: data is old", old, stale: true)
-                lock("Lock Screen: canceled", canceled)
-                Text("Dynamic Island: compact, minimal, expanded").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                island(live)
-                Text("Dynamic Island: old data").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                island(old, stale: true)
-            }
-            .padding()
+            VStack(alignment: .leading, spacing: 12) { content }.padding()
         }
     }
 }
