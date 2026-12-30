@@ -60,6 +60,14 @@ The relay is documented in the "Live data" section of `DESIGN.md` in
 relay is the source of truth: when it changes, the page follows. Garages, the FreeRide's
 end, delays, route guesses and route names all come from it; the page only shows them.
 
+The page also tells the relay what it has applied (the optional `ack` and `sync` messages, "Optional fleet
+acknowledgements" in that section). After each update from the socket that it drew, it sends the update's number.
+When it misses an update (a gap in the numbers, or a tick with a different number than its own) or cannot apply or
+draw one, it keeps the vehicles on screen and asks on the same socket for a complete snapshot, instead of dropping
+the connection. If no repair arrives within about 5 seconds, or the relay ignores these messages (an older one),
+it falls back to opening a new socket with back-off, as it always did. `public/relay.mjs` has the details and
+`test/relay-ack.test.mjs` the cases.
+
 ## Tests
 
     node --test

@@ -229,6 +229,9 @@ await scenario("search-disconnected", {}, async (c) => {
   await c.shot("shown");
 });
 
+// The scripted relay here ignores what the page sends, as one that predates ack and sync does. A message the page cannot apply
+// makes it ask for a repair on the same socket (sync); with no answer it gives up after about 5 s and replaces the socket.
+// So these two failures end in a reconnect, five seconds later than they used to, and the bar must not say "now" meanwhile.
 const poison = { columns: ["id"], rows: [null] }; // passes the checks, then throws while the state is drawn
 const barNeverLive = async (c, from) => {
   const texts = (await c.barTexts()).slice(from);
@@ -241,7 +244,7 @@ await scenario("state-fails", { byConn: { 2: (ws) => ws.send(JSON.stringify(snap
   await c.until(() => document.getElementById("map-status-text").textContent === "now");
   const from = (await c.barTexts()).length;
   c.push(snap(2, [row({ id: "1515", trip: "t1" })], { routes: poison }));
-  await c.until(() => document.getElementById("map-status-text").textContent === "Retrying…", null, 5000);
+  await c.until(() => document.getElementById("map-status-text").textContent === "Retrying…", null, 15_000);
   await c.shot("reconnecting");
   await c.until(() => document.getElementById("map-status-text").textContent === "now", null, 20_000);
   c.check(c.conns.length >= 3, `expected the page to reconnect twice, saw ${c.conns.length} sockets`);
@@ -255,7 +258,7 @@ await scenario("malformed-v2", { byConn: { 2: (ws) => ws.send(JSON.stringify(sna
   await c.until(() => document.getElementById("map-status-text").textContent === "now");
   const from = (await c.barTexts()).length;
   c.push({ v: 2, kind: "snapshot", seq: 2, at: Date.now(), vehicles: { at: nowS(), list: "nope" } });
-  await c.until(() => document.getElementById("map-status-text").textContent === "Retrying…", null, 5000);
+  await c.until(() => document.getElementById("map-status-text").textContent === "Retrying…", null, 15_000);
   await c.shot("malformed");
   await c.until(() => document.getElementById("map-status-text").textContent === "now", null, 15_000);
   c.check(c.conns.length === 2, `expected one reconnect, saw ${c.conns.length} sockets`);

@@ -11,6 +11,13 @@
 //   {kind:"tick",     seq, at}                                         nothing changed
 //   {type:"trip", tripId, stops:[...], at} | {type:"trip", tripId, error}   answer to a trip request
 // A binary frame is a gzipped text frame (we ask for them with ?gz=1).
+//
+// Messages the page sends (optional; a relay that predates them ignores them, see DESIGN.md "Live data"):
+//   {type:"ack",  v:2, seq}   after a state from this socket was applied and drawn (or held): it is the page's last revision
+//   {type:"sync", v:2, seq}   a repair on this socket: seq is the last revision applied, or null for "send a whole snapshot"
+//   {type:"trip", tripId}     a trip's stops
+// Once a socket has acked, the relay holds each change back until the one before it is acked. A sync is answered with a
+// snapshot on the same socket (or a tick, when seq is what the relay holds).
 import { dataAgeSeconds, OLD_DATA_S } from "./live-status.mjs";
 
 // One vehicle row: [id, route, trip, direction, lon, lat, bearing, at (s),
@@ -48,7 +55,8 @@ function decodeDeltaRow(enc, old, feedAt) {
  * Fold one relay message into the page's state `{ seq, at, vehicles:{at,list,uncertain} }`.
  * Returns the new state, the same state for a tick or an unknown kind, or
  * null when the message cannot be applied (an update with no snapshot yet, or
- * a gap in `seq`): the caller reconnects and the relay's snapshot resyncs it.
+ * a gap in `seq`): the caller asks the relay for a repair (createRelay) or, with
+ * no snapshot yet, reconnects; a snapshot resyncs it either way.
  */
 export function applyMessage(current, m) {
   if (!m || m.v !== SCHEMA) return current;
@@ -167,20 +175,35 @@ export function vehicleFromRow(row, { uncertain = null } = {}) {
 
 const RECONNECT_MIN_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
+const SYNC_WAIT_MS = 5000; // a repair asked for on the socket that has not come by now is given up on: a new socket
 
 /**
  * The live connection. Adopts `early` (a socket the page opened from an inline
  * script before this module loaded, with the frames it had already got) or
- * opens its own. Reconnects with back-off on a close or a seq gap; the relay
- * sends a snapshot on every connect, so nothing else is needed to resync.
+ * opens its own. Reconnects with back-off on a close; the relay sends a snapshot
+ * on every connect, so nothing else is needed to resync.
+ *
+ * Each state from the socket that was applied and drawn (or held) is confirmed to the relay with an ack. When the
+ * page misses an update (a gap in `seq`, or a tick with another number than the page's state) or cannot apply or
+ * draw one, it asks on the same socket for a repair (a sync) and keeps the vehicles on screen meanwhile. The repair
+ * is a snapshot; one that is not applied within SYNC_WAIT_MS (a relay that ignores syncs, a lost reply, a repair
+ * that fails too) is given up on and the socket is replaced, as a gap always did before. One repair is asked at a
+ * time, and a second need straight after a repair (nothing normal applied in between) replaces the socket too, so
+ * the page never loops on repairs.
  *
  *   onState(state)           each new state (vehicles list)
  *   onTrip(tripId, result)   result: { stops, at } or { error }
  *   onConnection(up)         true on open, false on close
  *   onAlive()                a valid message this page understands arrived (a tick counts: the relay is alive);
- *                            not called for junk, unknown kinds or another schema version
+ *                            not called for junk, unknown kinds or another schema version. Not called either for a
+ *                            message the page could not apply, an update it ignores while a repair is awaited, or a
+ *                            tick whose number shows the page missed an update: those say nothing about its positions.
+ *                            Sending an ack or a sync never calls it.
  *   onFault()                a state message could not be applied or drawn (or had a bad shape): the state is
- *                            dropped and the socket is closed, so the normal reconnect fetches a fresh snapshot
+ *                            dropped, so the bar must not say the data is fresh. The socket is asked for a fresh
+ *                            snapshot, or closed (the normal reconnect fetches one) when it cannot be asked or the
+ *                            ask is not answered. A missed update alone does not call this: the vehicles on screen
+ *                            are intact, only old, and the bar goes on counting their age.
  *   onIncompatible()         the relay speaks a schema this page cannot read: the socket is closed and
  *                            stays closed (reconnecting would only get the same answer); the page needs a reload
  *   onHold(held, state)      true: a new socket's first snapshot has vehicle data older than the page's "old data" limit (the
@@ -203,6 +226,9 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   let incompatible = false;
   let socketStateSeen = false; // a state from the socket was applied: an HTTP snapshot can no longer be newer
   let held = false; // the socket's first snapshot is old: kept as the state, not drawn until current vehicle data arrives
+  let socketBase = false; // this socket delivered a snapshot that was applied and drawn (or held): the relay knows what the page holds
+  let repair = null; // a sync is out on this socket and its answer awaited: { token, timer }
+  let repaired = false; // the last thing applied on this socket answered a sync; nothing ordinary has been applied since
   let startedAt = Date.now(); // when the current socket was started
   const wantedTrips = new Map(); // tripId -> the owners that still want it (the open card, the search's route lines)
 
@@ -219,8 +245,9 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     chain = chain.then(task).catch((error) => { console.error("relay: a frame was skipped", error); });
   }
 
-  // A state message that cannot be applied or drawn: drop the state, drop the socket and reconnect (with back-off)
-  // for a fresh snapshot. Nothing about it counts as alive. The reconnect is scheduled here, not on the socket's
+  // The last resort, when a message cannot be applied or drawn and a repair on the same socket is not possible or did not
+  // come (see requestSync): drop the state, drop the socket and reconnect (with back-off) for a fresh snapshot. Nothing about
+  // it counts as alive. The reconnect is scheduled here, not on the socket's
   // "close" event: the relay does not answer a close frame without a status code, so that event can take the
   // browser's whole closing timeout. A new generation also means frames still queued from this socket (the stored
   // snapshot that trails an update the relay sent first) are ignored, not drawn.
@@ -228,12 +255,95 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
     if (error) console.error("relay: a state message failed, reconnecting", error);
     state = null;
     setHeld(false);
+    clearRepair();
     onFault();
     generation++;
     try { socket?.close(); } catch { /* already closed */ }
     onConnection(false);
     clearTimeout(retryTimer);
     if (!closedByPage) { retryTimer = setTimer(connect, retryMs); retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS); }
+  }
+
+  // Write to the current socket if it is open. A closing or closed socket, or one whose send throws, is not an error here:
+  // its close is handled where it is seen. Returns whether the text went out.
+  function trySend(message) {
+    try {
+      if (socket?.readyState !== 1) return false;
+      socket.send(JSON.stringify(message));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Confirm a state of the current socket that was applied and drawn (or held). The relay opts a socket in on its first
+  // ack and from then on holds each change back until the one before it is acked, so every applied change is confirmed.
+  function confirm(mine, seq) {
+    if (mine !== generation || !Number.isSafeInteger(seq) || seq < 0) return;
+    trySend({ type: "ack", v: SCHEMA, seq });
+  }
+
+  function clearRepair() {
+    if (repair) clearTimeout(repair.timer);
+    repair = null;
+  }
+
+  // Ask the relay, on this socket, for a repair: `seq` is the last revision applied, null for "a whole snapshot, whatever
+  // you think I hold". The vehicles on screen stay. Asked once: while the answer is awaited this is a no-op that says
+  // yes. False when it cannot be asked (the socket is not open, or a repair was only just made and nothing ordinary has
+  // been applied since), and the caller replaces the socket. The answer is a snapshot, or a tick with the page's own
+  // number; if neither is applied within SYNC_WAIT_MS the socket is replaced, which also covers a relay that ignores syncs.
+  function requestSync(seq) {
+    if (repair) return true;
+    if (repaired || !trySend({ type: "sync", v: SCHEMA, seq })) return false;
+    const mine = generation;
+    const token = {};
+    repair = { token, timer: null };
+    repair.timer = setTimer(() => {
+      if (repair?.token !== token || mine !== generation) return; // answered, or the socket was replaced or closed meanwhile
+      console.error("relay: no repair came on the socket, replacing it");
+      fault(null);
+    }, SYNC_WAIT_MS);
+    startedAt = Date.now(); // the repair has its own window: the page's dead-socket watchdog must not cut in on it
+    return true;
+  }
+
+  // An update that does not follow the page's state: one was missed. When this socket delivered a snapshot, keep what is on
+  // screen and ask for a repair here; otherwise there is nothing on the relay's side to repair from, and the socket is replaced.
+  function gap() {
+    if (socketBase && state !== null && requestSync(Number.isSafeInteger(state.seq) ? state.seq : null)) return;
+    fault(null);
+  }
+
+  // A state message that cannot be applied or drawn, or has a shape this page cannot read. What it left behind (a state
+  // half applied, a picture half drawn) must not be the base of the next update, so the state is dropped; the vehicles
+  // already drawn stay, and the socket is asked for a whole snapshot (sync with no number). Not alive meanwhile: onFault
+  // clears the bar's age. Where nothing can be asked, or the answer is what failed, the socket is replaced.
+  function failed(error, message) {
+    if (repair && message?.kind !== "snapshot") return; // updates wait for the repair
+    if (!socketBase || repair || held) { fault(error); return; } // no baseline on this socket, the repair itself failed, or nothing is drawn to keep
+    console.error("relay: a state message failed, asking for a fresh snapshot", error);
+    state = null;
+    onFault();
+    if (!requestSync(null)) fault(null);
+  }
+
+  // A tick carries the relay's `seq` (`tick` in the relay's public/js/realtime.js). The same number as the page's state
+  // means nothing was missed; another means an update was, and the page asks for a repair. A tick that cannot be compared
+  // (no number, or the page has no state from this socket) is only a live relay, as before.
+  function handleTick(message) {
+    if (!(socketBase && state !== null && Number.isSafeInteger(state.seq) && Number.isSafeInteger(message.seq))) {
+      if (!repair) onAlive();
+      return;
+    }
+    if (message.seq === state.seq) {
+      repaired = repair !== null; // the answer to a sync can be this tick; either way the page may ask again only after a normal update
+      clearRepair();
+      onAlive();
+      return;
+    }
+    if (repair) return; // the repair is on its way
+    if (!requestSync(state.seq)) fault(null);
   }
 
   function handleFrame(data, mine) {
@@ -246,26 +356,27 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
         closedByPage = true;
         state = null;
         setHeld(false);
+        clearRepair();
         clearTimeout(retryTimer);
         try { socket?.close(); } catch { /* already closed */ }
         onIncompatible();
         return;
       }
-      if (kind === "malformed") { fault(new Error("a message of the supported schema had a shape this page cannot read")); return; }
+      if (kind === "malformed") { failed(new Error("a message of the supported schema had a shape this page cannot read"), message); return; }
       if (kind === "ignore") return;
       if (kind === "trip") { // a failing onTrip costs only this reply (enqueue reports it)
         onTrip(message.tripId, message.error ? { error: message.error } : { stops: tripStopsFrom(message), at: message.at ?? Date.now() });
         return;
       }
-      if (kind === "tick") { onAlive(); return; }
+      if (kind === "tick") { handleTick(message); return; }
+      if (repair && message.kind !== "snapshot") return; // a repair is awaited: no update is applied or asked about until it comes
+      let answered = false;
       try {
         const next = applyMessage(state, message);
-        if (next === null) { // a gap: start over on a fresh socket
-          fault(null);
-          return;
-        }
+        if (next === null) { gap(); return; }
         if (next !== state) {
-          const first = state === null;
+          const first = state === null && !socketBase; // after a failure the state is null but the socket has had its first snapshot
+          answered = repair !== null;
           state = next;
           socketStateSeen = true;
           // A new socket's first snapshot is the relay's stored state: hours old when nobody was watching. Do not draw
@@ -274,9 +385,14 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
           else { setHeld(false); onState(state); }
         }
       } catch (error) {
-        fault(error);
+        failed(error, message);
         return;
       }
+      // Applied, and drawn or deliberately held. Only a snapshot makes this socket's state a baseline the relay knows.
+      if (message.kind === "snapshot") socketBase = true;
+      clearRepair();
+      repaired = answered;
+      if (socketBase) confirm(mine, state.seq);
       retryMs = RECONNECT_MIN_MS; // a state was applied and drawn: the connection works
       onAlive();
     });
@@ -285,9 +401,13 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   function attach(ws) {
     const mine = ++generation;
     socket = ws;
+    clearRepair();
+    socketBase = false;
+    repaired = false;
     ws.binaryType = "arraybuffer";
     ws.addEventListener("close", () => {
       if (mine !== generation) return;
+      clearRepair();
       onConnection(false);
       if (!closedByPage) { retryTimer = setTimer(connect, retryMs); retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS); }
     });
@@ -343,7 +463,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
   }
 
   function send(tripId) {
-    if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "trip", tripId }));
+    trySend({ type: "trip", tripId });
   }
 
   if (early?.ws && early.ws.readyState <= 1) adopt(early);
@@ -371,7 +491,7 @@ export function createRelay({ url, early = null, WebSocketImpl = globalThis.WebS
       if (!owners.size) wantedTrips.delete(tripId);
     },
     /** Close for good until reopen() (a hidden page costs the relay nothing). */
-    close() { closedByPage = true; clearTimeout(retryTimer); try { socket?.close(); } catch { /* already closed */ } },
+    close() { closedByPage = true; clearTimeout(retryTimer); clearRepair(); try { socket?.close(); } catch { /* already closed */ } },
     /**
      * Throw the socket away and open a new one now (a dead one, or one stuck connecting or closing). Late
      * events from the old socket are ignored. The page is told the connection is down until the new one opens.
