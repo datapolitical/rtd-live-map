@@ -28,6 +28,7 @@ struct VehicleCard: View {
     let recenter: () -> Void
     let pickStop: (Int) -> Void
     let backToBus: () -> Void
+    let openStop: (String) -> Void
     @Environment(\.verticalSizeClass) private var heightClass
 
     private var destination: String {
@@ -111,6 +112,13 @@ struct VehicleCard: View {
                         Label("Back to bus", systemImage: "bus").fontWeight(.semibold).frame(minHeight: 44)
                     }
                     .accessibilityHint("Show the vehicle on the map again")
+                }
+                // The stop on the list the rider picked: everything that comes there, not just this bus.
+                if let picked, !picked.stopId.isEmpty {
+                    Button { openStop(picked.stopId) } label: {
+                        Label("All arrivals here", systemImage: "list.bullet").fontWeight(.semibold).frame(minHeight: 44)
+                    }
+                    .accessibilityHint("Open this stop's card with every bus coming")
                 }
                 if expanded {
                     ScrollView {

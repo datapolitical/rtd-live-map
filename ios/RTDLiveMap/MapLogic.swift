@@ -218,6 +218,9 @@ struct MapCommand {
         case street   // go to the point, zoom in to street level only if further out than that
         case fit      // fit all the points
         case stop     // bring a stop into view
+        case route    // fit the points, but never closer than zoom 14: a single bus must not zoom in to street level
+        case region   // go back to a view: the centre, then the span (latitude and longitude deltas) as a second point
+        case found    // a stop found by the search: street level at least, a little above the middle, clear of its card
     }
 
     let token = UUID()

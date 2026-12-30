@@ -1,92 +1,189 @@
 import SwiftUI
 
-struct SearchSheet: View {
-    @ObservedObject var model: LiveModel
-    let members: Set<String>?
-    let pick: (String) -> Void
-    let filter: (String) -> Void
+// The search: routes, buses by fleet number and stops, in the order the website lists them (find-ui.mjs). Saved
+// stops are listed while nothing is typed.
+
+struct FindSheet: View {
+    @ObservedObject var browse: BrowseModel
+    @ObservedObject var live: LiveModel
+    @ObservedObject var site: SiteData
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
+    @State private var query: String
+
+    init(browse: BrowseModel, initial: String = "") {
+        self.browse = browse
+        live = browse.live
+        site = browse.site
+        _query = State(initialValue: initial)
+    }
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func results(_ fleet: Fleet) -> [Vehicle] {
-        fleet.inService.filter { item in
-            if let members, !members.contains(item.id) { return false }
-            return term.isEmpty || item.id.localizedCaseInsensitiveContains(term)
-                || item.line.localizedCaseInsensitiveContains(term)
-                || item.destination.localizedCaseInsensitiveContains(term)
-                || fleet.route(item.line).label.localizedCaseInsensitiveContains(term)
-                || fleet.route(item.line).name.localizedCaseInsensitiveContains(term)
-        }.sorted { a, b in
-            if (a.id == term) != (b.id == term) { return a.id == term }
-            return a.id.localizedStandardCompare(b.id) == .orderedAscending
+    var body: some View {
+        NavigationStack {
+            List {
+                if term.isEmpty {
+                    savedSection
+                } else {
+                    resultsSection
+                }
+            }
+            .listStyle(.plain)
+            .navigationTitle("Find")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Route, stop or bus number")
+            .onSubmit(of: .search) {
+                if let row = Find.firstPickable(browse.findRows(term)) { choose(row) }
+            }
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+        }
+        .onAppear {
+            browse.searchOpen = true
+            site.needStops()
+        }
+        .onDisappear { browse.searchOpen = false }
+        .onChange(of: query) { _, _ in site.needStops() }
+    }
+
+    // MARK: Typed
+
+    @ViewBuilder private var resultsSection: some View {
+        let rows = browse.findRows(term)
+        ForEach(rows, id: \.key) { row in
+            Button { choose(row) } label: { line(row) }
+                .buttonStyle(.plain)
+                .disabled(!pickable(row))
+        }
+        if rows.isEmpty {
+            if live.fleet == nil {
+                Text("Waiting for vehicles").foregroundStyle(.secondary)
+            } else if site.stops.isLoading || (site.stops.needsLoad && !site.stops.failed) {
+                Text("Looking up stops…").foregroundStyle(.secondary)
+            } else {
+                Text("No route, stop or bus matches").foregroundStyle(.secondary)
+            }
+        }
+        if site.stops.failed {
+            Text("Stops could not be loaded right now, so only routes and buses are listed.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let fleet = model.fleet {
-                    let vehicles = results(fleet)
-                    let lines = Dictionary(grouping: vehicles.filter { !$0.line.isEmpty }, by: \.line)
-                    let keys = lines.keys.sorted { a, b in
-                        let x = fleet.route(a).label, y = fleet.route(b).label
-                        let exact = x.caseInsensitiveCompare(term) == .orderedSame
-                        if exact != (y.caseInsensitiveCompare(term) == .orderedSame) { return exact }
-                        return x.localizedStandardCompare(y) == .orderedAscending
-                    }
-                    if vehicles.isEmpty {
-                        ContentUnavailableView.search(text: query)
-                    } else {
-                        List {
-                            if members == nil, !keys.isEmpty, !vehicles.contains(where: { $0.id == term }) {
-                                Section("Routes") {
-                                    ForEach(keys, id: \.self) { id in
-                                        let route = fleet.route(id)
-                                        Button { filter(id); dismiss() } label: {
-                                            HStack {
-                                                RouteBadge(route: route)
-                                                Text(route.name.isEmpty ? "Route \(route.label)" : route.name)
-                                                    .foregroundStyle(.primary)
-                                                Spacer()
-                                                Image(systemName: "map")
-                                            }
-                                        }.buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                            Section("Vehicles") {
-                                ForEach(vehicles) { item in
-                                    Button { pick(item.id); dismiss() } label: {
-                                        HStack {
-                                            RouteBadge(route: fleet.route(item.line), guess: item.isGuess)
-                                            VStack(alignment: .leading) {
-                                                Text("Vehicle \(item.id)").font(.headline)
-                                                if !item.destination.isEmpty {
-                                                    Text(item.destination).foregroundStyle(.secondary)
-                                                }
-                                                if item.isGuess { Text("Likely route").font(.caption).foregroundStyle(.orange) }
-                                            }
-                                            Spacer()
-                                            Image(systemName: "scope").foregroundStyle(.tint)
-                                        }
-                                    }.buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .listStyle(.plain)
-                    }
-                } else {
-                    ContentUnavailableView("Waiting for vehicles", systemImage: "bus",
-                                           description: Text("Routes will appear when RTD sends positions."))
+    private func pickable(_ row: FindRow) -> Bool {
+        if case .route(let route) = row { return route.pickable }
+        return true
+    }
+
+    private func choose(_ row: FindRow) {
+        switch row {
+        case .route(let route):
+            guard route.pickable else { return }
+            browse.pickRoute(route.id)
+        case .bus(let bus):
+            browse.pickVehicle(bus.vehicleId)
+            if let vehicle = live.fleet?.vehicles[bus.vehicleId] {
+                browse.command = MapCommand(.street, [vehicle.coordinate])
+            }
+        case .stop(let stop):
+            browse.openStop(stop.place)
+        }
+        dismiss()
+    }
+
+    @ViewBuilder private func line(_ row: FindRow) -> some View {
+        switch row {
+        case .route(let route):
+            HStack(spacing: 10) {
+                RouteBadge(route: live.fleet?.route(route.id) ?? Route(label: route.label, name: "", isRail: false, colorKey: route.id))
+                Text(route.longName.isEmpty ? "Route \(route.label)" : route.longName)
+                    .foregroundStyle(route.pickable ? Color.primary : Color.secondary).lineLimit(2)
+                Spacer(minLength: 6)
+                Text(browse.outText(route.count)).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 44)
+        case .bus(let bus):
+            HStack(spacing: 10) {
+                Image(systemName: bus.kind == "Train" ? "tram.fill" : "bus.fill").foregroundStyle(.tint).frame(width: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(bus.kind) \(bus.number)").font(.headline)
+                    Text(busDetail(bus)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+        case .stop(let stop):
+            HStack(spacing: 10) {
+                Image(systemName: "mappin.circle.fill").foregroundStyle(.tint).frame(width: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(stop.place.name).font(.headline).lineLimit(2)
+                    let sub = stop.place.subText(routes: 4)
+                    if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                }
+                Spacer(minLength: 0)
+                if browse.saved.has(stop.place) { Image(systemName: "star.fill").foregroundStyle(.yellow) }
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func busDetail(_ bus: BusRow) -> String {
+        var parts: [String] = []
+        if bus.parked { parts.append("at a garage") }
+        if bus.routeId.isEmpty {
+            parts.append("no route")
+        } else {
+            parts.append((bus.guessed ? "likely route " : "route ") + (live.fleet?.route(bus.routeId).label ?? bus.routeId))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Nothing typed: the saved stops
+
+    @ViewBuilder private var savedSection: some View {
+        if browse.saved.stops.isEmpty {
+            Text("Type a route, a stop name or number, or a bus number. Stops you star are kept here.")
+                .font(.subheadline).foregroundStyle(.secondary)
+        } else {
+            Section("Saved stops") {
+                ForEach(browse.saved.stops, id: \.id) { saved in
+                    savedRow(saved)
                 }
             }
-            .navigationTitle(members == nil ? "Find a ride" : "Vehicles here")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
-            .searchable(text: $query, prompt: "Route, destination or fleet number")
-            .autocorrectionDisabled()
         }
+        if let notice = browse.notice {
+            Text(notice).font(.footnote).foregroundStyle(.orange)
+        }
+    }
+
+    // A saved stop the stops file no longer has is said so, and a tap takes it out.
+    @ViewBuilder private func savedRow(_ saved: SavedStop) -> some View {
+        let gone = site.stops.value.map { $0.place(forStop: saved.id) == nil } ?? false
+        Button {
+            if gone {
+                browse.removeSaved(saved.id)
+            } else {
+                browse.openStop(number: saved.id)
+                dismiss()
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(saved.name).font(.headline).lineLimit(2)
+                    if gone {
+                        Text("Not in RTD's schedule now. Tap to remove").font(.subheadline).foregroundStyle(.orange)
+                    } else if !saved.sub.isEmpty {
+                        Text(saved.sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .swipeActions { Button("Remove", role: .destructive) { browse.removeSaved(saved.id) } }
     }
 }

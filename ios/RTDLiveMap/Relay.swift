@@ -63,8 +63,10 @@ enum Relay {
                 return value
             }
             guard let key = text("id") else { continue }
+            let real = text("kind") == "alias" ? text("of") : nil
             result[key] = Route(label: text("shortName") ?? key, name: text("longName") ?? "",
-                                isRail: text("mode")?.lowercased() == "rail", colorKey: text("of") ?? key)
+                                isRail: text("mode")?.lowercased() == "rail", colorKey: text("of") ?? key,
+                                alias: real)
         }
         return result
     }
@@ -96,7 +98,8 @@ enum Relay {
                        delay: number(extra(21)) ?? carry?.delay,
                        uncertain: unknownTime || (extra(22) as? Bool ?? carry?.uncertain ?? false),
                        directionName: extra(13) as? String ?? carry?.directionName ?? "",
-                       freeRideTarget: extra(20) as? String ?? carry?.freeRideTarget ?? "")
+                       freeRideTarget: extra(20) as? String ?? carry?.freeRideTarget ?? "",
+                       garageName: extra(19) as? String ?? carry?.garageName ?? "")
     }
 
     // Like tripStopsFrom in public/relay.mjs: a stop needs only its sequence. Times are optional; so are the
@@ -118,18 +121,31 @@ enum Relay {
 
     // This nonisolated async entry point keeps decompression, JSON parsing and
     // fleet updates off the main actor. Each socket awaits it before reading again.
+    // Like classifyMessage in public/relay.mjs: junk is ignored, another schema version is an error the app
+    // cannot recover from, and a message of this schema in a shape that cannot be read is `malformed`.
     static func decode(_ bytes: Data, after previous: Fleet?) async throws -> Frame {
-        guard let m = try JSONSerialization.jsonObject(with: unpack(bytes)) as? Object
-        else { throw FeedError.invalid }
+        let unpacked: Data
+        do { unpacked = try unpack(bytes) } catch FeedError.invalid { return .ignore }
+        guard let m = (try? JSONSerialization.jsonObject(with: unpacked)) as? Object else { return .ignore }
         if m["type"] as? String == "trip", let trip = m["tripId"] as? String {
             let stops = (m["stops"] as? [Object])?.compactMap(arrival).sorted { $0.id < $1.id }
             return .trip(trip, stops)
         }
-        guard let version = integer(m["v"]) else { throw FeedError.invalid }
+        guard let version = integer(m["v"]) else { return .ignore }
         guard version == 2 else { throw FeedError.wrongVersion }
-        guard let seq = integer(m["seq"]), seq >= 0, seq < Int.max, number(m["at"]) != nil
-        else { throw FeedError.invalid }
-        switch m["kind"] as? String {
+        let kind = m["kind"] as? String
+        guard number(m["at"]) != nil else { throw FeedError.malformed(snapshot: kind == "snapshot") }
+        if kind == "tick" { return .tick(integer(m["seq"])) }
+        do {
+            return try state(m, kind: kind, after: previous)
+        } catch FeedError.invalid {
+            throw FeedError.malformed(snapshot: kind == "snapshot")
+        }
+    }
+
+    private static func state(_ m: Object, kind: String?, after previous: Fleet?) throws -> Frame {
+        guard let seq = integer(m["seq"]), seq >= 0, seq < Int.max else { throw FeedError.invalid }
+        switch kind {
         case "snapshot":
             guard let payload = m["vehicles"] as? Object, let at = number(payload["at"]),
                   let rows = payload["list"] as? [[Any]] else { throw FeedError.invalid }
@@ -140,8 +156,8 @@ enum Relay {
                 let item = try vehicle(row, unknownTime: uncertain.contains(key))
                 guard map.updateValue(item, forKey: key) == nil else { throw FeedError.invalid }
             }
-            return .fleet(Fleet(sequence: seq, sourceTime: at, vehicles: map,
-                                routes: readRoutes(m["routes"]) ?? previous?.routes ?? [:]))
+            return .snapshot(Fleet(sequence: seq, sourceTime: at, vehicles: map,
+                                   routes: readRoutes(m["routes"]) ?? previous?.routes ?? [:]))
         case "update":
             guard let previous, seq == previous.sequence + 1 else { throw FeedError.gap }
             guard let at = number(m["vehiclesAt"]), let changed = m["changed"] as? [[Any]],
@@ -160,10 +176,7 @@ enum Relay {
                 guard map[key] != nil else { throw FeedError.gap }
                 map[key]?.reported = stamp
             }
-            return .fleet(Fleet(sequence: seq, sourceTime: at, vehicles: map, routes: previous.routes))
-        case "tick":
-            guard previous?.sequence == seq else { throw FeedError.gap }
-            return .tick
+            return .update(Fleet(sequence: seq, sourceTime: at, vehicles: map, routes: previous.routes))
         default:
             return .ignore
         }

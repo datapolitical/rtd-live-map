@@ -62,6 +62,86 @@
 			isa = PBXBuildFile;
 			fileRef = 8D3B5E17A2C94F60B1E7D5A8;
 		};
+		1FA09A330A97AE5733250CF4 /* ArrivalFeed.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = B6DB327FA520EB13C12041A3;
+		};
+		BBD16E051879D51421CC1904 /* ArrivalLogic.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 6BDEE003B1D7BC55EFC65B71;
+		};
+		9072090F3DEAE979A5D1DB2B /* BadgeCombine.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = DBA7F381080094AB478BA41C;
+		};
+		8D265AE9006E61FD84AE4EC4 /* BrowseFind.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 98EBE580D587E7D45CB47DFC;
+		};
+		416F9BAFFF6EA8BF018B0271 /* BrowseModel.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 86E7D7B0F8D6948E4ADFE228;
+		};
+		E6C493CE0B7D8D362ADA1E63 /* BrowseScene.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 6AEF4B5DE3B241E4AD197A43;
+		};
+		5D2AF960F1A3965FA5AF7EF0 /* BrowseStations.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 3DC6C29055642931A4CFA52D;
+		};
+		8D45854DEBD5068DA24B2DD0 /* BrowseStops.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 5D0F7F785D31B19CBBE04D2A;
+		};
+		993BEF7B5E1D3CF124B515A9 /* FindLogic.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 1F7B3C29C1B1F0168CB84FE9;
+		};
+		FB843AB5A20A0586FE6FEB48 /* MapOverlays.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 7F1CD5E88E4DB8D69C231CD1;
+		};
+		8B3B64F5A818F7709BAB2A2A /* RelaySession.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 8529C0FFBDE11641C53CED3B;
+		};
+		25069D31852A219C04761279 /* SampleSite.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = A80A7F91AA7C6B31106A7464;
+		};
+		FCE84FD5062F6BBC8AE491FF /* Settings.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 42693D67FF8CB69556D9A9C9;
+		};
+		DFB241462C70A3FE6D42D39A /* SettingsSheet.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 9320E6A59792DE6FC6153368;
+		};
+		BF4049B01F3B7E6ADE8558FA /* SiteData.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 7C152C5B4B0AE4EFB08AF6FC;
+		};
+		9F12DE41ACC24798CB31ED10 /* StationLogic.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = B68EB27ADDD9ADEEE3F9685F;
+		};
+		81340B22AADEE870C2908898 /* StationViews.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = CFB2D2D7BA63484FE1465F5C;
+		};
+		826941F71D0144E72C32D781 /* StopCardView.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 924A9B4FE5ABDA9D3601477E;
+		};
+		7E4D4F3959F169F427B2D92A /* StopLogic.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 4EAB04646475A0EBD3651301;
+		};
+		1F0F2354EC108FADB9041FE3 /* ViewState.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 820E5795CF546EF93FDDB3CD;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -174,6 +254,126 @@
 			path = MapLogicTests.swift;
 			sourceTree = "<group>";
 		};
+		B6DB327FA520EB13C12041A3 /* ArrivalFeed.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ArrivalFeed.swift;
+			sourceTree = "<group>";
+		};
+		6BDEE003B1D7BC55EFC65B71 /* ArrivalLogic.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ArrivalLogic.swift;
+			sourceTree = "<group>";
+		};
+		DBA7F381080094AB478BA41C /* BadgeCombine.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BadgeCombine.swift;
+			sourceTree = "<group>";
+		};
+		98EBE580D587E7D45CB47DFC /* BrowseFind.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BrowseFind.swift;
+			sourceTree = "<group>";
+		};
+		86E7D7B0F8D6948E4ADFE228 /* BrowseModel.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BrowseModel.swift;
+			sourceTree = "<group>";
+		};
+		6AEF4B5DE3B241E4AD197A43 /* BrowseScene.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BrowseScene.swift;
+			sourceTree = "<group>";
+		};
+		3DC6C29055642931A4CFA52D /* BrowseStations.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BrowseStations.swift;
+			sourceTree = "<group>";
+		};
+		5D0F7F785D31B19CBBE04D2A /* BrowseStops.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BrowseStops.swift;
+			sourceTree = "<group>";
+		};
+		1F7B3C29C1B1F0168CB84FE9 /* FindLogic.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = FindLogic.swift;
+			sourceTree = "<group>";
+		};
+		7F1CD5E88E4DB8D69C231CD1 /* MapOverlays.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MapOverlays.swift;
+			sourceTree = "<group>";
+		};
+		8529C0FFBDE11641C53CED3B /* RelaySession.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RelaySession.swift;
+			sourceTree = "<group>";
+		};
+		A80A7F91AA7C6B31106A7464 /* SampleSite.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SampleSite.swift;
+			sourceTree = "<group>";
+		};
+		42693D67FF8CB69556D9A9C9 /* Settings.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Settings.swift;
+			sourceTree = "<group>";
+		};
+		9320E6A59792DE6FC6153368 /* SettingsSheet.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SettingsSheet.swift;
+			sourceTree = "<group>";
+		};
+		7C152C5B4B0AE4EFB08AF6FC /* SiteData.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SiteData.swift;
+			sourceTree = "<group>";
+		};
+		B68EB27ADDD9ADEEE3F9685F /* StationLogic.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = StationLogic.swift;
+			sourceTree = "<group>";
+		};
+		CFB2D2D7BA63484FE1465F5C /* StationViews.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = StationViews.swift;
+			sourceTree = "<group>";
+		};
+		924A9B4FE5ABDA9D3601477E /* StopCardView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = StopCardView.swift;
+			sourceTree = "<group>";
+		};
+		4EAB04646475A0EBD3651301 /* StopLogic.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = StopLogic.swift;
+			sourceTree = "<group>";
+		};
+		820E5795CF546EF93FDDB3CD /* ViewState.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ViewState.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -208,6 +408,26 @@
 				A772E188BC39EA5DEE98F253,
 				5A1C0E7D3B94F2680D17A5C3,
 				3E9F6A2B8D1C47E05B6A9D12,
+				B6DB327FA520EB13C12041A3,
+				6BDEE003B1D7BC55EFC65B71,
+				DBA7F381080094AB478BA41C,
+				98EBE580D587E7D45CB47DFC,
+				86E7D7B0F8D6948E4ADFE228,
+				6AEF4B5DE3B241E4AD197A43,
+				3DC6C29055642931A4CFA52D,
+				5D0F7F785D31B19CBBE04D2A,
+				1F7B3C29C1B1F0168CB84FE9,
+				7F1CD5E88E4DB8D69C231CD1,
+				8529C0FFBDE11641C53CED3B,
+				A80A7F91AA7C6B31106A7464,
+				42693D67FF8CB69556D9A9C9,
+				9320E6A59792DE6FC6153368,
+				7C152C5B4B0AE4EFB08AF6FC,
+				B68EB27ADDD9ADEEE3F9685F,
+				CFB2D2D7BA63484FE1465F5C,
+				924A9B4FE5ABDA9D3601477E,
+				4EAB04646475A0EBD3651301,
+				820E5795CF546EF93FDDB3CD,
 			);
 			path = RTDLiveMap;
 			sourceTree = "<group>";
@@ -349,6 +569,26 @@
 				FD6D32020EAAF495FCC17F20,
 				7B2D1F8E4C05A39162E8B4D7,
 				C4A70B5E19D8362F7E0A1B93,
+				1FA09A330A97AE5733250CF4,
+				BBD16E051879D51421CC1904,
+				9072090F3DEAE979A5D1DB2B,
+				8D265AE9006E61FD84AE4EC4,
+				416F9BAFFF6EA8BF018B0271,
+				E6C493CE0B7D8D362ADA1E63,
+				5D2AF960F1A3965FA5AF7EF0,
+				8D45854DEBD5068DA24B2DD0,
+				993BEF7B5E1D3CF124B515A9,
+				FB843AB5A20A0586FE6FEB48,
+				8B3B64F5A818F7709BAB2A2A,
+				25069D31852A219C04761279,
+				FCE84FD5062F6BBC8AE491FF,
+				DFB241462C70A3FE6D42D39A,
+				BF4049B01F3B7E6ADE8558FA,
+				9F12DE41ACC24798CB31ED10,
+				81340B22AADEE870C2908898,
+				826941F71D0144E72C32D781,
+				7E4D4F3959F169F427B2D92A,
+				1F0F2354EC108FADB9041FE3,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

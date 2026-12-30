@@ -1,9 +1,14 @@
 import SwiftUI
 import MapKit
 
-struct Paint {
+struct Paint: Equatable {
     let fill: UIColor
     let ink: UIColor
+
+    init(fill: UIColor, ink: UIColor) {
+        self.fill = fill
+        self.ink = ink
+    }
 
     private static let table: [String: [String]] = {
         guard let url = Bundle.main.url(forResource: "RouteColors", withExtension: "json"),
@@ -12,6 +17,9 @@ struct Paint {
         else { return [:] }
         return result
     }()
+
+    // Every route the colour table knows, for the search's list of routes with nothing out now.
+    static var knownKeys: [String] { table.keys.sorted() }
 
     static func color(_ hex: String) -> UIColor {
         let rgb = Int(hex, radix: 16) ?? 0
@@ -40,10 +48,19 @@ private enum Palette {
     static let freeUnknown = Paint.color("6F6C66")
 }
 
+// How a badge shows when it is combined with others that lie on top of it.
+private enum Fold: Equatable {
+    case none
+    case member    // drawn by another badge
+    case leader(label: String, colorKey: String?, guessed: Bool, count: Int)
+}
+
 private final class Pin: NSObject, MKAnnotation {
     @objc dynamic var coordinate: CLLocationCoordinate2D
     var vehicle: Vehicle
     var route: Route
+    var sign: MinutesSign?
+    var fold = Fold.none
 
     init(_ vehicle: Vehicle, _ route: Route) {
         self.vehicle = vehicle
@@ -69,8 +86,51 @@ private final class StopPin: NSObject, MKAnnotation {
 private struct Appearance: Equatable {
     let look: MarkerLook
     let label: String
-    let colorKey: String
+    let paint: Paint
     let selected: Bool
+    let sign: MinutesSign?
+}
+
+// The size of a badge, shared by drawing and by combining overlapping ones.
+private struct BadgeMetrics {
+    let font: UIFont
+    let width: CGFloat       // the pill, with the minutes' sign when there is one
+    let height: CGFloat
+    let signWidth: CGFloat
+    let scale: CGFloat
+
+    static func signFonts() -> (big: UIFont, small: UIFont, now: UIFont) {
+        (.systemFont(ofSize: 11, weight: .bold), .systemFont(ofSize: 8, weight: .bold), .systemFont(ofSize: 9.5, weight: .bold))
+    }
+
+    static func signText(_ sign: MinutesSign) -> NSAttributedString {
+        let fonts = signFonts()
+        if sign.label == "now" {
+            return NSAttributedString(string: "now", attributes: [.font: fonts.now, .foregroundColor: MapInk.ink])
+        }
+        let text = NSMutableAttributedString(string: String(sign.label.dropLast()),
+                                             attributes: [.font: fonts.big, .foregroundColor: MapInk.gold])
+        text.append(NSAttributedString(string: "m", attributes: [.font: fonts.small, .foregroundColor: MapInk.gold]))
+        return text
+    }
+
+    static func make(_ kind: MarkerKind, label: String, sign: MinutesSign?) -> BadgeMetrics {
+        let font = UIFontMetrics(forTextStyle: .caption1)
+            .scaledFont(for: UIFont.systemFont(ofSize: 12.5, weight: .bold), maximumPointSize: 19)
+        switch kind {
+        case .badge:
+            let h = max(24, ceil(font.lineHeight) + 8)
+            let text = ceil((label as NSString).size(withAttributes: [.font: font]).width)
+            let base = min(112, max(h, text + 16))
+            var extra: CGFloat = 0
+            if let sign { extra = ceil(signText(sign).size().width) + 10 }
+            return BadgeMetrics(font: font, width: base + extra, height: h, signWidth: extra, scale: 1)
+        case .dot:
+            return BadgeMetrics(font: font, width: 25 * 0.7, height: 22 * 0.7, signWidth: 0, scale: 0.7)
+        case .freeRide:
+            return BadgeMetrics(font: font, width: 14, height: 14, signWidth: 0, scale: 1)
+        }
+    }
 }
 
 // One vehicle: a route badge with a pointer toward its direction of travel, the FreeRide circle, or a small
@@ -80,6 +140,7 @@ private final class BadgeView: MKAnnotationView {
     private var appearance: Appearance?
     private var pill = CGRect.zero
     private var scale: CGFloat = 1
+    private var signWidth: CGFloat = 0
     private var font = UIFont.systemFont(ofSize: 12.5, weight: .bold)
     private(set) var tapArea = CGRect.zero
 
@@ -105,6 +166,8 @@ private final class BadgeView: MKAnnotationView {
         appearance = nil
         activate = nil
         alpha = 1
+        isHidden = false
+        centerOffset = .zero
     }
 
     // VoiceOver's double tap: pick this vehicle without a touch.
@@ -113,12 +176,13 @@ private final class BadgeView: MKAnnotationView {
         return activate != nil
     }
 
-    func configure(look: MarkerLook, label: String, colorKey: String, selected: Bool,
+    func configure(look: MarkerLook, label: String, paint: Paint, selected: Bool, sign: MinutesSign?,
                    priority: Float, accessibility: String) {
         zPriority = MKAnnotationViewZPriority(rawValue: priority)
         alpha = look.light == .faded && !selected ? Marker.fadedAlpha : 1
         accessibilityLabel = accessibility
-        let next = Appearance(look: look, label: label, colorKey: colorKey, selected: selected)
+        let next = Appearance(look: look, label: label, paint: paint, selected: selected,
+                              sign: look.kind == .badge ? sign : nil)
         if next == appearance { return }
         appearance = next
         layoutShape(next)
@@ -126,28 +190,18 @@ private final class BadgeView: MKAnnotationView {
     }
 
     private func layoutShape(_ item: Appearance) {
-        font = UIFontMetrics(forTextStyle: .caption1)
-            .scaledFont(for: UIFont.systemFont(ofSize: 12.5, weight: .bold), maximumPointSize: 19)
-        var w: CGFloat
-        var h: CGFloat
-        scale = 1
-        switch item.look.kind {
-        case .badge:
-            h = max(24, ceil(font.lineHeight) + 8)
-            let text = ceil((item.label as NSString).size(withAttributes: [.font: font]).width)
-            w = min(84, max(h, text + 16))
-        case .dot:
-            scale = 0.7
-            w = 25 * 0.7
-            h = 22 * 0.7
-        case .freeRide:
-            w = 14
-            h = 14
-        }
+        let m = BadgeMetrics.make(item.look.kind, label: item.label, sign: item.sign)
+        font = m.font
+        scale = m.scale
+        signWidth = m.signWidth
+        let w = m.width
+        let h = m.height
         let room: CGFloat = 26
         let size = CGSize(width: max(44, w + 2 * room), height: max(44, h + 2 * room))
         bounds = CGRect(origin: .zero, size: size)
         pill = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+        // The minutes grow the badge to the right only: the badge's own part stays on the vehicle.
+        centerOffset = CGPoint(x: signWidth / 2, y: 0)
         var area = pill.insetBy(dx: -5, dy: -5)
         if let direction = item.look.direction {
             let tip = pointer(direction).outer[1]
@@ -196,6 +250,20 @@ private final class BadgeView: MKAnnotationView {
         path.stroke()
     }
 
+    // The minutes at the badge's right end: a dark panel with gold figures, or solid gold with dark "now"
+    // (app.css .vehicle-arrival).
+    private func drawSign(_ sign: MinutesSign) {
+        let area = CGRect(x: pill.maxX - signWidth, y: pill.minY, width: signWidth, height: pill.height)
+        let panel = CGRect(x: area.minX + 3.6, y: area.minY + 3, width: area.width - 3.6 - 3, height: area.height - 6)
+        let shape = UIBezierPath(roundedRect: panel, byRoundingCorners: [.topRight, .bottomRight],
+                                 cornerRadii: CGSize(width: 7.2, height: 7.2))
+        (sign.label == "now" ? MapInk.gold : MapInk.ink).setFill()
+        shape.fill()
+        let text = BadgeMetrics.signText(sign)
+        let size = text.size()
+        text.draw(at: CGPoint(x: panel.midX - size.width / 2, y: panel.midY - size.height / 2))
+    }
+
     override func draw(_ rect: CGRect) {
         guard let item = appearance, let ctx = UIGraphicsGetCurrentContext() else { return }
         let look = item.look
@@ -205,6 +273,9 @@ private final class BadgeView: MKAnnotationView {
         }
         if look.guessed {
             if item.selected { band(4, 6, Palette.guess) } else { band(0, 2, Palette.guess) }
+        }
+        if let sign = item.sign, sign.soon, look.kind == .badge {
+            band(item.selected ? 6 : 2, item.selected ? 9 : 5, MapInk.gold.withAlphaComponent(0.55))
         }
         let dim = look.position != .current && !item.selected
         if dim {
@@ -241,7 +312,7 @@ private final class BadgeView: MKAnnotationView {
                 UIColor.white.setFill()
                 polygon(triangle.inner).fill()
             }
-            let paint = Paint(look.kind == .dot ? "" : item.colorKey)
+            let paint = look.kind == .dot ? Paint("") : item.paint
             ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: shadow)
             paint.fill.setFill()
             UIBezierPath(roundedRect: pill, cornerRadius: radius).fill()
@@ -257,8 +328,9 @@ private final class BadgeView: MKAnnotationView {
                 style.lineBreakMode = .byClipping
                 let line = ceil(font.lineHeight)
                 (item.label as NSString).draw(
-                    in: CGRect(x: pill.minX + 2, y: pill.midY - line / 2, width: pill.width - 4, height: line),
+                    in: CGRect(x: pill.minX + 2, y: pill.midY - line / 2, width: pill.width - signWidth - 4, height: line),
                     withAttributes: [.font: font, .foregroundColor: paint.ink, .paragraphStyle: style])
+                if let sign = item.sign, signWidth > 0 { drawSign(sign) }
             }
         }
         if dim { ctx.endTransparencyLayer() }
@@ -339,7 +411,7 @@ private final class TransitMKMapView: MKMapView {
 }
 
 struct TransitMap: UIViewRepresentable {
-    let vehicles: [Vehicle]
+    let scene: MapScene
     let routes: [String: Route]
     let selection: String?
     let selectedLine: String
@@ -352,8 +424,11 @@ struct TransitMap: UIViewRepresentable {
     let example: Bool
     let pick: (String) -> Void
     let pickStop: (Int) -> Void
+    let pickHub: (String) -> Void
     let dismiss: () -> Void
     let riderMoved: () -> Void
+    let viewChanged: (ViewInfo) -> Void
+    let riderFixed: (RiderFix?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -368,6 +443,8 @@ struct TransitMap: UIViewRepresentable {
         map.isRotateEnabled = false
         map.register(BadgeView.self, forAnnotationViewWithReuseIdentifier: "vehicle")
         map.register(StopDotView.self, forAnnotationViewWithReuseIdentifier: "stop")
+        map.register(CountView.self, forAnnotationViewWithReuseIdentifier: "count")
+        map.register(FoundView.self, forAnnotationViewWithReuseIdentifier: "found")
         var region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 39.7455, longitude: -104.9926),
                                         latitudinalMeters: 3300, longitudinalMeters: 2100)
         if !example, let saved = UserDefaults.standard.array(forKey: "lastRegion") as? [Double],
@@ -377,6 +454,13 @@ struct TransitMap: UIViewRepresentable {
                 region = MKCoordinateRegion(center: point, span: MKCoordinateSpan(latitudeDelta: saved[2], longitudeDelta: saved[3]))
             }
         }
+        #if DEBUG
+        // The screenshots of the minutes on the buses start close in on Colfax.
+        if SampleSite.flag("-SampleStreet") {
+            region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 39.7404, longitude: -104.9972),
+                                        latitudinalMeters: 1500, longitudinalMeters: 700)
+        }
+        #endif
         map.setRegion(region, animated: false)
 
         // Taps are read here, not through MapKit's selection, so a tap can step through a pile of vehicles
@@ -394,6 +478,7 @@ struct TransitMap: UIViewRepresentable {
         map.laidOut = { [weak coordinator, weak map] in
             guard let coordinator, let map else { return }
             coordinator.keepSelectedInView(map, animated: false)
+            coordinator.reportView(map)
         }
         return map
     }
@@ -402,7 +487,10 @@ struct TransitMap: UIViewRepresentable {
         let delegate = context.coordinator
         delegate.parent = self
         delegate.following = following
-        if map.showsUserLocation != showLocation { map.showsUserLocation = showLocation }
+        if map.showsUserLocation != showLocation {
+            map.showsUserLocation = showLocation
+            if !showLocation { delegate.riderGone() }
+        }
         delegate.sync(map)
         if let command, delegate.handled != command.token {
             delegate.handled = command.token
@@ -418,6 +506,10 @@ struct TransitMap: UIViewRepresentable {
         var following = false
         private var pins: [String: Pin] = [:]
         private var stopPins: [StopPin] = []
+        private var counts: [String: CountPin] = [:]
+        private var found: FoundPin?
+        private var outlines: [HubPolygon] = []
+        private var routeLines: [String: RoutePolyline] = [:]
         private var line: MKPolyline?
         private var lineColor = UIColor.systemBlue
         private var tripKey = ""
@@ -426,47 +518,90 @@ struct TransitMap: UIViewRepresentable {
         private var lastTap: (point: CGPoint, time: TimeInterval)?
         private var pendingDismiss: DispatchWorkItem?
         private var holdFollowUntil: TimeInterval = 0
+        private var reported: ViewInfo?
+        private var combinePending = false
 
         init(_ parent: TransitMap) { self.parent = parent }
 
         // MARK: Pins
 
         func sync(_ map: MKMapView) {
-            let keep = Set(parent.vehicles.map(\.id))
+            let scene = parent.scene
+            let keep = Set(scene.vehicles.map(\.id))
             let removedIDs = pins.keys.filter { !keep.contains($0) }
             let removed = removedIDs.compactMap { pins.removeValue(forKey: $0) }
             if !removed.isEmpty { map.removeAnnotations(removed) }
             var added = [Pin]()
-            for vehicle in parent.vehicles {
+            for vehicle in scene.vehicles {
                 let id = vehicle.line
                 let line = parent.routes[id] ?? Route(label: id.isEmpty ? "?" : id, name: "", isRail: false, colorKey: id)
+                let sign = scene.signs[vehicle.id]
                 if let pin = pins[vehicle.id] {
                     pin.vehicle = vehicle
                     pin.route = line
+                    pin.sign = sign
                     if pin.coordinate.latitude != vehicle.latitude || pin.coordinate.longitude != vehicle.longitude {
                         pin.coordinate = vehicle.coordinate
                     }
                     if let badge = map.view(for: pin) as? BadgeView { configure(badge, pin) }
                 } else {
                     let pin = Pin(vehicle, line)
+                    pin.sign = sign
                     pins[vehicle.id] = pin
                     added.append(pin)
                 }
             }
             if !added.isEmpty { map.addAnnotations(added) }
             syncTrip(map)
+            syncOverlays(map)
+            scheduleCombine(map)
+        }
+
+        private static func delayPaint(_ band: DelayBand?) -> Paint {
+            switch band {
+            case .ontime: return Paint(fill: Paint.color("3FB27F"), ink: Paint.color("04140D"))
+            case .late: return Paint(fill: Paint.color("E5534B"), ink: Paint.color("FFFFFF"))
+            case .early: return Paint(fill: Paint.color("4A9EFF"), ink: Paint.color("04101F"))
+            case nil: return Paint(fill: Paint.color("4A443D"), ink: Paint.color("CFC6B8"))
+            }
         }
 
         private func configure(_ badge: BadgeView, _ pin: Pin) {
             let vehicle = pin.vehicle
             let selected = parent.selection == vehicle.id
-            let look = Marker.look(vehicle, at: parent.now, selectedLine: parent.selectedLine)
+            var look = Marker.look(vehicle, at: parent.now, selectedLine: parent.selectedLine)
+            var label = pin.route.label
+            var paint = Paint(pin.route.colorKey)
+            var sign = pin.sign
+            var speech = Self.speech(pin, look)
+            // Colour by delay: a badge with a route is green, red or blue; one with no delay known is dim.
+            if parent.scene.colourByDelay, look.kind == .badge, !vehicle.line.isEmpty {
+                paint = Self.delayPaint(vehicle.delayBand)
+                if let text = vehicle.delayText { speech += ", \(text.lowercased())" }
+            }
+            switch pin.fold {
+            case .member:
+                badge.isHidden = true
+                return
+            case .leader(let text, let key, let guessed, let count):
+                label = text
+                paint = key.map { Paint($0) } ?? Paint(fill: Paint.color("2B2724"), ink: Paint.color("F5EFE6"))
+                look = MarkerLook(kind: .badge, guessed: guessed, direction: look.direction, position: look.position,
+                                  light: look.light)
+                sign = nil
+                speech = "\(count) vehicles here: \(text)"
+            case .none:
+                break
+            }
+            if let sign { speech += ", due in \(sign.label == "now" ? "less than a minute" : sign.label.replacingOccurrences(of: "m", with: " minutes"))" }
+            badge.isHidden = false
             let south = Float(min(max((40.2 - vehicle.latitude) / 0.8, 0), 1))
             // Like the web: further south on top, a vehicle with no route under every one that has a route,
             // the selected one over all.
-            let priority: Float = selected ? 1000 : (look.kind == .dot ? 10 + south * 280 : 310 + south * 480)
-            badge.configure(look: look, label: pin.route.label, colorKey: pin.route.colorKey, selected: selected,
-                            priority: priority, accessibility: Self.speech(pin, look))
+            var priority: Float = selected ? 1000 : (look.kind == .dot ? 10 + south * 280 : 310 + south * 480)
+            if case .leader = pin.fold { priority = 900 }
+            badge.configure(look: look, label: label, paint: paint, selected: selected, sign: sign,
+                            priority: priority, accessibility: speech)
             let id = vehicle.id
             badge.activate = { [weak self] in self?.parent.pick(id) }
         }
@@ -496,6 +631,108 @@ struct TransitMap: UIViewRepresentable {
             return text
         }
 
+        // MARK: Badges that lie on top of each other
+
+        private func scheduleCombine(_ map: MKMapView) {
+            if combinePending { return }
+            combinePending = true
+            DispatchQueue.main.async { [weak self, weak map] in
+                guard let self, let map else { return }
+                self.combinePending = false
+                self.combine(map)
+            }
+        }
+
+        // map.js layOutMarkerBadges: with the setting on, badges that overlap fold into one.
+        private func combine(_ map: MKMapView) {
+            var next: [String: Fold] = [:]
+            if parent.scene.combineBadges, map.bounds.width > 0 {
+                var items: [BadgeCombine.Item] = []
+                let area = map.bounds.insetBy(dx: -80, dy: -80)
+                for (id, pin) in pins {
+                    guard map.view(for: pin) is BadgeView else { continue }
+                    let point = map.convert(pin.coordinate, toPointTo: map)
+                    guard area.contains(point) else { continue }
+                    let look = Marker.look(pin.vehicle, at: parent.now, selectedLine: parent.selectedLine)
+                    let size = BadgeMetrics.make(look.kind, label: pin.route.label, sign: pin.sign)
+                    var pointer = look.direction != nil
+                    if case .freeRide = look.kind { pointer = false }
+                    items.append(BadgeCombine.Item(
+                        id: id, key: "\(pin.route.label)|\(id)", x: point.x + size.signWidth / 2, y: point.y,
+                        halfWidth: size.width / 2, halfHeight: size.height / 2,
+                        pointerAcross: look.direction == .east || look.direction == .west, pointer: pointer,
+                        route: pin.vehicle.line.isEmpty ? "" : pin.route.label, colorKey: pin.route.colorKey,
+                        guessed: look.guessed, selected: id == parent.selection))
+                }
+                for group in BadgeCombine.fold(items) {
+                    next[group.leader] = .leader(label: group.label, colorKey: group.colorKey, guessed: group.guessed,
+                                                 count: group.members.count)
+                    for member in group.members.dropFirst() { next[member] = .member }
+                }
+            }
+            for (id, pin) in pins {
+                let fold = next[id] ?? .none
+                if pin.fold == fold { continue }
+                pin.fold = fold
+                if let badge = map.view(for: pin) as? BadgeView { configure(badge, pin) }
+            }
+        }
+
+        // MARK: Stations, counts, the route shown, the found stop
+
+        private func syncOverlays(_ map: MKMapView) {
+            let scene = parent.scene
+            if outlines.map(\.hubId) != scene.outlines.map(\.id) {
+                map.removeOverlays(outlines)
+                outlines = scene.outlines.map { outline in
+                    var points = outline.points
+                    let polygon = HubPolygon(coordinates: &points, count: points.count)
+                    polygon.hubId = outline.id
+                    return polygon
+                }
+                map.addOverlays(outlines, level: .aboveRoads)
+            }
+
+            var wanted: [String: RouteLine] = [:]
+            for item in scene.lines where item.key != scene.hiddenLine { wanted[item.key] = item }
+            for (key, polyline) in routeLines where wanted[key]?.colorKey != polyline.colorKey || wanted[key] == nil {
+                map.removeOverlay(polyline)
+                routeLines[key] = nil
+            }
+            for (key, item) in wanted where routeLines[key] == nil {
+                var points = item.points
+                let polyline = RoutePolyline(coordinates: &points, count: points.count)
+                polyline.key = key
+                polyline.colorKey = item.colorKey
+                routeLines[key] = polyline
+                map.addOverlay(polyline, level: .aboveRoads)
+            }
+
+            let keepCounts = Set(scene.counts.map(\.id))
+            for id in counts.keys where !keepCounts.contains(id) {
+                if let pin = counts.removeValue(forKey: id) { map.removeAnnotation(pin) }
+            }
+            for marker in scene.counts {
+                if let pin = counts[marker.id] {
+                    pin.marker = marker
+                    if pin.coordinate.latitude != marker.latitude || pin.coordinate.longitude != marker.longitude {
+                        pin.coordinate = marker.coordinate
+                    }
+                    if let view = map.view(for: pin) as? CountView { view.configure(marker) }
+                } else {
+                    let pin = CountPin(marker)
+                    counts[marker.id] = pin
+                    map.addAnnotation(pin)
+                }
+            }
+
+            if found?.place != scene.foundStop {
+                if let found { map.removeAnnotation(found) }
+                found = scene.foundStop.map(FoundPin.init)
+                if let found { map.addAnnotation(found) }
+            }
+        }
+
         // MARK: The selected trip's stops and line
 
         private func syncTrip(_ map: MKMapView) {
@@ -514,7 +751,9 @@ struct TransitMap: UIViewRepresentable {
             lineColor = colour
             var path = all.path
             if path.count > 1 {
-                let polyline = MKPolyline(coordinates: &path, count: path.count)
+                let polyline = RoutePolyline(coordinates: &path, count: path.count)
+                polyline.key = "card"
+                polyline.colorKey = pin.route.colorKey
                 line = polyline
                 map.addOverlay(polyline, level: .aboveRoads)
             }
@@ -526,9 +765,19 @@ struct TransitMap: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let polygon = overlay as? HubPolygon {
+                // The stations' outline: dashed orange (map.js hub catchment).
+                let renderer = MKPolygonRenderer(polygon: polygon)
+                renderer.strokeColor = MapInk.hub
+                renderer.fillColor = MapInk.hub.withAlphaComponent(0.06)
+                renderer.lineWidth = 4
+                renderer.lineDashPattern = [10, 7]
+                return renderer
+            }
             guard let polyline = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
             let renderer = MKPolylineRenderer(polyline: polyline)
-            renderer.strokeColor = lineColor.withAlphaComponent(0.8)
+            let key = (polyline as? RoutePolyline)?.colorKey
+            renderer.strokeColor = (key.map { Paint($0).fill } ?? lineColor).withAlphaComponent(0.8)
             renderer.lineWidth = 5
             renderer.lineCap = .round
             renderer.lineJoin = .round
@@ -547,12 +796,56 @@ struct TransitMap: UIViewRepresentable {
                               title: "\(stop.stop.stop)" + (stop.stop.time.map { " · " + DenverClock.string($0) } ?? ""))
                 return dot
             }
+            if let pin = annotation as? CountPin {
+                let view = map.dequeueReusableAnnotationView(withIdentifier: "count", for: pin) as! CountView
+                view.configure(pin.marker)
+                return view
+            }
+            if let pin = annotation as? FoundPin {
+                let view = map.dequeueReusableAnnotationView(withIdentifier: "found", for: pin) as! FoundView
+                view.configure(pin.place)
+                return view
+            }
             return nil
+        }
+
+        func mapView(_ map: MKMapView, didAdd views: [MKAnnotationView]) {
+            if views.contains(where: { $0 is BadgeView }) { scheduleCombine(map) }
         }
 
         // Selection is handled by the tap recognizer; MapKit's own is cancelled.
         func mapView(_ map: MKMapView, didSelect view: MKAnnotationView) {
             if let annotation = view.annotation { map.deselectAnnotation(annotation, animated: false) }
+        }
+
+        // MARK: The map reports itself
+
+        // The edges of what is on screen and how close in it is, for the stations, the minutes and the search.
+        func reportView(_ map: MKMapView) {
+            guard map.bounds.width > 0, map.bounds.height > 0 else { return }
+            let rect = map.visibleMapRect
+            let northWest = MKMapPoint(x: rect.minX, y: rect.minY).coordinate
+            let southEast = MKMapPoint(x: rect.maxX, y: rect.maxY).coordinate
+            let info = ViewInfo(south: southEast.latitude, north: northWest.latitude, west: northWest.longitude,
+                                east: southEast.longitude, metresPerPoint: metersPerPoint(map))
+            guard info != reported else { return }
+            reported = info
+            let report = parent.viewChanged
+            DispatchQueue.main.async { report(info) }
+        }
+
+        func mapView(_ map: MKMapView, didUpdate userLocation: MKUserLocation) {
+            guard let place = userLocation.location, place.horizontalAccuracy >= 0 else { return }
+            func round5(_ value: Double) -> Double { (value * 100_000).rounded() / 100_000 }
+            let fix = RiderFix(latitude: round5(place.coordinate.latitude), longitude: round5(place.coordinate.longitude),
+                               accuracy: place.horizontalAccuracy.rounded())
+            let report = parent.riderFixed
+            DispatchQueue.main.async { report(fix) }
+        }
+
+        func riderGone() {
+            let report = parent.riderFixed
+            DispatchQueue.main.async { report(nil) }
         }
 
         // MARK: Gestures
@@ -595,6 +888,10 @@ struct TransitMap: UIViewRepresentable {
                 }
                 return
             }
+            if let hub = hubNear(point, in: map) {
+                parent.pickHub(hub)
+                return
+            }
             if let stop = stopNear(point, in: map) {
                 parent.pickStop(stop)
                 return
@@ -607,6 +904,15 @@ struct TransitMap: UIViewRepresentable {
             }
             pendingDismiss = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+        }
+
+        // A station's count under the finger (the yard's count does nothing).
+        private func hubNear(_ point: CGPoint, in map: MKMapView) -> String? {
+            for (id, pin) in counts where pin.marker.kind == .hub {
+                guard let view = map.view(for: pin) as? CountView else { continue }
+                if view.convert(view.tapArea, to: map).contains(point) { return id }
+            }
+            return nil
         }
 
         // Every vehicle whose badge is under the finger, nearest first. A tap that misses all of them counts for
@@ -692,6 +998,37 @@ struct TransitMap: UIViewRepresentable {
             move(map, to: point, street: true, animated: animated)
         }
 
+        // A stop found by the search: zoom 16 at least (about 1.8 m to a point), the stop a sixth of the screen above the
+        // middle so the card at the bottom does not cover it (map.js showFoundStop).
+        private func showFound(_ point: CLLocationCoordinate2D, in map: MKMapView, animated: Bool) {
+            guard map.bounds.width > 0 else { return }
+            let closest = Framing.streetMetersPerPoint / 2
+            let scale = min(metersPerPoint(map), closest)
+            let drop = Double(map.bounds.height) / 6 * scale / 111_320
+            let centre = CLLocationCoordinate2D(latitude: point.latitude - drop, longitude: point.longitude)
+            map.setRegion(MKCoordinateRegion(center: centre, latitudinalMeters: scale * Double(map.bounds.height),
+                                             longitudinalMeters: scale * Double(map.bounds.width)), animated: animated)
+            holdFollowUntil = ProcessInfo.processInfo.systemUptime + 0.7
+        }
+
+        // A route's vehicles all in view, but no closer than zoom 14: one bus alone must not zoom to street level.
+        private func showRoute(_ points: [CLLocationCoordinate2D], in map: MKMapView, animated: Bool) {
+            guard map.bounds.width > 0, !points.isEmpty else { return }
+            var rect = MKMapRect.null
+            for point in points {
+                rect = rect.union(MKMapRect(origin: MKMapPoint(point), size: MKMapSize(width: 100, height: 100)))
+            }
+            let pad = UIEdgeInsets(top: 115, left: 42, bottom: 45, right: 42)
+            let usableWidth = max(100, Double(map.bounds.width) - Double(pad.left + pad.right))
+            let usableHeight = max(100, Double(map.bounds.height) - Double(pad.top + pad.bottom))
+            let perMapPoint = MKMetersPerMapPointAtLatitude(MKMapPoint(x: rect.midX, y: rect.midY).coordinate.latitude)
+            let closest = Framing.streetMetersPerPoint * 2   // zoom 14
+            let width = max(rect.size.width, closest * usableWidth / perMapPoint)
+            let height = max(rect.size.height, closest * usableHeight / perMapPoint)
+            let wanted = MKMapRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height)
+            map.setVisibleMapRect(wanted, edgePadding: pad, animated: animated)
+        }
+
         func run(_ command: MapCommand, in map: MKMapView) {
             guard let first = command.points.first else { return }
             let animated = !UIAccessibility.isReduceMotionEnabled
@@ -702,6 +1039,14 @@ struct TransitMap: UIViewRepresentable {
                 move(map, to: first, street: true, animated: animated)
             case .stop:
                 focusStop(first, in: map, animated: animated)
+            case .found:
+                showFound(first, in: map, animated: animated)
+            case .route:
+                showRoute(command.points, in: map, animated: animated)
+            case .region:
+                guard command.points.count == 2 else { return }
+                let span = MKCoordinateSpan(latitudeDelta: command.points[1].latitude, longitudeDelta: command.points[1].longitude)
+                map.setRegion(MKCoordinateRegion(center: first, span: span), animated: animated)
             case .fit:
                 if command.points.count == 1 {
                     move(map, to: first, street: true, animated: animated)
@@ -717,6 +1062,8 @@ struct TransitMap: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, regionDidChangeAnimated animated: Bool) {
+            reportView(map)
+            scheduleCombine(map)
             guard !parent.example else { return }
             let region = map.region
             UserDefaults.standard.set([region.center.latitude, region.center.longitude,

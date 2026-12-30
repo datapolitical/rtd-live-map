@@ -35,6 +35,22 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The Debug app and the tests compile without waiting for a simulator: the sample-data code and the unit tests are
+  # Debug-only, so the device build below never sees them.
+  compile-debug:
+    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'ios/live-map' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compile the Debug app and the tests
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/debug.XXXXXXXX")
+          xcodebuild -project ios/RTDLiveMap.xcodeproj -scheme RTDLiveMap -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/build" \
+            CODE_SIGNING_ALLOWED=NO build-for-testing
+
   # A device build can run even when the simulator pool is busy. Signing stays local.
   iphone-package:
     if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'ios/live-map' && github.event.pull_request.head.repo.full_name == github.repository)

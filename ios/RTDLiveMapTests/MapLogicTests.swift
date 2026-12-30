@@ -294,7 +294,7 @@ final class MapLogicTests: XCTestCase {
         let now = 1_800_000_000.0
         let fleet = SampleFleet.fleet(now: now)
         XCTAssertGreaterThanOrEqual(fleet.vehicles.count, 38)
-        XCTAssertEqual(fleet.inService.count, fleet.vehicles.count - 1)   // one is parked at a garage
+        XCTAssertEqual(fleet.inService.count, fleet.vehicles.count - 4)   // one parked at a garage, three in Platte's yard
         let looks = fleet.inService.map { Marker.look($0, at: now, selectedLine: "") }
         XCTAssertTrue(looks.contains { $0.kind == .freeRide(.union) && !$0.guessed })
         XCTAssertTrue(looks.contains { $0.kind == .freeRide(.civic) && !$0.guessed })
