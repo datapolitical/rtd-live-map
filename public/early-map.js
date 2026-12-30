@@ -129,17 +129,27 @@ window.__rtdTiles = function (L, map) {
   var checkedAt = 0, checking = false;
   var layer17 = null; // the zoom 17 layer, when the deploy has the packed tiles (set below)
   // The same tile set can fail too: the phone was asleep or offline when the tiles were asked for. Leaflet never asks for a failed
-  // tile again until the map moves, so an open page stayed empty until it was reloaded. A tile that failed is remembered; once
-  // /tile-version.txt answers again the tiles are drawn again (a few tries, and again each time the phone wakes or comes back online).
-  var failed = false, tries = 0, retryTimer = 0;
+  // tile again until the map moves, so an open page stayed empty until it was reloaded. The tiles that failed are remembered (by
+  // address); once /tile-version.txt answers again only those are asked for again, the tiles that loaded stay as they are (a few
+  // tries, and again each time the phone wakes or comes back online; the count starts over once a retried tile has loaded).
+  var failedTiles = {}, failedCount = 0, retried = {}, tries = 0, retryTimer = 0;
+  function tileKey(c) { return c.x + ":" + c.y + ":" + c.z; }
   function retrySoon(ms) {
-    if (!failed || retryTimer || tries >= 8) return;
-    tries++;
-    retryTimer = setTimeout(function () { retryTimer = 0; if (failed) heal(); }, ms);
+    if (!failedCount || retryTimer || tries >= 8) return;
+    retryTimer = setTimeout(function () { retryTimer = 0; if (failedCount) heal(); }, ms);
+  }
+  // Takes each failed tile that is still in the layer out of it, then lets the layer ask for what is missing (a failed tile counts as
+  // loaded for Leaflet, so asking alone would not repeat it). A tile that is no longer in the layer is dropped from the list.
+  function redrawFailed() {
+    var keys = Object.keys(failedTiles), removed = 0;
+    failedTiles = {}; failedCount = 0;
+    if (!layer._tiles || !layer._removeTile || !layer._update) return layer.redraw();
+    keys.forEach(function (k) { if (layer._tiles[k]) { layer._removeTile(k); retried[k] = 1; removed++; } });
+    if (removed) layer._update();
   }
   function heal() {
     var now = Date.now();
-    if (checking) return;
+    if (checking) return retrySoon(10100); // the answer in flight may not cover a tile that fails just after it
     if (now - checkedAt < 10000) return retrySoon(10100 - (now - checkedAt));
     checking = true; checkedAt = now;
     fetch("/tile-version.txt", { cache: "no-store" }).then(function (r) {
@@ -148,17 +158,21 @@ window.__rtdTiles = function (L, map) {
     }).then(function (text) {
       var current = text.trim();
       if (!/^[0-9a-f]{6,64}$/.test(current)) return;
-      var changed = current !== version;
-      if (!changed && (!failed || tries >= 8)) return;
-      if (!changed) tries++;
-      failed = false;
-      readers[""] = null; readers["-17"] = null;
-      if (changed) { version = current; healed = true; if (versionMeta) versionMeta.content = current; }
+      if (current === version) {
+        if (!failedCount || tries >= 8) return;
+        tries++;
+        readers[""] = null; readers["-17"] = null;
+        return redrawFailed();
+      }
+      version = current;
+      failedTiles = {}; failedCount = 0; retried = {};
+      healed = true; readers[""] = null; readers["-17"] = null;
+      if (versionMeta) versionMeta.content = current;
       layer.redraw();
       if (layer17) layer17.redraw();
-    }).catch(function () { retrySoon(15000); }).then(function () { checking = false; });
+    }).catch(function () { tries++; retrySoon(15000); }).then(function () { checking = false; });
   }
-  function resume() { if (failed) { tries = 0; heal(); } }
+  function resume() { if (failedCount) { tries = 0; heal(); } }
   if (window.addEventListener) { window.addEventListener("online", resume); window.addEventListener("pageshow", resume); }
   if (document.addEventListener) document.addEventListener("visibilitychange", function () { if (!document.hidden) resume(); });
   var Layer = L.TileLayer.extend({
@@ -190,7 +204,15 @@ window.__rtdTiles = function (L, map) {
     // Kept as short as before, the status bar shares its row.
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   });
-  layer.on("tileerror", function () { failed = true; heal(); });
+  layer.on("tileerror", function (e) {
+    var k = e && e.coords ? tileKey(e.coords) : "";
+    if (k && !failedTiles[k]) { failedTiles[k] = 1; failedCount++; }
+    heal();
+  });
+  layer.on("tileload", function (e) {
+    var k = e && e.coords ? tileKey(e.coords) : "";
+    if (k && retried[k]) { delete retried[k]; tries = 0; }
+  });
   setTimeout(heal, 1200);
   // Zoom 17 (tiles/make-list17.mjs: the children of every zoom 16 tile, the optional release asset tiles-17.tar). A second layer
   // above the first, drawn only from zoom 16.5 (Leaflet rounds the zoom to pick the tile level), so the zoom 16 layer
