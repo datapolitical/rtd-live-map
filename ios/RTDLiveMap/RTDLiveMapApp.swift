@@ -32,7 +32,7 @@ struct RTDLiveMapApp: App {
         WindowGroup {
             #if DEBUG
             if let screen = RidesGallery.requested {
-                RidesGallery(screen: screen, model: live)
+                RidesGallery(screen: screen)
             } else {
                 MapScreen(model: live, browse: browse)
             }

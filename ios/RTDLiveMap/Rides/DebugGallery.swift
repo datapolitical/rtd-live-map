@@ -73,7 +73,6 @@ struct RidesGallery: View {
     static var requested: String? { UserDefaults.standard.string(forKey: "SampleScreen") }
 
     let screen: String
-    @ObservedObject var model: LiveModel
     @StateObject private var hub = RidesHub.sample()
 
     var body: some View {
@@ -83,7 +82,7 @@ struct RidesGallery: View {
         case "day": NavigationStack { DayScreen(hub: hub, key: Denver.key(Denver.addDays(Date(), -2))) }
         case "stats": NavigationStack { StatsScreen(hub: hub) }
         case "alerts": NavigationStack { RidesSettingsScreen(hub: hub) }
-        default: MapScreen(model: model)
+        default: Text("Unknown sample screen: \(screen)")
         }
     }
 }
