@@ -185,7 +185,7 @@ struct DepartureLine: View {
             ForEach(Array(group.deps.prefix(limit).enumerated()), id: \.offset) { _, dep in
                 Text(Rider.minutes(dep.seconds))
                     .font(.subheadline.weight(.bold)).monospacedDigit()
-                    .foregroundStyle(dep.live ? Color(uiColor: MapInk.gold) : Color.secondary)
+                    .foregroundStyle(dep.live ? Color(uiColor: MapInk.goldText) : Color.secondary)
             }
         }
         .frame(minHeight: 44)
@@ -222,7 +222,7 @@ private struct GridHeightKey: PreferenceKey {
 
 // Left to right, onto a new line when the next one does not fit. Unlike a lazy grid it reports the height it needs, so a
 // box around a short list is only as tall as its rows.
-private struct FlowLayout: Layout {
+struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

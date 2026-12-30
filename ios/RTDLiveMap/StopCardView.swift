@@ -80,7 +80,7 @@ struct StopCardView: View {
             ForEach(Array(group.deps.prefix(3).enumerated()), id: \.offset) { _, dep in
                 Text(Rider.minutes(dep.seconds))
                     .font(.subheadline.weight(.bold)).monospacedDigit()
-                    .foregroundStyle(dep.live ? Color(uiColor: MapInk.gold) : Color.secondary)
+                    .foregroundStyle(dep.live ? Color(uiColor: MapInk.goldText) : Color.secondary)
             }
         }
         .frame(minHeight: 44)

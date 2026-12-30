@@ -68,7 +68,7 @@ enum SampleSite {
     }
 
     static func photos() -> StopPhotoList {
-        StopPhotoList(base: "https://example.invalid/stop-photos/", byId: ["10101": ("E Colfax Ave & Logan St", "east")])
+        StopPhotoList(base: "https://example.invalid/stop-photos/", byId: ["10101": ("E Colfax Ave & Logan St", "east"), "S10": ("E Colfax Ave & Logan St", "east")])
     }
 
     private static func message(_ nowMs: Double, _ stops: [String: [(String, Double, String)]]) -> StopsMessage {

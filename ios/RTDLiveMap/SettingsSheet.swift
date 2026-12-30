@@ -57,6 +57,11 @@ struct SettingsSheet: View {
                     Toggle("Debug information", isOn: $browse.options.showDebugInfo)
                     if browse.options.showDebugInfo {
                         let text = DebugInfo.text(live: live, browse: browse, now: Date().timeIntervalSince1970)
+                        TimelineView(.periodic(from: .now, by: 1)) { clock in
+                            LabeledContent("Vehicle feed", value: live.feedStatus(at: clock.date.timeIntervalSince1970).text)
+                        }
+                        Button("Refresh vehicles now") { live.refresh() }
+                            .disabled(live.link == .example)
                         Text(text).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                         Button(copied ? "Copied" : "Copy") {
                             UIPasteboard.general.string = text

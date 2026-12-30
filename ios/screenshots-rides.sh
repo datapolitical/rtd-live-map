@@ -46,6 +46,7 @@ for mode in light dark; do
   # The map opening on a likely trip, and a vehicle's card with its ride row.
   shoot 6-predicted-trip "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides
   shoot 7-vehicle-card "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides -SampleSelect 6142 -SampleCardOpen
+  shoot 8-vehicle-card-stop "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides -SampleSelect 6142 -SamplePickStop 10
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
 ls -l "$out"

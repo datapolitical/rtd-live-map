@@ -97,11 +97,12 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 | Guessed route: orange ring; guessed FreeRide ringed | kept |
 | One bar along the bottom (stations, route, stop or vehicle; close goes back a step) | changed: the bottom panel holds the vehicle card, the stop card, the departures card or the route bar, with the search field and the settings button; the station strip is an overlay under the status row at the top, because MapKit's map fills the screen and the strip must stay over it |
 | Tap a line in a station's list to open its vehicle | kept |
+| The picked stop's name and time above its ring ("Colfax & Logan · 5:05 AM") | kept: a marker of its own, drawn over every vehicle, as the web's tooltip is |
 | Search, locate and settings buttons in the lower right | changed: locate is at the top right, the search field and the settings gear are in the bottom panel (thumb reach, iOS habit) |
 | Zoom buttons hidden on phones | kept (the app has none; pinch only) |
 | Zoom level and version, tap to copy debug info | changed: Settings has the version, a Debug information switch and a Copy button; the text holds the connection, vehicle count, feed age, revision, route shown, stop open, folded stations, whether the rider is at a station, metres per point and the settings |
 | Stations in the bar with a count and the first few routes; tap for the whole list | kept (see the station rows below) |
-| Status message only while not live | not matched: a small status pill is always shown (Fleet, Reconnecting, Last known, with the age), and tapping it refreshes; kept from the first build because it also tells the rider the feed is live |
+| Status message only while not live | kept: the pill shows only while the map is not live (Reconnecting, Last known, Waiting for RTD, Connecting, Sample vehicles; live means a confirmed feed under 3 minutes old, as the web's old-data limit) and has a solid background with a border in the status colour, so the map's labels do not show through; a tap refreshes. The feed's age and a "Refresh vehicles now" button are in Settings under Debug information |
 | Map opens at the last view | kept |
 | Blue dot with accuracy circle, locate button | kept (location is asked for only when the arrow is tapped) |
 | Pan, zoom, double-tap zoom, tap through a pile | kept |
@@ -110,7 +111,7 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 | Map keeps a followed bus in view | kept (a pan, pinch or double tap ends following) |
 | Search: route (fit buses, line both directions, bar with count and how they are running, clear), fleet number, never remembered | kept (the line is drawn in both directions from the route's patterns in `stops.json`; the zoom to fit is never closer than zoom 14) |
 | Find a stop by name or number, its next buses, minutes on those buses only | kept |
-| From a stop in a bus's list to everything coming there; gate/track at a station; the stop photo | kept for "All arrivals here", gates and tracks, and the photo on the stop card (fetched only on tap, with credit and licence links). Not matched: the web also puts a photo button on a stop in a vehicle's own list; the app has it only on the stop's own card |
+| From a stop in a bus's list to everything coming there; gate/track at a station; the stop photo | kept for "All arrivals here", gates and tracks, and the photo: on the stop card and, as on the web, a "Show me the stop" button next to "Back to bus" when the stop picked in a vehicle's list has one (fetched only on tap, with credit and licence links) |
 | Saved stops | kept (a star on the stop card; listed in the search while nothing is typed; on that phone only) |
 
 ### The card and the stops
@@ -133,7 +134,7 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 | Station strip for Union Station, Civic Center, Decatur-Federal with a count marker on the map | kept (count and the first few routes; tap for the whole list; Decatur only when the web would show it) |
 | Departures at Union Station and Civic Center while the rider is there; a picked line puts minutes on its own vehicles | kept (by route and destination with gate or track; falls back to the vehicle list when the trip file is older than RTD's schedule, as the web does) |
 | Tap a count marker to draw every vehicle, tap again to fold | kept (per station, forgotten on relaunch) |
-| Dashed station outlines | kept |
+| Dashed station outlines | kept: drawn in screen points as the web's (orange, 4 wide, dashed 10 on 7 off, round ends, no fill, 90% opaque); the first build used the map's own polygon renderer, which drew them about twice as thick and with long blurred dashes |
 | Garage option | kept (Settings; off by default) |
 | Platte yard always one count | kept (a count marker whatever the setting says; not shown while a route is picked, as on the web) |
 | Combine overlapping badges | changed: the combined badge shows the routes in it but not a minutes sign, and the selected bus is never combined |
@@ -143,7 +144,7 @@ Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a differe
 
 | Feature | iPhone |
 | --- | --- |
-| Minutes on the buses at the rider's nearby stops, by the web's rules (close in only, own buses only, gold when the trip's own vehicle reports, gray for RTD's prediction only) | kept; the web's slide that keeps overlapping signs readable (`badge-slide.mjs`) is not matched, so two signs very close together can overlap |
+| Minutes on the buses at the rider's nearby stops, by the web's rules (close in only, own buses only, gold when the trip's own vehicle reports, gray for RTD's prediction only) | kept; overlapping signs slide apart and are drawn in the web's order by a port of `badge-slide.mjs` (`BadgeSlide.swift`), run against the same examples as the web (`shared/fixtures/rules.json`, sections `badgeSlide` and `stackOrder`); the vehicle's own place never moves, only the badge's view |
 | Zoom levels (Leaflet zoom) | changed: MapKit has no zoom number, so the app converts metres per point (3.674 = zoom 15); a found stop opens at zoom 16 |
 | `stops.json`, `near-stops.json`, `station-trips.json`, `stop-photos.json` | kept: downloaded when first needed, cached, refreshed when changed (ETag), not bundled; a screen that needs one that cannot load says so plainly |
 | Recovering missed updates on the same connection | kept: the app acknowledges only fully applied updates, asks for a sync on the same socket after a gap, a bad change or a mismatched tick, accepts the confirmation or a snapshot, and reconnects if the repair does not come in about five seconds or the relay ignores the request; the examples in `test/relay-ack.test.mjs` are run against the Swift code too |

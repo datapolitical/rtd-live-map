@@ -315,6 +315,14 @@
 			isa = PBXBuildFile;
 			fileRef = 2C868CE0385FE605F86A40E9;
 		};
+		2F1814756ADC8413D476CFD2 /* BadgeSlide.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 9AE71B19D9566D4F869B8D26;
+		};
+		3FB65325684BF4DF34AB49A4 /* GoldInkTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = E4625941648731074E50C49A;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -804,6 +812,18 @@
 			path = TripNowTests.swift;
 			sourceTree = "<group>";
 		};
+		9AE71B19D9566D4F869B8D26 /* BadgeSlide.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BadgeSlide.swift;
+			sourceTree = "<group>";
+		};
+		E4625941648731074E50C49A /* GoldInkTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = GoldInkTests.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -866,6 +886,7 @@
 				4EAB04646475A0EBD3651301,
 				820E5795CF546EF93FDDB3CD,
 				686CDDDC2CD8DD59E1719D35,
+				9AE71B19D9566D4F869B8D26,
 			);
 			path = RTDLiveMap;
 			sourceTree = "<group>";
@@ -883,6 +904,7 @@
 				CC2CB6C2B08BCF28608B4530,
 				DFA02F4481EAAC6F5A3B4266,
 				2C868CE0385FE605F86A40E9,
+				E4625941648731074E50C49A,
 			);
 			path = RTDLiveMapTests;
 			sourceTree = "<group>";
@@ -1147,6 +1169,7 @@
 				B18ED4C2821BB6008714D4CF,
 				9891022D0E934C948106C23A,
 				123B2EA42AC3758D03E8C8FC,
+				2F1814756ADC8413D476CFD2,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1164,6 +1187,7 @@
 				7494702EBDE9A20EE88ABD5D,
 				4BE204D3FC7E2CAE03941585,
 				77888ECBEA54904F9C914122,
+				3FB65325684BF4DF34AB49A4,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

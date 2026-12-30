@@ -113,6 +113,7 @@ struct MapScreen: View {
     @State private var showSettings = false
     @State private var sampleFind = ""
     @State private var expanded = MapScreen.startsOpen
+    @State private var roomHeight: CGFloat = 800
 
     private static var startsOpen: Bool {
         #if DEBUG
@@ -179,6 +180,8 @@ struct MapScreen: View {
             Divider()
             panel
         }
+        .background(GeometryReader { Color.clear.preference(key: RoomHeightKey.self, value: $0.size.height) })
+        .onPreferenceChange(RoomHeightKey.self) { if $0 > 0 { roomHeight = $0 } }
         .onChange(of: phase, initial: true) { _, next in
             if next == .active { model.activate() }
             else if next == .background { model.enterBackground() }
@@ -223,14 +226,15 @@ struct MapScreen: View {
         VStack(spacing: 10) {
             if let id = model.selection {
                 if let fleet = model.fleet, let item = model.selected, !item.atGarage {
-                    VehicleCard(model: model, item: item, route: fleet.route(item.line), expanded: $expanded,
+                    VehicleCard(model: model, site: browse.site, item: item, route: fleet.route(item.line), expanded: $expanded,
                                 recenter: {
                                     model.recenter()
                                     command = MapCommand(.center, [item.coordinate])
                                 },
                                 pickStop: { pickStop($0, fromMap: false) },
                                 backToBus: { returnToBus() },
-                                openStop: { browse.openStop(number: $0) })
+                                openStop: { browse.openStop(number: $0) },
+                                maxHeight: roomHeight * 0.55)
                 } else {
                     HStack {
                         Text("Vehicle \(id) is no longer on the map.").font(.subheadline)
@@ -298,6 +302,7 @@ struct MapScreen: View {
     }
 
     private func pickStop(_ sequence: Int, fromMap: Bool) {
+        browse.site.needPhotos() // so the stop's "Show me the stop" button is there when it has a photo
         let before = model.state.stop
         if let point = model.pickStop(sequence, fromMap: fromMap) {
             command = MapCommand(.stop, [point])
@@ -329,41 +334,55 @@ func elapsed(_ seconds: Int) -> String {
     return "\(seconds / 3600) hr ago"
 }
 
+extension LiveModel {
+    // What the status line says about the feed. `live` is the normal case, which the map says nothing about: the web shows
+    // its status pill only while the map is not live (display.mjs statusPill, live-status.mjs).
+    func feedStatus(at now: TimeInterval) -> (text: String, color: Color, live: Bool) {
+        let age = fleet?.age(at: now)
+        let suffix = age.map { " · " + elapsed($0) } ?? ""
+        switch link {
+        case .example: return ("Sample vehicles", .indigo, false)
+        case .incompatible: return ("App update required", .red, false)
+        case .retrying: return ("Reconnecting" + suffix, .orange, false)
+        default: break
+        }
+        if confirmed, let age, age <= 180 { return ("Fleet" + suffix, age <= 45 ? .green : .orange, true) }
+        if age != nil { return ("Last known" + suffix, .orange, false) }
+        if link == .waiting { return ("Waiting for RTD", .orange, false) }
+        return ("Connecting…", .secondary, false)
+    }
+}
+
+// The height the map screen has; the vehicle card's share of it is taken from this.
+private struct RoomHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+// Shown only while the map is not live (reconnecting, last known, waiting, sample vehicles); a tap refreshes. While it is live
+// the feed's age and a refresh are in Settings, under Debug information. Solid, so the map's labels do not show through.
 private struct FeedStatus: View {
     @ObservedObject var model: LiveModel
 
-    private func status(_ now: TimeInterval) -> (String, Color) {
-        let age = model.fleet?.age(at: now)
-        let suffix = age.map { " · " + elapsed($0) } ?? ""
-        switch model.link {
-        case .example: return ("Sample vehicles", .indigo)
-        case .incompatible: return ("App update required", .red)
-        case .retrying: return ("Reconnecting" + suffix, .orange)
-        default: break
-        }
-        if model.confirmed, let age, age <= 180 {
-            return ("Fleet" + suffix, age <= 45 ? .green : .orange)
-        }
-        if age != nil { return ("Last known" + suffix, .orange) }
-        if model.link == .waiting { return ("Waiting for RTD", .orange) }
-        return ("Connecting…", .secondary)
-    }
-
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let value = status(context.date.timeIntervalSince1970)
-            Button { model.refresh() } label: {
-                HStack(spacing: 8) {
-                    Circle().fill(value.1).frame(width: 9, height: 9)
-                    Text(value.0).font(.subheadline.weight(.semibold)).monospacedDigit()
-                    if model.link != .example { Image(systemName: "arrow.clockwise").font(.caption.bold()) }
+            let value = model.feedStatus(at: context.date.timeIntervalSince1970)
+            if !value.live {
+                Button { if model.link != .example { model.refresh() } } label: {
+                    HStack(spacing: 8) {
+                        Circle().fill(value.color).frame(width: 9, height: 9)
+                        Text(value.text).font(.subheadline.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                        if model.link != .example { Image(systemName: "arrow.clockwise").font(.caption.bold()) }
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 15).frame(minHeight: 44)
+                    .background(Color(uiColor: .systemBackground), in: Capsule())
+                    .overlay(Capsule().stroke(value.color, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 }
-                .padding(.horizontal, 15).frame(minHeight: 44)
-                .background(.regularMaterial, in: Capsule())
+                .buttonStyle(.plain)
+                .accessibilityHint(model.link == .example ? "" : "Refresh vehicle positions")
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Refresh vehicle positions")
-            .disabled(model.link == .example)
         }
     }
 }
