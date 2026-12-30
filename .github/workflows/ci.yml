@@ -209,6 +209,19 @@ jobs:
         with:
           url: ${{ needs.preview.outputs.url }}
           commit: ${{ github.event.pull_request.head.sha }}
+      # Shows that the tile retry check sees the fault: the same page with main's early-map.js (no retry of a failed tile) must fail it.
+      # Skipped once main has the retry (its early-map.js names failedTiles): from then on the check above is the guard.
+      - name: The tile retry check fails against main's early-map.js
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/main/public/early-map.js" -o "$RUNNER_TEMP/main-early-map.js"
+          if grep -q failedTiles "$RUNNER_TEMP/main-early-map.js"; then echo "main already retries failed tiles: nothing to compare against"; exit 0; fi
+          rc=0
+          EARLY_MAP_FILE="$RUNNER_TEMP/main-early-map.js" node scripts/tile-retry-check.mjs webkit-results/tile-retry-against-main || rc=$?
+          echo "tile retry check against main's early-map.js: exit code $rc (1 = it fails, as it must)"
+          echo "- tile retry check against main's early-map.js: exit code $rc (1 = fails, as it must)" >> "$GITHUB_STEP_SUMMARY"
+          [ "$rc" -eq 1 ]
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
       - name: Wait for the preview domain to serve this deploy
         id: shots-wait
         if: github.head_ref == 'tiles-prod'
