@@ -64,9 +64,11 @@ enum Relay {
             }
             guard let key = text("id") else { continue }
             let real = text("kind") == "alias" ? text("of") : nil
-            result[key] = Route(label: text("shortName") ?? key, name: text("longName") ?? "",
+            // A badge says the route's id, as the web's does (display.mjs badgeStyle: `label: route`): "FMR" for the
+            // Free MetroRide, not the relay's short name "MetroRide".
+            result[key] = Route(label: key, name: text("longName") ?? "",
                                 isRail: text("mode")?.lowercased() == "rail", colorKey: text("of") ?? key,
-                                alias: real)
+                                alias: real, shortName: text("shortName"))
         }
         return result
     }

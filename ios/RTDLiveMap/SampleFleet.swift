@@ -11,7 +11,8 @@ enum SampleFleet {
         "E": Route(label: "E", name: "Union Station to RidgeGate", isRail: true, colorKey: "E"),
         "W": Route(label: "W", name: "Union Station to Jefferson County", isRail: true, colorKey: "W"),
         "D": Route(label: "D", name: "Union Station to Littleton", isRail: true, colorKey: "D"),
-        "FREE": Route(label: "FreeRide", name: "16th Street FreeMallRide", isRail: false, colorKey: "FREE")
+        "FREE": Route(label: "FREE", name: "16th Street FreeMallRide", isRail: false, colorKey: "FREE", shortName: "FreeRide"),
+        "FMR": Route(label: "FMR", name: "Free MetroRide", isRail: false, colorKey: "FMR", shortName: "MetroRide")
     ]
 
     private static func vehicle(_ id: String, _ route: String, _ longitude: Double, _ latitude: Double,
@@ -61,6 +62,8 @@ enum SampleFleet {
             vehicle("6240", "83L", -104.9990, 39.7512, "Eastbound", "Downtown", now: now, seen: 12),
             vehicle("6241", "ART", -105.0015, 39.7545, "Southbound", "Union Station", now: now, seen: 20),
             vehicle("6263", "20", -104.9982, 39.7455, "Eastbound", "Aurora", now: now, seen: 14),
+            // The Free MetroRide: the web's badge says FMR
+            vehicle("6350", "FMR", -104.9993, 39.7421, "Eastbound", "Civic Center", now: now, seen: 8, delay: 0),
             // FreeRide both ways, one with no end known
             vehicle("6301", "FREE", -104.9985, 39.7498, "Eastbound", "Civic Center", now: now, seen: 9, end: "civic"),
             vehicle("6302", "FREE", -104.9962, 39.7468, "Eastbound", "Civic Center", now: now, seen: 15),

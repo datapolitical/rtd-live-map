@@ -103,7 +103,14 @@ enum Marker {
 enum Framing {
     // Leaflet zoom 15 at Denver's latitude (156543 m x cos 39.74 / 2^15) in metres per screen point.
     // The web zooms in to this when it takes the rider to a vehicle or a stop and never zooms out.
-    static let streetMetersPerPoint = 3.674
+    static let streetMetersPerPoint = ViewInfo.minutesMetresPerPoint
+
+    // MapKit fits the region it is asked for inside the map's own margins (the status bar is under the map), so the view
+    // it gives back is wider than the one asked for: 3.85 to 3.95 m/pt for an ask of 3.674 on Chris's iPhone, about 5 to
+    // 8 per cent. The app therefore asks for a scale 10 per cent closer, which lands inside the limit for the minutes
+    // (3.674) even when MapKit gives back 10 per cent more. The limit itself is not loosened: it stays the web's zoom 15.
+    static let mapKitSlack = 0.90
+    static let framedMetersPerPoint = streetMetersPerPoint * mapKitSlack
 
     static func isFarOut(metersPerPoint: Double) -> Bool { metersPerPoint > streetMetersPerPoint }
 
@@ -199,6 +206,36 @@ enum LocationFailure: Equatable {
         if issue.code == CLError.denied.rawValue { return .denied }
         if issue.code == CLError.locationUnknown.rawValue || issue.code == CLError.network.rawValue { return .retry }
         return .quiet
+    }
+}
+
+// What the app does about location when it opens, as the web's page does (map.js getCurrentPosition at load): ask
+// when nothing has been decided, read once when allowed, and say nothing when refused. The arrow's message stays for
+// a tap on the arrow.
+enum OpenAsk: Equatable {
+    case askPermission
+    case readNow
+    case nothing
+
+    static func onOpen(_ status: CLAuthorizationStatus) -> OpenAsk {
+        switch status {
+        case .notDetermined: return .askPermission
+        case .authorizedAlways, .authorizedWhenInUse: return .readNow
+        default: return .nothing
+        }
+    }
+}
+
+// map.js updateLiveCurrentLocation: the first reading after open moves the map once, to the rider and no farther out
+// than zoom 15, unless the rider has already moved the map (riderMovedMap). Later readings move the dot only.
+// Added here: nor when something else has already framed the map (a vehicle, a stop, a route, a usual trip).
+struct OpenFix: Equatable {
+    private(set) var spent = false   // hasCenteredOnBrowserLocation
+
+    mutating func moves(riderMoved: Bool, framed: Bool) -> Bool {
+        guard !spent else { return false }
+        spent = true
+        return !riderMoved && !framed
     }
 }
 

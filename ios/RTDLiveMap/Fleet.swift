@@ -70,6 +70,8 @@ struct Route: Codable, Equatable {
     let colorKey: String
     // For an alias row (BOUND for BOND, FREERIDE for FREE): the real route's id. Nil for every other route.
     var alias: String? = nil
+    // The relay's short name ("MetroRide" for FMR). The search matches it; no badge is drawn with it.
+    var shortName: String? = nil
 }
 
 struct Fleet: Codable, Equatable {

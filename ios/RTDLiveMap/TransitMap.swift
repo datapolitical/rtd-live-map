@@ -1070,7 +1070,7 @@ struct TransitMap: UIViewRepresentable {
 
         private func move(_ map: MKMapView, to point: CLLocationCoordinate2D, street: Bool, animated: Bool) {
             if street, Framing.isFarOut(metersPerPoint: metersPerPoint(map)), map.bounds.width > 0 {
-                let scale = Framing.streetMetersPerPoint
+                let scale = Framing.framedMetersPerPoint
                 let region = MKCoordinateRegion(center: point,
                                                 latitudinalMeters: scale * Double(map.bounds.height),
                                                 longitudinalMeters: scale * Double(map.bounds.width))

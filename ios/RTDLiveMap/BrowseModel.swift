@@ -55,7 +55,7 @@ final class BrowseModel: ObservableObject {
     @Published var foldOpenHub: String?
     @Published var departurePick: DeparturePick?
     @Published var atStation: [String: Bool] = [:]
-    @Published var folded: Set<String> = []
+    @Published var folded: Set<String> = Set(Hub.all.map(\.id))   // every box starts as the slim line
     @Published var stationMessage: StopsMessage?
     var boxes = BoxClock()
     var hubsFolded = false
