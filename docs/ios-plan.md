@@ -1,6 +1,6 @@
 # RTD Live Map for iPhone
 
-The question at the curb is “Where is the bus that was due a minute ago?” Open where the rider left the map. Show how recently **that vehicle** reported. The map must stay usable without a MyRide account, and loading ride history must never delay it.
+The question at the curb is “Where is the bus that was due a minute ago?” Open on the rider’s likely next trip when they have enabled predictions and the match is strong. Otherwise, restore the last map view. Show how recently **that vehicle** reported. The map must stay usable without a MyRide account, and loading ride history must never delay it.
 
 ## What works in the first build
 
@@ -43,21 +43,43 @@ Show a monthly calendar and a chronological view of each day in Denver time. Fet
 
 Match identifiers against the schedule in effect on the ride date and historical vehicle positions where available. Label inferred stops and leave ambiguous matches unresolved. A boarding tap alone cannot establish a destination, alighting time or distance traveled.
 
-### 6. Add personal statistics and maps
+### 6. Anticipate the next trip and flag changes automatically
+
+If a rider usually catches the 8:10 bus, opening the app at 8:00 should bring up that departure. If the 8:10 is delayed until 8:22 and the 8:16 will get them there sooner, tell them in time to choose.
+
+**Learn recurring trips on the iPhone.** With permission, group past boardings by stop, route, direction, Denver service day and time window. Learn outbound, return and likely transfer patterns separately. Favor recent repetitions. Match the routine against today’s service, including holidays and schedule changes. Never count a prediction as a ride.
+
+**Open on the likely trip.** For a strong match, automatically focus the map on the boarding stop and approaching vehicle, if known. Show the direction, departure and why it was chosen. Offer two choices if it’s a close call. With no clear match, restore the last view. Respect an explicit trip link or manual selection. Never move the map under a rider who has started using it.
+
+**Use location when allowed.** Time-based predictions work without location. Use proximity on open with When In Use permission. Offer [Always access](https://developer.apple.com/documentation/corelocation/requesting-authorization-to-use-location-services) separately. Entering a usual boarding area or leaving a regular starting area can trigger a background check, even outside the usual time window. Cross-check direction, departure time and past rides to avoid alerting on a drive-by. Use region monitoring and significant changes to limit battery use. Stop monitoring on revocation and clear learned routines when history is deleted.
+
+**Start Live Activities and send notifications automatically.** Let riders opt in separately to each, once. No per-trip start button is required.
+
+- Before departure, show the stop, route, direction, countdown, scheduled and predicted times, and data age on the Lock Screen and Dynamic Island where supported. Tapping the activity or notification opens that trip.
+- Compare live and scheduled departures at the boarding stop. Preserve both times, stop ID and status in the iOS model. Flag delays that change when to leave, confirmed cancellations, missed-connection risks and better alternatives. Suggest the next useful option. Missing or stale data cannot establish a cancellation or an on-time trip.
+- Respect quiet hours and suppress duplicate alerts. Offer **Not today**, **Choose another trip** and **Stop suggesting this trip**. Clear pending alerts and end the activity on dismissal, a conflicting choice or expiry. Stop departure warnings after boarding.
+
+**Delivery and testing**
+
+- Test [local notifications](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app) in the free build. On iOS 26 and later, test [scheduling Live Activities](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities) in advance. On earlier versions, start them when the app opens. Label schedule-only times clearly. iOS can delay background checks even with Always access.
+- For fresh server updates while the app sleeps, plan for [push-enabled signing](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) and [ActivityKit pushes](https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications). Use opt-in, expiring subscriptions for specific departures. Keep raw locations, MyRide records and learned routines on the phone.
+- Replay synthetic commutes, skipped days, changed schedules and false matches. Test a closed app, denied permissions, approximate location and stale feeds. Track correct selections, false alerts, warning time, battery use and launch speed. Check that **Not today** silences that occurrence only.
+
+### 7. Add personal statistics and maps
 
 Show boarding counts, riding days, distinct routes and vehicles, and a map of recorded boarding locations. Let riders select a date range and see past rides on a vehicle’s card. Show spending only from confirmed charges.
 
-### 7. Add saved stops and nearby departures
+### 8. Add saved stops and nearby departures
 
 Bring over stop search, favorites, nearby arrivals, station gates and stop photos. Check [web feature parity](parity.md).
 
-### 8. Offer to follow the bus or train the rider just boarded
+### 9. Offer to follow the bus or train the rider just boarded
 
 Only suggest a vehicle if measured tap latency and matching accuracy make the suggestion useful. Ask the rider to confirm before following it. Keep manual selection available when a tap arrives late or matches several vehicles.
 
-### 9. Add Live Activities, Dynamic Island and widgets
+### 10. Extend trip tracking and add widgets
 
-Start with a rider-initiated Live Activity for one trip, with upcoming stops, visible freshness and an explicit end time. Support Dynamic Island on compatible phones. Then evaluate a favorite-stop widget for the Home Screen and Lock Screen.
+Let riders start a Live Activity manually for any trip, even with predictions disabled. After they choose to follow a vehicle, show upcoming stops and end tracking when the ride ends or the activity expires. Evaluate a favorite-stop widget for the Home Screen and Lock Screen.
 
 ## Before distribution
 
