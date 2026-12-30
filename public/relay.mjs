@@ -148,7 +148,7 @@ export function vehicleFromRow(row, { uncertain = null } = {}) {
   const id = String(row[COL.id]);
   return {
     id,
-    label: id,
+    label: id.split("~")[0], // a train's id is "number~tag" (relay: trains that share a number); riders see the number
     routeId: row[COL.route] || "",
     tripId: row[COL.trip] || "",
     lat: row[COL.lat],
