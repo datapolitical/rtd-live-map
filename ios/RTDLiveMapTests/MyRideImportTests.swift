@@ -565,7 +565,12 @@ final class ImportedRidesInTheBookTests: XCTestCase {
         let learned = TripLearning.learn(from: commute + mine, now: now)
         XCTAssertFalse(learned.isEmpty)
         XCTAssertTrue(learned.allSatisfy { $0.route == "20" })
-        XCTAssertEqual(learned, TripLearning.learn(from: mine, now: now))
+        // The same trips as from the rides recorded in the app alone (the score is a sum whose last digit can differ by order).
+        let alone = TripLearning.learn(from: mine, now: now)
+        XCTAssertEqual(learned.map(\.id), alone.map(\.id))
+        XCTAssertEqual(learned.map(\.days), alone.map(\.days))
+        XCTAssertEqual(learned.map(\.minuteOfDay), alone.map(\.minuteOfDay))
+        for (a, b) in zip(learned, alone) { XCTAssertEqual(a.score, b.score, accuracy: 1e-9) }
         // And rides that come straight from a file, with their stops named, are not learned either.
         // December days all sit on Denver's winter offset, -07:00.
         let weekdays = Made.weekdays(before: now, count: 6)
