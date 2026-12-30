@@ -184,14 +184,14 @@ struct RideCardText: Equatable {
         let old = isStale || (age ?? .infinity) > RideActivityState.freshSeconds
         switch state.basis {
         case .unavailable:
-            return card("No time", status: "RTD has no time for this stop", icon: "questionmark.circle", tone: .muted, current: false)
+            return card("No time", status: "No time from RTD", icon: "questionmark.circle", tone: .muted, current: false)
         case .scheduleOnly:
             // Only the timetable: never minutes, whatever the clock says.
             let when = state.scheduled.map { Denver.clock($0) } ?? ""
             return card("Scheduled", small: when, status: "No live position yet", icon: "calendar", tone: .muted, current: false)
         case .live:
             guard let predicted = state.predicted else {
-                return card("No time", status: "RTD has no time for this stop", icon: "questionmark.circle", tone: .muted, current: false)
+                return card("No time", status: "No time from RTD", icon: "questionmark.circle", tone: .muted, current: false)
             }
             if old {
                 let note = age.map { "Not updated \u{00B7} " + RideActivityDisplay.elapsed(Int($0)) + " ago" } ?? "Not updated \u{00B7} update time unknown"

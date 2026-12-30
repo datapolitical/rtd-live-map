@@ -57,9 +57,9 @@ struct RideBigText: View {
         }
         .font(font)
         .lineLimit(1)
-        .minimumScaleFactor(0.6)
         .foregroundStyle(RideTint.color(text.tone))
-        .frame(maxWidth: limit, alignment: .trailing)
+        // Its own width and no more: a frame with a maximum width would claim that much and squeeze the names beside it.
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
