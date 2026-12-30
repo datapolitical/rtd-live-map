@@ -284,7 +284,42 @@ final class RideCardTextTests: XCTestCase {
         XCTAssertFalse(aged.big.contains("min") && !aged.big.contains("Last"))
         // Age is only mentioned when the data is old.
         XCTAssertFalse(RideCardText.make(info: info, state: live(485), isStale: false, now: now).status.contains("ago"))
-        XCTAssertEqual(live(485).staleDate, now.addingTimeInterval(-9 + 120))
+        // Two minutes after the report, but never before the stop's own time: a card nobody updates is drawn again once, then.
+        XCTAssertEqual(live(40).staleDate, now.addingTimeInterval(-9 + 120))
+        XCTAssertEqual(live(485).staleDate, now.addingTimeInterval(485 + 1))
+    }
+
+    func testACardLeftUpPastItsStopTimeSaysPassedNotACountdownOrLastKnown() throws {
+        let gone = live(-1800, reported: -2000)
+        let flagged = RideCardText.make(info: info, state: gone, isStale: true, now: now)
+        XCTAssertEqual(flagged.big, "Passed")
+        XCTAssertEqual(flagged.small, Denver.clock(try XCTUnwrap(gone.predicted)))
+        XCTAssertEqual(flagged.status, "Not updated")
+        XCTAssertNil(flagged.bigDate)
+        XCTAssertFalse(flagged.current)
+        // Not flagged by the system, but the last report is old: the same.
+        XCTAssertEqual(RideCardText.make(info: info, state: gone, isStale: false, now: now).big, "Passed")
+        // The stop's time still ahead: an old report stays "Last known".
+        XCTAssertEqual(RideCardText.make(info: info, state: live(485), isStale: true, now: now).big, "Last known")
+        // Current data whose time has just gone by is a late vehicle, not a passed one.
+        XCTAssertEqual(RideCardText.make(info: info, state: live(-30, reported: -5), isStale: false, now: now).big, "now")
+        // The arrival itself is still "Arrived".
+        let arrived = RideActivityFeed.arrived(gone, at: now.addingTimeInterval(-1800), now: now)
+        XCTAssertEqual(RideCardText.make(info: info, state: arrived, isStale: true, now: now).big, "Arrived")
+    }
+
+    func testATimetableOnlyTimeThatHasPassedWithNoReportSinceIsPassed() {
+        func timetable(_ seconds: TimeInterval, reported: TimeInterval?) -> RideActivityState {
+            RideActivityState(scheduled: now.addingTimeInterval(seconds), predicted: nil,
+                              reportedAt: reported.map { now.addingTimeInterval($0) }, basis: .scheduleOnly,
+                              stopName: "16th & California", role: .picked)
+        }
+        XCTAssertEqual(RideCardText.make(info: info, state: timetable(-600, reported: nil), isStale: true, now: now).big, "Passed")
+        XCTAssertEqual(RideCardText.make(info: info, state: timetable(300, reported: nil), isStale: false, now: now).big, "Scheduled")
+        // A vehicle that is reporting right now and has no prediction yet is late, not gone.
+        XCTAssertEqual(RideCardText.make(info: info, state: timetable(-60, reported: -10), isStale: false, now: now).big, "Scheduled")
+        // With no report at all the timetable time is when the card is drawn again.
+        XCTAssertEqual(timetable(300, reported: nil).staleDate, now.addingTimeInterval(301))
     }
 
     func testScheduleOnlyNeverShowsMinutes() {
@@ -357,6 +392,24 @@ final class FollowPolicyTests: XCTestCase {
         XCTAssertEqual(reason(.unfollowed), .unfollowed)
         XCTAssertEqual(reason(nil), .unfollowed)
         XCTAssertEqual(FollowPolicy.stopReason(followingVehicle: true, end: nil, startedAt: start, now: start, allowed: false), .permission)
+    }
+
+    func testTheCardIsHandedToIosWhenBackgroundFollowingEndsWhileTheAppIsHidden() {
+        XCTAssertTrue(FollowPolicy.handsCardToSystem(reason: .timeLimit, foreground: false))
+        XCTAssertTrue(FollowPolicy.handsCardToSystem(reason: .permission, foreground: false))
+        // On screen the app can still update it; going to the background hands it over then.
+        XCTAssertFalse(FollowPolicy.handsCardToSystem(reason: .timeLimit, foreground: true))
+        XCTAssertFalse(FollowPolicy.handsCardToSystem(reason: .permission, foreground: true))
+        // The other reasons end the card themselves.
+        for reason in [FollowPolicy.Reason.arrived, .unfollowed, .dismissed, .tripEnded] {
+            XCTAssertFalse(FollowPolicy.handsCardToSystem(reason: reason, foreground: false))
+        }
+    }
+
+    func testGoingToTheBackgroundHandsTheCardOverUnlessBackgroundFollowingKeepsTheAppRunning() {
+        XCTAssertTrue(FollowPolicy.handsCardOnBackground(hasCard: true, backgroundRunning: false))   // location refused or off
+        XCTAssertFalse(FollowPolicy.handsCardOnBackground(hasCard: true, backgroundRunning: true))
+        XCTAssertFalse(FollowPolicy.handsCardOnBackground(hasCard: false, backgroundRunning: false))
     }
 
     func testTheLightFeedIsAskedEveryMinuteAndEveryHalfMinuteNearTheStop() {
@@ -488,5 +541,200 @@ final class TripCheckTests: XCTestCase {
         let url = try XCTUnwrap(RideLink.url(vehicle: "", trip: "", stopSequence: nil, place: "id:S6"))
         XCTAssertEqual(RideLink.parse(url)?.place, "id:S6")
         XCTAssertEqual(RideLink.parse(url)?.vehicle, "")
+    }
+}
+
+// When a card ends without the app able to update it: the clock alone, a feed that answers late or not at all, a late
+// vehicle whose time keeps moving, the removal time handed to iOS, and what a relaunch does.
+final class RideEndingTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 10_000)
+
+    private func state(_ seconds: TimeInterval, role: RideActivityState.StopRole = .picked, reported: TimeInterval = -10,
+                       canceled: Bool = false) -> RideActivityState {
+        let predicted = now.addingTimeInterval(seconds)
+        return RideActivityState(scheduled: predicted.addingTimeInterval(-120), predicted: predicted,
+                                 reportedAt: now.addingTimeInterval(reported), basis: .live, stopName: "Colfax & Speer",
+                                 role: role, stopsAway: 2, canceled: canceled)
+    }
+
+    private func answer(_ seconds: TimeInterval?, at age: TimeInterval = 5, trip: String = "T9") -> StopObservation {
+        let departures = seconds.map { [TripDeparture(tripId: trip, route: "15", scheduled: nil,
+                                                      predicted: now.addingTimeInterval($0), canceled: false)] } ?? []
+        return StopObservation(stopKey: "S3", departures: departures, observedAt: now.addingTimeInterval(-age))
+    }
+
+    // MARK: The clock alone
+
+    func testTheRidersStopEndsAsArrivedWhenItsLastKnownTimeIsMoreThanFiveMinutesPast() {
+        XCTAssertNil(RideActivityFeed.overdue(state(-300), now: now))
+        XCTAssertEqual(RideActivityFeed.overdue(state(-301), now: now), .arrived)
+        XCTAssertNil(RideActivityFeed.overdue(state(60), now: now))
+        var near = state(-301)
+        near.role = .nearYou
+        XCTAssertEqual(RideActivityFeed.overdue(near, now: now), .arrived)
+        // A canceled trip never arrives; it just ends.
+        XCTAssertEqual(RideActivityFeed.overdue(state(-301, canceled: true), now: now), .vehicleGone)
+    }
+
+    func testOnlyTheVehiclesNextStopWaitsTenMinutes() {
+        XCTAssertNil(RideActivityFeed.overdue(state(-600, role: .next), now: now))
+        XCTAssertEqual(RideActivityFeed.overdue(state(-601, role: .next), now: now), .vehicleGone)
+    }
+
+    func testTheTimetableTimeCountsWhenThereIsNoPredictionAndNoTimeMeansNoBackstop() {
+        let timetable = RideActivityState(scheduled: now.addingTimeInterval(-400), predicted: nil, reportedAt: nil,
+                                          basis: .scheduleOnly, stopName: "Colfax & Speer", role: .picked)
+        XCTAssertEqual(RideActivityFeed.overdue(timetable, now: now), .arrived)
+        let nothing = RideActivityState(scheduled: nil, predicted: nil, reportedAt: nil, basis: .unavailable)
+        XCTAssertNil(RideActivityFeed.overdue(nothing, now: now))
+    }
+
+    func testAnOldReportIsRecognised() {
+        XCTAssertFalse(RideActivityFeed.looksOld(state(300, reported: -120), now: now))
+        XCTAssertTrue(RideActivityFeed.looksOld(state(300, reported: -121), now: now))
+        XCTAssertTrue(RideActivityFeed.looksOld(RideActivityState(scheduled: nil, predicted: nil, reportedAt: nil, basis: .live), now: now))
+    }
+
+    // MARK: One look at the light feed
+
+    func testNoAnswerAtAllEndsTheRidersStopAfterFiveMinutesAndNotBefore() {
+        let early = RideActivityFeed.afterPoll(observation: nil, tripId: "T9", previous: state(-240), now: now)
+        XCTAssertEqual(early, .wait)
+        let late = RideActivityFeed.afterPoll(observation: nil, tripId: "T9", previous: state(-360), now: now)
+        // Past the two minutes a gone vehicle's card stays, so it goes at once.
+        XCTAssertEqual(late, .arrived(state(-360), at: now.addingTimeInterval(-360), after: 0))
+    }
+
+    func testAnOldAnswerIsNoAnswer() {
+        let old = answer(-200, at: 400)
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: old, tripId: "T9", previous: state(-240), now: now), .wait)
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: old, tripId: "T9", previous: state(-400), now: now),
+                       .arrived(state(-400), at: now.addingTimeInterval(-400), after: 0))
+    }
+
+    func testTheNextStopWaitsTenMinutesWithOrWithoutAnAnswer() {
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: nil, tripId: "T9", previous: state(-540, role: .next), now: now), .wait)
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: nil, tripId: "T9", previous: state(-660, role: .next), now: now), .tripEnded)
+        // The feed goes on listing the trip with the same time in the past: the clock still ends it.
+        let listing = answer(-660)
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: listing, tripId: "T9", previous: state(-660, role: .next), now: now), .tripEnded)
+        // Listed with a time only a little past: shown, not ended.
+        guard case .push(let shown) = RideActivityFeed.afterPoll(observation: answer(-120), tripId: "T9",
+                                                                 previous: state(-120, role: .next), now: now) else {
+            return XCTFail("a next stop a little past is still shown")
+        }
+        XCTAssertEqual(shown.predicted, now.addingTimeInterval(-120))
+    }
+
+    func testAFreshAnswerWithTheStopsTimeGoneByEndsItAsArrivedAndKeepsTheCardForTheRestOfTwoMinutes() {
+        let result = RideActivityFeed.afterPoll(observation: answer(-90), tripId: "T9", previous: state(100), now: now)
+        guard case .arrived(let last, let time, let after) = result else { return XCTFail("expected arrived, got \(result)") }
+        XCTAssertEqual(time, now.addingTimeInterval(-90))
+        XCTAssertEqual(last.predicted, time)
+        XCTAssertEqual(after, 30)
+        // A fresh answer that no longer lists the trip says the same.
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: answer(nil), tripId: "T9", previous: state(-90), now: now),
+                       .arrived(state(-90), at: now.addingTimeInterval(-90), after: 30))
+        // Not yet a minute past: still shown as due.
+        guard case .push = RideActivityFeed.afterPoll(observation: answer(-30), tripId: "T9", previous: state(100), now: now) else {
+            return XCTFail("within the minute it is still shown")
+        }
+    }
+
+    func testALateVehicleWhoseTimeKeepsMovingLaterIsNeverEndedEarly() {
+        // Predicted five minutes ago, and every look finds the prediction a little later than the clock: it is always pushed.
+        var previous = state(-400)
+        for step in 0..<12 {
+            let clock = now.addingTimeInterval(TimeInterval(step) * 60)
+            let moved = StopObservation(stopKey: "S3", departures: [TripDeparture(tripId: "T9", route: "15", scheduled: nil,
+                                        predicted: clock.addingTimeInterval(150), canceled: false)],
+                                        observedAt: clock.addingTimeInterval(-5))
+            let result = RideActivityFeed.afterPoll(observation: moved, tripId: "T9", previous: previous, now: clock)
+            guard case .push(let next) = result else { return XCTFail("step \(step) ended a late vehicle: \(result)") }
+            XCTAssertEqual(next.predicted, clock.addingTimeInterval(150))
+            previous = next
+        }
+        // The same vehicle with the feed down: nothing moves the time, so five minutes after it the clock ends it.
+        let silent = now.addingTimeInterval(11 * 60 + 150 + 301)
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: nil, tripId: "T9", previous: previous, now: silent),
+                       .arrived(previous, at: previous.predicted!, after: 0))
+    }
+
+    func testACanceledTripEndsPlainlyAfterFiveMinutes() {
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: nil, tripId: "T9", previous: state(-200, canceled: true), now: now), .wait)
+        XCTAssertEqual(RideActivityFeed.afterPoll(observation: nil, tripId: "T9", previous: state(-301, canceled: true), now: now), .tripEnded)
+    }
+
+    // MARK: Handing the card to iOS
+
+    func testTheRemovalTimeIsTwoMinutesAfterTheStopsTime() {
+        XCTAssertEqual(RideActivityFeed.ending(for: state(600), now: now), .at(now.addingTimeInterval(720)))
+        // The timetable when there is no prediction; the arrival when it has happened.
+        let timetable = RideActivityState(scheduled: now.addingTimeInterval(900), predicted: nil, reportedAt: nil,
+                                          basis: .scheduleOnly, stopName: "Colfax & Speer", role: .picked)
+        XCTAssertEqual(RideActivityFeed.ending(for: timetable, now: now), .at(now.addingTimeInterval(1020)))
+        let arrived = RideActivityFeed.arrived(state(600), at: now.addingTimeInterval(-60), now: now)
+        XCTAssertEqual(RideActivityFeed.ending(for: arrived, now: now), .at(now.addingTimeInterval(60)))
+    }
+
+    func testACardWhoseTimeAndGraceHavePassedIsRemovedAtOnce() {
+        XCTAssertEqual(RideActivityFeed.ending(for: state(-119), now: now), .at(now.addingTimeInterval(1)))
+        XCTAssertEqual(RideActivityFeed.ending(for: state(-120), now: now), .immediately)
+        XCTAssertEqual(RideActivityFeed.ending(for: state(-3000), now: now), .immediately)
+    }
+
+    func testTheRemovalTimeStaysInsideTheFourHoursIosAllows() {
+        XCTAssertLessThan(RideActivityFeed.dismissalWindow, 4 * 3600)
+        XCTAssertEqual(RideActivityFeed.ending(for: state(6 * 3600), now: now), .at(now.addingTimeInterval(RideActivityFeed.dismissalWindow)))
+        XCTAssertEqual(RideActivityFeed.ending(for: state(3 * 3600), now: now), .at(now.addingTimeInterval(3 * 3600 + 120)))
+    }
+
+    func testACardWithNoTimeAtAllIsStillGivenARemovalTime() {
+        let nothing = RideActivityState(scheduled: nil, predicted: nil, reportedAt: nil, basis: .unavailable)
+        XCTAssertEqual(RideActivityFeed.ending(for: nothing, now: now), .at(now.addingTimeInterval(RideActivityFeed.unknownTimeHold)))
+    }
+
+    func testEndingTheCardItselfIsNotTheRiderDismissingIt() {
+        // The system reports "ended" for the app's own end; only the card going away ends the following.
+        XCTAssertFalse(RideActivityFeed.endsFollowing(.ended, handedOff: true))
+        XCTAssertTrue(RideActivityFeed.endsFollowing(.dismissed, handedOff: true))
+        XCTAssertTrue(RideActivityFeed.endsFollowing(.ended, handedOff: false))
+        XCTAssertTrue(RideActivityFeed.endsFollowing(.dismissed, handedOff: false))
+    }
+
+    // MARK: Coming back
+
+    func testAnActiveCardLongPastItsStopIsEndedAtOnceOnRelaunch() {
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(-400), handedOffUntil: nil, now: now), .endNow)
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(-200), handedOffUntil: nil, now: now), .keep)
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(300), handedOffUntil: nil, now: now), .keep)
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(-601, role: .next), handedOffUntil: nil, now: now), .endNow)
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(-500, role: .next), handedOffUntil: nil, now: now), .keep)
+    }
+
+    func testACardTheAppEndedIsReplacedByANewOneOnlyBeforeItsRemovalTime() {
+        let until = now.addingTimeInterval(600)
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(480), handedOffUntil: until, now: now), .resume)
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(-60), handedOffUntil: until, now: now), .resume)
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(480), handedOffUntil: now, now: now), .endNow)
+        XCTAssertEqual(RideActivityFeed.relaunch(state: state(480), handedOffUntil: now.addingTimeInterval(-1), now: now), .endNow)
+    }
+
+    // MARK: What the phone keeps
+
+    func testTheRidersStopIsKeptAndErased() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "RideEndingTests"))
+        defaults.removePersistentDomain(forName: "RideEndingTests")
+        defer { defaults.removePersistentDomain(forName: "RideEndingTests") }
+        XCTAssertNil(FollowMemoryStore.load(defaults))
+        let memory = FollowMemory(activityId: "A1", stopSequence: 12, locked: 14, onBus: true, removal: now.addingTimeInterval(600))
+        FollowMemoryStore.save(memory, to: defaults)
+        XCTAssertEqual(FollowMemoryStore.load(defaults), memory)
+        let bare = FollowMemory(activityId: "A2", stopSequence: nil, locked: nil)
+        FollowMemoryStore.save(bare, to: defaults)
+        XCTAssertEqual(FollowMemoryStore.load(defaults), bare)
+        XCTAssertFalse(try XCTUnwrap(FollowMemoryStore.load(defaults)).onBus)
+        FollowMemoryStore.clear(defaults)
+        XCTAssertNil(FollowMemoryStore.load(defaults))
     }
 }

@@ -15,7 +15,10 @@ struct RidesLayer: ViewModifier {
         content
             .environment(\.rides, hub)
             .task { hub.attach(model: model, command: { value in command = value }, pick: pick) }
-            .onChange(of: phase, initial: true) { _, next in hub.setActive(next == .active) }
+            .onChange(of: phase, initial: true) { _, next in
+                hub.setActive(next == .active)
+                if next == .background { hub.appWentToBackground() }
+            }
             .onOpenURL { hub.open($0) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 hub.protectedDataAvailable()

@@ -13,9 +13,11 @@ extension UIColor {
     }
 }
 
-// The Live Activity the rider started, if any. One at a time. The app updates it while it can run; when it
-// cannot, the activity's own stale date makes the Lock Screen say the data is old. Updates arrive only from the
-// app here; a later push path could call `push(_:)` the same way.
+// The Live Activity the rider started, if any. One at a time. The app updates it while it can run. When nothing keeps
+// the app running (the phone is locked and background following is off) the app ends the card first, with a removal time
+// for iOS to keep (`handOff`), and starts a new one when the rider comes back (`resumeIfHandedOff`). A card nobody can
+// update says so by its own stale date. Updates arrive only from the app here; a later push path could call `push(_:)`
+// the same way.
 @MainActor
 final class RideActivities: ObservableObject {
     struct Followed: Equatable {
@@ -45,6 +47,10 @@ final class RideActivities: ObservableObject {
     private var lastState: RideActivityState?
     private var watcher: Task<Void, Never>?
     private var missingSince: TimeInterval?
+    // The card the app ended itself, for iOS to remove at `removal`. The rider is still following until then: its end is
+    // not a dismissal, and nothing is sent to it.
+    private var handoff: (id: String, removal: Date)?
+    private var flaggedOld = false
     // Trips whose activity ended (by the rider, the system or arrival): never started again automatically today.
     private(set) var endedTripIds = Set<String>()
     private(set) var lastEnd: EndReason?
@@ -55,31 +61,95 @@ final class RideActivities: ObservableObject {
 
     init() { adopt() }
 
-    // An activity left over from an earlier run of the app: keep following it, and end any extras.
-    private func adopt() {
-        let running = Activity<RideActivityAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
-        guard let first = running.first else { return }
-        track(first)
-        for extra in running.dropFirst() { Task { await extra.end(nil, dismissalPolicy: .immediate) } }
+    // An activity left over from an earlier run of the app: keep following it with the stop the rider had, and end any
+    // extras. One whose stop's time is long past is ended at once; one the app ended itself for iOS to remove comes back
+    // as a new card when the app is next on screen.
+    private func adopt(now: Date = Date()) {
+        let memory = FollowMemoryStore.load()
+        let all = Activity<RideActivityAttributes>.activities
+        let running = all.filter { $0.activityState == .active || $0.activityState == .stale }
+        if let first = running.first {
+            for extra in running.dropFirst() { Task { await extra.end(nil, dismissalPolicy: .immediate) } }
+            let state = first.content.state
+            if RideActivityFeed.relaunch(state: state, handedOffUntil: nil, now: now) == .endNow {
+                lastEnd = .arrived
+                endedTripIds.insert(first.attributes.tripId)
+                FollowMemoryStore.clear()
+                Task { await first.end(nil, dismissalPolicy: .immediate) }
+                return
+            }
+            track(first)
+            lastState = state
+            if let memory, memory.activityId == first.id { applyMemory(memory) }
+            remember()
+            return
+        }
+        if let memory, let removal = memory.removal, let ended = all.first(where: { $0.id == memory.activityId }),
+           ended.activityState == .ended {
+            if RideActivityFeed.relaunch(state: ended.content.state, handedOffUntil: removal, now: now) == .resume {
+                activity = ended
+                followed = Self.makeFollowed(from: ended.attributes)
+                applyMemory(memory)
+                lastState = ended.content.state
+                handoff = (ended.id, removal)
+                watch(ended)
+                return
+            }
+            Task { await ended.end(nil, dismissalPolicy: .immediate) }
+        }
+        FollowMemoryStore.clear()
+    }
+
+    private static func makeFollowed(from a: RideActivityAttributes) -> Followed {
+        Followed(kind: a.kind, vehicleId: a.vehicleId, tripId: a.tripId, stopSequence: a.stopSequence,
+                 place: a.place, routeLabel: a.routeLabel, destination: a.destination)
+    }
+
+    private func applyMemory(_ memory: FollowMemory) {
+        followed?.stopSequence = memory.stopSequence
+        followed?.locked = memory.locked
+        followed?.onBus = memory.onBus
+    }
+
+    // The rider's stop is kept on the phone while following, so a relaunch keeps it. Erased when following ends.
+    private func remember() {
+        guard let activity, let followed else { return }
+        FollowMemoryStore.save(FollowMemory(activityId: activity.id, stopSequence: followed.stopSequence, locked: followed.locked,
+                                            onBus: followed.onBus, removal: handoff?.removal))
     }
 
     private func track(_ value: Activity<RideActivityAttributes>) {
         activity = value
-        let a = value.attributes
-        followed = Followed(kind: a.kind, vehicleId: a.vehicleId, tripId: a.tripId, stopSequence: a.stopSequence,
-                            place: a.place, routeLabel: a.routeLabel, destination: a.destination)
+        followed = Self.makeFollowed(from: value.attributes)
         lastState = nil
         missingSince = nil
+        flaggedOld = false
+        watch(value)
+    }
+
+    private func watch(_ value: Activity<RideActivityAttributes>) {
         watcher?.cancel()
         let id = value.id
         watcher = Task { [weak self] in
             for await state in value.activityStateUpdates {
-                if state == .ended || state == .dismissed {
-                    self?.finish(id, reason: .dismissed)
-                    return
-                }
+                guard let self else { return }
+                if (state == .ended || state == .dismissed), self.cardEnded(id, state) { return }
             }
         }
+    }
+
+    // True when the card's end means following is over.
+    private func cardEnded(_ id: String, _ state: ActivityState) -> Bool {
+        let handedOff = handoff?.id == id
+        guard RideActivityFeed.endsFollowing(state == .dismissed ? .dismissed : .ended, handedOff: handedOff) else { return false }
+        if handedOff { finishHandoff(id) } else { finish(id, reason: .dismissed) }
+        return true
+    }
+
+    private func finishHandoff(_ id: String) {
+        guard activity?.id == id else { return }
+        let due = handoff.map { Date() >= $0.removal.addingTimeInterval(-30) } ?? true
+        finish(id, reason: due ? .arrived : .dismissed)
     }
 
     private func finish(_ id: String, reason: EndReason) {
@@ -89,6 +159,8 @@ final class RideActivities: ObservableObject {
         activity = nil
         followed = nil
         lastState = nil
+        handoff = nil
+        FollowMemoryStore.clear()
     }
 
     func clearMessage() { message = nil }
@@ -121,6 +193,7 @@ final class RideActivities: ObservableObject {
             lastEnd = nil
             lastState = state
             message = nil
+            remember()
             return nil
         } catch {
             message = "Could not start the Live Activity: \(error.localizedDescription)"
@@ -139,7 +212,7 @@ final class RideActivities: ObservableObject {
         let alert = AlertConfiguration(title: LocalizedStringResource(String.LocalizationValue(title)),
                                        body: LocalizedStringResource(String.LocalizationValue(body)), sound: .default)
         do {
-            _ = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil),
+            _ = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: state.staleDate),
                                      pushType: nil, style: .standard, alertConfiguration: alert, start: start)
             return true
         } catch {
@@ -152,15 +225,25 @@ final class RideActivities: ObservableObject {
 
     // Sends a new state when it differs from the last one. Both the vehicle path and any later push path use it.
     func push(_ state: RideActivityState) {
-        guard let activity, state != lastState else { return }
+        guard let activity, handoff == nil, state != lastState else { return }
         lastState = state
+        flaggedOld = false
         Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
+    }
+
+    // The light feed gave nothing new and the card's last report is already old. Its stale date may be much later (the
+    // stop's time), so the app makes it stale now: the card then says "Last known" instead of counting down on old data.
+    func flagOld(now: Date = Date()) {
+        guard let activity, handoff == nil, let state = lastState, !flaggedOld,
+              RideActivityFeed.looksOld(state, now: now) else { return }
+        flaggedOld = true
+        Task { await activity.update(ActivityContent(state: state, staleDate: now)) }
     }
 
     // Called with what the app currently knows about the followed vehicle.
     func refresh(vehicle: Vehicle?, rows: [Arrival]?, tripReceived: Date?, fleetKnown: Bool, rider: GeoPoint?,
                  now: Date = Date()) {
-        guard let followed, activity != nil else { return }
+        guard let followed, activity != nil, handoff == nil else { return }
         let time = now.timeIntervalSince1970
         if vehicle == nil { missingSince = missingSince ?? time } else { missingSince = nil }
         let received = tripReceived?.timeIntervalSince1970
@@ -171,7 +254,10 @@ final class RideActivities: ObservableObject {
         if let rows, let choice = RiderStop.choose(rows: rows, picked: followed.stopSequence, locked: followed.locked,
                                                    rider: rider, onBus: followed.onBus, now: time) {
             targetRow = choice.row
-            if choice.role == .nearYou, followed.locked == nil { self.followed?.locked = choice.row.id }
+            if choice.role == .nearYou, followed.locked == nil {
+                self.followed?.locked = choice.row.id
+                remember()
+            }
             if choice.role != .next { target = choice.row.id }
         }
         if let end = RideActivityFeed.finished(vehicle: vehicle, fleetKnown: fleetKnown, missingSince: missingSince,
@@ -193,6 +279,7 @@ final class RideActivities: ObservableObject {
         guard followed != nil, followed?.stopSequence != sequence else { return }
         followed?.stopSequence = sequence
         followed?.locked = nil
+        remember()
     }
 
     // "I'm on this bus": no stop near the rider is guessed any more; the vehicle's next stop is used until they pick one.
@@ -200,6 +287,7 @@ final class RideActivities: ObservableObject {
         guard followed?.vehicleId == vehicleId, followed?.onBus == false else { return }
         followed?.onBus = true
         if followed?.stopSequence == nil { followed?.locked = nil }
+        remember()
     }
 
     func stop(reason: EndReason = .unfollowed, final: RideActivityState? = nil, after seconds: TimeInterval = 0) {
@@ -209,23 +297,81 @@ final class RideActivities: ObservableObject {
         self.activity = nil
         followed = nil
         lastState = nil
+        handoff = nil
+        FollowMemoryStore.clear()
         watcher?.cancel()
-        Task {
-            let policy: ActivityUIDismissalPolicy = seconds > 0 ? .after(Date().addingTimeInterval(seconds)) : .immediate
-            if let final {
-                await activity.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: policy)
-            } else {
-                await activity.end(nil, dismissalPolicy: policy)
-            }
-        }
+        let policy: ActivityUIDismissalPolicy = seconds > 0 ? .after(Date().addingTimeInterval(seconds)) : .immediate
+        end(activity, content: final.map { ActivityContent(state: $0, staleDate: nil) }, policy: policy)
     }
 
     private func endNow() {
         guard let activity else { return }
         self.activity = nil
         followed = nil
+        handoff = nil
+        FollowMemoryStore.clear()
         watcher?.cancel()
         Task { await activity.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    // The app can no longer run (it went to the background with nothing keeping it going, or background following hit
+    // its limit or lost its permission): end the card with its current state and the time iOS is to remove it, two
+    // minutes after the stop's time (at most four hours on, which iOS allows). A card whose time has already passed is
+    // removed at once. The rider is still following: coming back replaces this card with a new one. Stops away is
+    // dropped, as the light feed does, since nothing will keep that number true.
+    func handOff(now: Date = Date()) {
+        guard let activity, handoff == nil, followed != nil else { return }
+        var state = activity.content.state
+        state.stopsAway = nil
+        switch RideActivityFeed.ending(for: state, now: now) {
+        case .immediately:
+            stop(reason: .arrived)
+        case .at(let removal):
+            handoff = (activity.id, removal)
+            remember()
+            end(activity, content: ActivityContent(state: state, staleDate: state.staleDate), policy: .after(removal))
+        }
+    }
+
+    // The app is on screen again. A card it ended for iOS to remove is replaced by a new one for the same trip and the
+    // same stop while its removal time is ahead (the rider did not stop following), and the ended one is taken off at once
+    // so there are never two. If the rider swiped it away or iOS removed it meanwhile, following is over.
+    func resumeIfHandedOff(now: Date = Date()) {
+        guard let old = activity, let handoff, old.id == handoff.id, let kept = followed else { return }
+        let state = old.content.state
+        guard old.activityState == .ended,
+              RideActivityFeed.relaunch(state: state, handedOffUntil: handoff.removal, now: now) == .resume else {
+            if old.activityState != .dismissed { Task { await old.end(nil, dismissalPolicy: .immediate) } }
+            finishHandoff(old.id)
+            return
+        }
+        guard enabled else { finishHandoff(old.id); return }
+        do {
+            let stale = state.staleDate.flatMap { $0 > now ? $0 : nil }
+            let made = try Activity.request(attributes: old.attributes, content: ActivityContent(state: state, staleDate: stale),
+                                            pushType: nil)
+            self.handoff = nil
+            track(made)
+            followed = kept
+            lastState = state
+            remember()
+            Task { await old.end(nil, dismissalPolicy: .immediate) }
+        } catch {
+            message = "Could not start the Live Activity: \(error.localizedDescription)"
+            finishHandoff(old.id)
+        }
+    }
+
+    // Ends the card; while the app is still running in the background the end gets the time it needs.
+    private func end(_ activity: Activity<RideActivityAttributes>, content: ActivityContent<RideActivityState>?,
+                     policy: ActivityUIDismissalPolicy) {
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "End Live Activity") { UIApplication.shared.endBackgroundTask(task) }
+        let held = task
+        Task {
+            await activity.end(content, dismissalPolicy: policy)
+            UIApplication.shared.endBackgroundTask(held)
+        }
     }
 
     // Activities scheduled for later (iOS 26) or running, for the automatic-start check.

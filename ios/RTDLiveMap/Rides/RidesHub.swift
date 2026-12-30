@@ -161,6 +161,9 @@ final class RidesHub: ObservableObject {
         active = on
         if on {
             diagnostics.noteActive()
+            // A card the app ended on the way out is replaced by a new one, with what the app knows now.
+            activities.resumeIfHandedOff()
+            refreshActivity(model?.fleet)
             predicted = false
             if store.isReady {
                 predictIfNeeded()
@@ -178,6 +181,14 @@ final class RidesHub: ObservableObject {
         }
         syncFollowing()
         syncBackground()
+    }
+
+    // The app is in the background (not just covered by a sheet or the app switcher). With a card up and nothing keeping the
+    // app running, the card is ended now for iOS to remove after the stop's time: see RideActivities.handOff.
+    func appWentToBackground() {
+        guard FollowPolicy.handsCardOnBackground(hasCard: activities.followed != nil, backgroundRunning: background.isRunning) else { return }
+        activities.handOff()
+        diagnostics.noteFollow("card ended for iOS to remove: the app is not kept running")
     }
 
     // Background location and the light feed for a followed vehicle: see BackgroundFollow.

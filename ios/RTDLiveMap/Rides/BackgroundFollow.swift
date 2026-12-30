@@ -5,7 +5,8 @@ import Foundation
 // what lets iOS keep it running. While hidden it asks the relay's light per-stop feed (CardFeedClient) for this one
 // trip's times instead of the whole fleet stream. The phone's position is never part of any request.
 //
-// The rules for when this starts and stops are plain functions here so the tests can run them.
+// The rules for when this starts and stops, and what happens to the card when nothing keeps the app running, are plain
+// functions here so the tests can run them.
 enum FollowPolicy {
     static let hardLimit: TimeInterval = 7200     // two hours, whatever else happens
 
@@ -43,6 +44,19 @@ enum FollowPolicy {
         if !allowed { return .permission }
         if now.timeIntervalSince(startedAt) >= hardLimit { return .timeLimit }
         return nil
+    }
+
+    // Background following stopped while the app is not on screen, because the 2 hours ran out or location was turned
+    // off: nothing keeps the app running any more, so the card is ended for iOS to remove. In the foreground the app
+    // can still update it, and going to the background hands it over then.
+    static func handsCardToSystem(reason: Reason, foreground: Bool) -> Bool {
+        !foreground && (reason == .timeLimit || reason == .permission)
+    }
+
+    // The app goes to the background: with a card up and no background following running (location refused or off, or a
+    // card that is not for a vehicle), nothing will update it, so it is handed to iOS to remove after the stop's time.
+    static func handsCardOnBackground(hasCard: Bool, backgroundRunning: Bool) -> Bool {
+        hasCard && !backgroundRunning
     }
 
     // While hidden: every 30 seconds in the last ten minutes before the rider's stop, otherwise every minute. One
@@ -115,34 +129,38 @@ final class BackgroundFollow {
         startedAt = nil
         location.stopBackground()
         diagnostics.noteFollow("stopped: \(reason.words)")
+        if FollowPolicy.handsCardToSystem(reason: reason, foreground: foreground) {
+            activities.handOff()
+            diagnostics.noteFollow("card ended for iOS to remove")
+        }
     }
 
-    // One look at the followed trip's time at the rider's stop, only while the app is hidden. Returns the wait.
+    // One look at the followed trip's time at the rider's stop, only while the app is hidden. Returns the wait. What the
+    // look means is RideActivityFeed.afterPoll; the clock alone ends the card when no answer comes (or an old one).
     private func pollOnce() async -> TimeInterval {
         sync(foreground: foreground)
         guard startedAt != nil else { return 60 }
         guard !foreground, let followed = activities.followed, !followed.vehicleId.isEmpty,
-              let previous = activities.lastSentState, let row = activities.targetRow, !row.stopId.isEmpty else { return 30 }
+              let previous = activities.lastSentState else { return 30 }
         let target = previous.predicted ?? previous.scheduled
         let wait = FollowPolicy.pollInterval(secondsToStop: target.map { $0.timeIntervalSince(Date()) })
-        let observation = await CardFeedClient.observe(stopKey: row.stopId, stopIds: [row.stopId])
+        // Without the rider's stop (not known since the app opened) only the clock can tell.
+        var observation: StopObservation?
+        if let row = activities.targetRow, !row.stopId.isEmpty {
+            observation = await CardFeedClient.observe(stopKey: row.stopId, stopIds: [row.stopId])
+        }
         guard !foreground, activities.followed?.tripId == followed.tripId else { return wait }
         let now = Date()
-        if let next = RideActivityFeed.background(from: observation, tripId: followed.tripId, previous: previous, now: now) {
-            if next.role != .next, !next.canceled, let time = next.predicted ?? next.scheduled,
-               now.timeIntervalSince(time) > RideActivityFeed.arrivedGrace {
-                activities.stop(reason: .arrived, final: RideActivityFeed.arrived(next, at: time, now: now), after: 120)
-            } else {
-                diagnostics.notePoll(at: now)
-                activities.push(next)
-            }
-        } else if let observation, observation.isFresh(at: now), let time = previous.predicted ?? previous.scheduled {
-            // The answer is fresh and no longer lists this trip at the stop: past the stop, or the trip is over.
-            if previous.role != .next, now.timeIntervalSince(time) > RideActivityFeed.arrivedGrace {
-                activities.stop(reason: .arrived, final: RideActivityFeed.arrived(previous, at: time, now: now), after: 120)
-            } else if now.timeIntervalSince(time) > RideActivityFeed.missingLimit {
-                activities.stop(reason: .tripEnded)
-            }
+        switch RideActivityFeed.afterPoll(observation: observation, tripId: followed.tripId, previous: previous, now: now) {
+        case .push(let next):
+            diagnostics.notePoll(at: now)
+            activities.push(next)
+        case .arrived(let last, let time, let after):
+            activities.stop(reason: .arrived, final: RideActivityFeed.arrived(last, at: time, now: now), after: after)
+        case .tripEnded:
+            activities.stop(reason: .tripEnded)
+        case .wait:
+            activities.flagOld(now: now)
         }
         return wait
     }

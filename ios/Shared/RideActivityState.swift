@@ -31,10 +31,21 @@ struct RideActivityState: Codable, Hashable {
     // How long after its last report the data stops counting as current: the same two minutes the map uses.
     static let freshSeconds: TimeInterval = 120
 
-    // The date the system should call this content old. It never sits in the future past the freshness limit.
+    // The time the card counts to: the prediction, else the timetable.
+    var lastKnownTime: Date? { predicted ?? scheduled }
+
+    // The date the system should call this content old: two minutes after the last report, but never before the
+    // stop's own time. A card nobody updates is drawn again once, at this date, so that draw has to come after the
+    // stop's time: it then reads "Passed 8:06 AM", never a countdown or a "Last known" that looks like a coming
+    // vehicle. While the app runs and has no new answer it makes the card stale itself (RideActivities.flagOld).
     // The last update ("Arrived") is never old.
     var staleDate: Date? {
-        arrivedAt != nil ? nil : reportedAt.map { $0.addingTimeInterval(Self.freshSeconds) }
+        guard arrivedAt == nil else { return nil }
+        let report = reportedAt.map { $0.addingTimeInterval(Self.freshSeconds) }
+        let passed = lastKnownTime.map { $0.addingTimeInterval(1) }
+        guard let report else { return passed }
+        guard let passed else { return report }
+        return max(report, passed)
     }
 }
 
@@ -173,6 +184,10 @@ struct RideCardText: Equatable {
             RideCardText(title: title, stopLine: stopLine, big: big, bigDate: date, small: small, status: status,
                          compact: compact, compactIcon: icon, tone: tone, current: current)
         }
+        // The stop's time has gone by and nothing has updated the card since: it says so and never counts down.
+        func passed(_ time: Date) -> RideCardText {
+            card("Passed", small: Denver.clock(time), status: "Not updated", icon: "clock", tone: .muted, current: false)
+        }
 
         if let arrived = state.arrivedAt {
             return card("Arrived", small: Denver.clock(arrived), icon: "checkmark.circle", tone: .normal, current: false)
@@ -186,7 +201,9 @@ struct RideCardText: Equatable {
         case .unavailable:
             return card("No time", status: "No time from RTD", icon: "questionmark.circle", tone: .muted, current: false)
         case .scheduleOnly:
-            // Only the timetable: never minutes, whatever the clock says.
+            // Only the timetable: never minutes, whatever the clock says. Once its time has gone by with no report
+            // since, it is a time that passed.
+            if old, let scheduled = state.scheduled, scheduled <= now { return passed(scheduled) }
             let when = state.scheduled.map { Denver.clock($0) } ?? ""
             return card("Scheduled", small: when, status: "No live position yet", icon: "calendar", tone: .muted, current: false)
         case .live:
@@ -194,6 +211,7 @@ struct RideCardText: Equatable {
                 return card("No time", status: "No time from RTD", icon: "questionmark.circle", tone: .muted, current: false)
             }
             if old {
+                if predicted <= now { return passed(predicted) }
                 let note = age.map { "Not updated \u{00B7} " + RideActivityDisplay.elapsed(Int($0)) + " ago" } ?? "Not updated \u{00B7} update time unknown"
                 return card("Last known", small: Denver.clock(predicted), status: note, icon: "clock.badge.exclamationmark",
                             tone: .warning, current: false)

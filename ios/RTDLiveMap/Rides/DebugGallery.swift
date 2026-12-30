@@ -188,6 +188,7 @@ struct LiveActivityGallery: View {
         case 3:
             Text("Arrived, no time, usual trip, train (sample)").font(.title3.bold())
             lock("Arrived", info(), RideActivityFeed.arrived(live(0, late: 0, away: 1), at: at(-0.5), now: Date()))
+            lock("Its time passed, nothing updated since", info(), live(-30, reported: -35 * 60), stale: true)
             lock("RTD has no time for the stop", info(), RideActivityState(scheduled: nil, predicted: nil, reportedAt: nil, basis: .unavailable,
                                                                            stopName: "16th & California"))
             lock("Usual trip (fixed boarding stop)", info("15", to: "East Colfax", stop: "Colfax & Grant", vehicle: ""),
