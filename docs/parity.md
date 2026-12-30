@@ -73,3 +73,85 @@ the page works without it and has a TODO at the spot).
 | Service alerts | not now (Chris: must be very unobtrusive and must never show a wrong indication, such as a stop "closed" when the bus uses another station at the same stop) |
 | Bunching flags, share a bus | not chosen |
 | Polling a server for the viewport's vehicles; reload-when-a-new-version-ships helper | replaced by the relay's socket (the page has no polling and no server of its own) |
+
+## The iPhone app, row by row
+
+The native app (`ios/`, branch `ios/live-map`) is meant to match the live web map. This section goes through
+every row above. **kept** means the app does what the web does; **changed** means it does the same job a
+different way (the reason is given); **not matched** means the web does it and the app does not yet (the reason is
+given). The rules the two share (finding, stop search, departures at a stop and at a station, minutes text,
+choosing nearby stops, arrival minutes, which buses carry a minutes sign, delay bands and colours, whether the
+rider is at a station, the box clock, saved stops, recovering missed updates) are checked by one set of examples
+in `shared/fixtures/rules.json`, built from the web code by `node scripts/ios-rules.mjs --update` and run in
+Node (`test/ios-rules.test.mjs`) and in Swift (`RulesTests.swift`), so a difference between them fails a test.
+
+### Vehicles and the map
+
+| Feature | iPhone |
+| --- | --- |
+| Badge with a solid pointer toward the service direction | kept (drawn in Core Graphics, no pointer when no direction) |
+| Route colours | kept (`RouteColors.json`, made from `public/routes.mjs` by `scripts/ios-colors.mjs`) |
+| Route name on a badge, a station's list and the cards | kept: the route's id, as the web's (`badgeStyle`: `label: route`), so the Free MetroRide says **FMR** and BOND says BOND, not the relay's short names ("MetroRide", "Bound"), which the search still matches |
+| FreeRide endpoint-coded dots | kept (the end comes from the relay, else the headsign) |
+| No-route vehicles as small dim dots | kept |
+| Position age unknown, worded plainly | kept (a vehicle is "last known" by its own report: 120 s or older, or no report time) |
+| Guessed route: orange ring; guessed FreeRide ringed | kept |
+| One bar along the bottom (stations, route, stop or vehicle; close goes back a step) | changed: the bottom panel holds the vehicle card, the stop card, the departures card or the route bar, with the search field and the settings button; the station strip is an overlay under the status row at the top, because MapKit's map fills the screen and the strip must stay over it |
+| Tap a line in a station's list to open its vehicle | kept |
+| The picked stop's name and time above its ring ("Colfax & Logan · 5:05 AM") | kept: a marker of its own, drawn over every vehicle, as the web's tooltip is |
+| Search, locate and settings buttons in the lower right | changed: locate is at the top right, the search field and the settings gear are in the bottom panel (thumb reach, iOS habit) |
+| Zoom buttons hidden on phones | kept (the app has none; pinch only) |
+| Zoom level and version, tap to copy debug info | changed: Settings has the version, a Debug information switch and a Copy button; the text holds the connection, vehicle count, feed age, revision, route shown, stop open, folded stations, whether the rider is at a station, metres per point and the settings |
+| Stations in the bar with a count and the first few routes; tap for the whole list | kept (see the station rows below) |
+| Status message only while not live | kept: the pill shows only while the map is not live (Reconnecting, Last known, Waiting for RTD, Connecting, Sample vehicles; live means a confirmed feed under 3 minutes old, as the web's old-data limit) and has a solid background with a border in the status colour, so the map's labels do not show through; a tap refreshes. The feed's age and a "Refresh vehicles now" button are in Settings under Debug information |
+| Map opens at the last view | kept |
+| Blue dot with accuracy circle, locate button | kept: the app asks for location when it opens, as the web page does (map.js getCurrentPosition at load, then a live watch), so the first launch shows the blue dot and the minutes on the buses coming to the nearby stops. The first reading moves the map once, to the rider and no farther out than zoom 15, unless the rider has already touched the map or something else (a vehicle, a stop, a route, a usual-trip banner) has framed it; later readings move the dot only. If permission is refused, nothing is said on open; the "Location unavailable" message stays for a tap on the arrow. The reading never leaves the phone |
+| Pan, zoom, double-tap zoom, tap through a pile | kept |
+| Only vehicles near the view are drawn | kept in effect: the app gives MapKit the whole set and MapKit draws the ones on screen |
+| Closes the socket after a minute hidden, reopens on return | kept |
+| Map keeps a followed bus in view | kept (a pan, pinch or double tap ends following) |
+| Search: route (fit buses, line both directions, bar with count and how they are running, clear), fleet number, never remembered | kept (the line is drawn in both directions from the route's patterns in `stops.json`; the zoom to fit is never closer than zoom 14) |
+| Find a stop by name or number, its next buses, minutes on those buses only | kept |
+| From a stop in a bus's list to everything coming there; gate/track at a station; the stop photo | kept for "All arrivals here", gates and tracks, and the photo: on the stop card and, as on the web, a "Show me the stop" button next to "Back to bus" when the stop picked in a vehicle's list has one (fetched only on tap, with credit and licence links) |
+| Saved stops | kept (a star on the stop card; listed in the search while nothing is typed; on that phone only) |
+
+### The card and the stops
+
+| Feature | iPhone |
+| --- | --- |
+| Slim vehicle bar, one tap opens the full card | kept |
+| "Likely Route X to Y" with the evidence sentence | kept |
+| How late or early, near which stop | kept |
+| Upcoming stops in one scrolling list | kept (from the relay's trip request over the open socket) |
+| Stops drawn on the map, tap to focus, Back to bus | kept |
+| Route line through the trip's stops | kept |
+| Lights up the tapped bus's route, fades the others | kept |
+| Colour vehicles by delay (on time green, late red, early blue, unknown grey) | kept (Settings; the legend shows the four colours; the colours come from one table, `DelayBand.hex`, checked against the web's) |
+
+### Stations, yards, options
+
+| Feature | iPhone |
+| --- | --- |
+| Station strip for Union Station, Civic Center, Decatur-Federal with a count marker on the map | kept (count and the first few routes; tap for the whole list; Decatur only when the web would show it). Every box starts as the slim line with the station's name; a tap opens it and it folds 15 s after the last touch; time, a map move or being off screen never opens it; at a station the departures open it by themselves and it stays open, and leaving folds it 15 s later (`BoxClock`, the port of `createBoxClock` from branch `feat/boxes-start-condensed`) |
+| Departures at Union Station and Civic Center while the rider is there; a picked line puts minutes on its own vehicles | kept (by route and destination with gate or track; falls back to the vehicle list when the trip file is older than RTD's schedule, as the web does) |
+| Tap a count marker to draw every vehicle, tap again to fold | kept (per station, forgotten on relaunch) |
+| Dashed station outlines | kept: drawn in screen points as the web's (orange, 4 wide, dashed 10 on 7 off, round ends, no fill, 90% opaque); the first build used the map's own polygon renderer, which drew them about twice as thick and with long blurred dashes |
+| Garage option | kept (Settings; off by default) |
+| Platte yard always one count | kept (a count marker whatever the setting says; not shown while a route is picked, as on the web) |
+| Combine overlapping badges | changed: the combined badge shows the routes in it but not a minutes sign, and the selected bus is never combined |
+| Options remembered | kept (the three switches and the debug switch, on the phone) |
+
+### Minutes and the published files
+
+| Feature | iPhone |
+| --- | --- |
+| Minutes on the buses at the rider's nearby stops, by the web's rules (close in only, own buses only, gold when the trip's own vehicle reports, gray for RTD's prediction only) | kept; overlapping signs slide apart and are drawn in the web's order by a port of `badge-slide.mjs` (`BadgeSlide.swift`), run against the same examples as the web (`shared/fixtures/rules.json`, sections `badgeSlide` and `stackOrder`); the vehicle's own place never moves, only the badge's view |
+| Zoom levels (Leaflet zoom) | changed: MapKit has no zoom number, so the app converts metres per point (3.674 = zoom 15, the limit for the minutes); a found stop opens at zoom 16. The web opens at zoom 14 (7.35 m/pt) and a first reading takes it to zoom 15 or closer; the app opens at about 5 m/pt and a first reading or the arrow takes it to street level. MapKit fits the region it is asked for inside the map's margins and returned 3.85 to 3.95 m/pt for an ask of 3.674 (5 to 8 per cent wider, outside the limit), so the app asks for 3.31 (10 per cent closer, `Framing.framedMetersPerPoint`) and keeps the limit at the web's 3.674; a unit test checks that a 10 per cent overshoot still shows the minutes |
+| `stops.json`, `near-stops.json`, `station-trips.json`, `stop-photos.json` | kept: downloaded when first needed, cached, refreshed when changed (ETag), not bundled; a screen that needs one that cannot load says so plainly |
+| Recovering missed updates on the same connection | kept: the app acknowledges only fully applied updates, asks for a sync on the same socket after a gap, a bad change or a mismatched tick, accepts the confirmation or a snapshot, and reconnects if the repair does not come in about five seconds or the relay ignores the request; the examples in `test/relay-ack.test.mjs` are run against the Swift code too |
+
+### Not carried over
+
+The rows dropped or not chosen for the web (status page link, push alerts, board cards and kiosk mode, frequent
+buses bright, service alerts, bunching flags, polling helpers) are not in the app either. Live Activities,
+notifications, My Rides and the Justride work are later steps in `docs/ios-plan.md`, built on another branch.

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { arrivalFor } from "../public/arrival.mjs";
 import {
-  AT_ENTER_M, AT_LEAVE_M, MINIMIZE_MS, REPOP_MS, createBoxClock, decodeStationTrips, distanceToCatchmentM, riderHead, riderRoute, groupDepartures,
+  AT_ENTER_M, AT_LEAVE_M, MINIMIZE_MS, createBoxClock, decodeStationTrips, distanceToCatchmentM, riderHead, riderRoute, groupDepartures,
   listHtml, minutesText, nextAtStation, pickedBubbleFor, restingHtml, restingItems, stationDepartures
 } from "../public/departures.mjs";
 
@@ -39,68 +39,104 @@ test("Civic Center: at inside the catchment, away well outside it", () => {
   assert.equal(nextAtStation(false, { lat: 39.7449, lng: -104.9925 }, 15, CIVIC), false); // 16th & California
 });
 
-test("the box folds 15 s after it opens, a touch restarts the count, a tap on the slim line opens it again", () => {
+test("first load: every box starts folded to the slim line, with no timer", () => {
   const c = createBoxClock();
-  c.update("union", { inView: true, auto: true }, 0);
-  assert.equal(c.isMinimized("union"), false);
-  assert.equal(c.nextDue(0), MINIMIZE_MS);
-  c.update("union", { inView: true, auto: true }, 14_000);
-  assert.equal(c.isMinimized("union"), false);
-  c.touch("union", 14_000); // scrolled or touched: the count starts over
-  c.update("union", { inView: true, auto: true }, 28_000);
-  assert.equal(c.isMinimized("union"), false);
-  c.update("union", { inView: true, auto: true }, 29_001);
+  assert.equal(c.isMinimized("union"), true); // before it is ever drawn
+  c.update("union", { auto: true }, 0);
+  c.update("civic", { auto: true }, 0);
   assert.equal(c.isMinimized("union"), true);
-  c.touch("union", 30_000); // a folded box has nothing to touch
+  assert.equal(c.isMinimized("civic"), true);
+  assert.equal(c.nextDue(0), null);
+  // a station that comes into view later is the slim line too
+  c.update("union", { auto: true }, 5 * 60_000);
+  c.update("civic", { auto: true }, 7 * 60_000);
+  assert.equal(c.isMinimized("civic"), true);
+  assert.equal(c.nextDue(7 * 60_000), null);
+});
+
+test("a tap opens the box, a touch restarts the count, and it folds 15 s after the last touch", () => {
+  const c = createBoxClock();
+  c.update("union", { auto: true }, 0);
+  c.open("union", 1_000); // tapped on the slim line
+  assert.equal(c.isMinimized("union"), false);
+  assert.equal(c.nextDue(1_000), MINIMIZE_MS);
+  c.update("union", { auto: true }, 15_000);
+  assert.equal(c.isMinimized("union"), false);
+  c.touch("union", 15_000); // scrolled or touched: the count starts over
+  c.update("union", { auto: true }, 29_999);
+  assert.equal(c.isMinimized("union"), false);
+  c.update("union", { auto: true }, 30_001);
   assert.equal(c.isMinimized("union"), true);
-  c.open("union", 40_000); // tapped on the slim line
+  c.touch("union", 31_000); // a folded box has nothing to touch
+  assert.equal(c.isMinimized("union"), true);
+  assert.equal(c.nextDue(31_000), null);
+  c.open("union", 40_000); // tapped again
+  c.update("union", { auto: true }, 54_999);
   assert.equal(c.isMinimized("union"), false);
-  c.update("union", { inView: true, auto: true }, 54_000);
-  assert.equal(c.isMinimized("union"), false);
-  c.update("union", { inView: true, auto: true }, 55_001);
+  c.update("union", { auto: true }, 55_001);
   assert.equal(c.isMinimized("union"), true);
 });
 
-test("a folded box stays folded while the map moves, and opens by itself only after 3 minutes off screen", () => {
+test("a folded box stays folded however long its station is off screen, in view or not", () => {
   const c = createBoxClock();
-  c.update("union", { inView: true, auto: true }, 0);
-  c.update("union", { inView: true, auto: true }, 16_000);
+  c.update("union", { auto: true }, 0);
+  // nothing in the clock knows about the map: any time later it is still the slim line
+  for (const t of [20_000, 179_999, 180_000, 181_000, 600_000, 3_600_000]) {
+    c.update("union", { auto: true }, t);
+    assert.equal(c.isMinimized("union"), true, `at ${t}`);
+  }
+  // opened by a tap, folded again, then left alone for a long time: still folded
+  c.open("union", 4_000_000);
+  c.update("union", { auto: true }, 4_000_000 + MINIMIZE_MS + 1);
   assert.equal(c.isMinimized("union"), true);
-  // panning: off screen for 2 minutes, back: still folded
-  c.update("union", { inView: false, auto: true }, 20_000);
-  c.update("union", { inView: true, auto: true }, 20_000 + REPOP_MS - 1000);
+  c.update("union", { auto: true }, 4_000_000 + 10 * 60_000);
   assert.equal(c.isMinimized("union"), true);
-  // in view for a long time, still folded
-  c.update("union", { inView: true, auto: true }, 600_000);
-  assert.equal(c.isMinimized("union"), true);
-  // off screen for 3 minutes: open on return, then folds 15 s later
-  c.update("union", { inView: false, auto: true }, 610_000);
-  c.update("union", { inView: false, auto: true }, 700_000);
-  c.update("union", { inView: true, auto: true }, 610_000 + REPOP_MS);
-  assert.equal(c.isMinimized("union"), false);
-  c.update("union", { inView: true, auto: true }, 610_000 + REPOP_MS + MINIMIZE_MS + 1);
-  assert.equal(c.isMinimized("union"), true);
+  assert.equal(c.nextDue(4_000_000 + 10 * 60_000), null);
 });
 
-test("at the station there is no timer; a box folded by hand stays folded", () => {
+test("arriving at a station opens the board with no timer, and leaving folds it 15 s later", () => {
   const c = createBoxClock();
-  c.open("union", 0);
-  c.update("union", { inView: true, auto: false }, 1_000_000);
+  c.update("union", { auto: true }, 0); // away: the slim line
+  assert.equal(c.isMinimized("union"), true);
+  c.open("union", 1_000); // arriving: the box opens (map.js)
+  c.update("union", { auto: false }, 2_000); // the departures arrive
+  assert.equal(c.isMinimized("union"), false);
+  c.update("union", { auto: false }, 1_000_000); // a long time at the station: still open
   assert.equal(c.isMinimized("union"), false);
   assert.equal(c.nextDue(1_000_000), null);
-  // the times go missing: the vehicle list, which folds itself; they come back: the departures are open again
-  c.update("union", { inView: true, auto: true }, 1_000_000);
-  c.update("union", { inView: true, auto: true }, 1_000_000 + MINIMIZE_MS + 1);
+  c.update("union", { auto: true }, 2_000_000); // leaves: it stays up for 15 s
+  assert.equal(c.isMinimized("union"), false);
+  assert.equal(c.nextDue(2_000_000), MINIMIZE_MS);
+  c.update("union", { auto: true }, 2_000_000 + MINIMIZE_MS - 1);
+  assert.equal(c.isMinimized("union"), false);
+  c.update("union", { auto: true }, 2_000_000 + MINIMIZE_MS + 1);
   assert.equal(c.isMinimized("union"), true);
-  c.update("union", { inView: true, auto: false }, 1_020_000);
+  // and it does not open again by itself
+  c.update("union", { auto: true }, 9_000_000);
+  assert.equal(c.isMinimized("union"), true);
+});
+
+test("a board that arrives with no tap opens too, and a box folded by hand at the station stays folded", () => {
+  const c = createBoxClock();
+  c.update("union", { auto: true }, 0);
+  c.update("union", { auto: false }, 500); // at the station with a fresh feed, nothing tapped
+  assert.equal(c.isMinimized("union"), false);
+  // the times go missing: the vehicle list, which folds itself; they come back: the departures are open again
+  c.update("union", { auto: true }, 1_000_000);
+  c.update("union", { auto: true }, 1_000_000 + MINIMIZE_MS + 1);
+  assert.equal(c.isMinimized("union"), true);
+  c.update("union", { auto: false }, 1_020_000);
   assert.equal(c.isMinimized("union"), false);
   c.fold("union");
-  c.update("union", { inView: false, auto: false }, 1_000_000);
-  c.update("union", { inView: true, auto: false }, 9_000_000);
+  c.update("union", { auto: false }, 1_030_000);
+  c.update("union", { auto: false }, 9_000_000);
   assert.equal(c.isMinimized("union"), true);
   assert.equal(c.isManual("union"), true);
-  c.open("union", 9_000_001);
+  c.update("union", { auto: true }, 9_100_000); // leaves it folded: nothing opens it
+  assert.equal(c.isMinimized("union"), true);
+  c.open("union", 9_200_000);
   assert.equal(c.isMinimized("union"), false);
+  assert.equal(c.isManual("union"), false);
 });
 
 // --- departures ---

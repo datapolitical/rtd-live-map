@@ -314,6 +314,29 @@ jobs:
           name: station-top-results
           path: station-top-results/
 
+  # The page opens on the slim line of station names, at three phone widths; a tap opens a box, 15 s later it folds.
+  station-start:
+    timeout-minutes: 20
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.66.1
+      - run: node scripts/station-start-check.mjs station-start-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: station-start-results
+          path: station-start-results/
+
   # The arrival-minutes bubble on buses: right minutes on the right buses, none when unsure, nothing before the first vehicles.
   arrival-bubble:
     timeout-minutes: 12
