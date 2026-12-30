@@ -132,7 +132,7 @@ struct MapScreen: View {
             ZStack(alignment: .topLeading) {
                 TimelineView(.periodic(from: .now, by: 10)) { clock in
                     let now = clock.date.timeIntervalSince1970
-                    TransitMap(scene: browse.scene(fleet: model.fleet, now: now), routes: model.fleet?.routes ?? [:],
+                    TransitMap(scene: rides.marked(browse.scene(fleet: model.fleet, now: now)), routes: model.fleet?.routes ?? [:],
                                selection: model.selection, selectedLine: model.selected?.line ?? "",
                                stops: tripStops, pickedStop: model.state.stop, following: model.state.following,
                                command: command, now: now,

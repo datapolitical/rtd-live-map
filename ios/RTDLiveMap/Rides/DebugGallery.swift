@@ -1,14 +1,14 @@
 #if DEBUG
 import SwiftUI
 
-// Made-up rides, plainly: a few weekday trips on Route 15 from Colfax & Speer around the time the screenshots are
+// Made-up rides, plainly: a few weekday trips on Route 15 from Colfax & Broadway around the time the screenshots are
 // taken, and a spread of other rides over the month. Nothing here is a real person's trip.
 enum SampleRides {
     static func stop(_ name: String, _ id: String, _ latitude: Double, _ longitude: Double) -> StopRef {
         StopRef(name: name, id: id, latitude: latitude, longitude: longitude, inferred: false)
     }
 
-    static let speer = stop("Colfax & Speer", "S2", 39.7404, -105.0060)
+    static let broadwayColfax = stop("Colfax & Broadway", "S2", 39.7404, -104.9877)
     static let broadway = stop("Broadway Station", "S40", 39.7352, -104.9877)
     static let union = stop("Union Station", "S77", 39.7531, -105.0006)
     static let civic = stop("Civic Center Station", "S90", 39.7498, -104.9985)
@@ -34,7 +34,7 @@ enum SampleRides {
             back += 1
             guard calendar.serviceDay(on: day) == service else { continue }
             rides.append(ride(Denver.date(on: day, minuteOfDay: minute + usual % 3), "15", "15", "61\(40 + usual)",
-                              "Eastbound", "East Colfax", speer))
+                              "Eastbound", "East Colfax", broadwayColfax))
             usual += 1
         }
         let others: [(Int, Int, String, String, String, String, StopRef?, Bool)] = [
@@ -43,7 +43,7 @@ enum SampleRides {
             (5, 8 * 60 + 5, "0", "0", "6202", "Broadway Station", broadway, false),
             (6, 12 * 60 + 30, "FreeRide", "FREE", "6301", "Civic Center", civic, true),
             (9, 18 * 60 + 15, "20", "20", "6263", "Aurora", nil, false),
-            (11, 7 * 60 + 50, "15", "15", "6250", "East Colfax", speer, true),
+            (11, 7 * 60 + 50, "15", "15", "6250", "East Colfax", broadwayColfax, true),
             (14, 9 * 60 + 10, "A", "A", "4102", "Union Station", union, false),
             (17, 17 * 60 + 20, "0", "0", "6260", "Union Station", broadway, false)
         ]
@@ -52,6 +52,23 @@ enum SampleRides {
             rides.append(ride(Denver.date(on: day, minuteOfDay: item.1), item.2, item.3, item.4, "", item.5, item.6, inferred: item.7))
         }
         return rides
+    }
+}
+
+extension SampleRides {
+    // What the stop feed would say about the sample stop: the usual trip a little late (bus 6142 on the map, which is
+    // heading for the stop from the west), a sooner departure of the same route, and a later one. Times are relative to now.
+    static func observation(now: Date = Date()) -> StopObservation {
+        let usual = Denver.date(on: now, minuteOfDay: (Denver.minuteOfDay(now) + 13) % (24 * 60))
+        func departure(_ id: String, _ scheduled: Double, _ predicted: Double?) -> TripDeparture {
+            TripDeparture(tripId: id, route: "15", scheduled: usual.addingTimeInterval(scheduled * 60),
+                          predicted: predicted.map { usual.addingTimeInterval($0 * 60) }, canceled: false)
+        }
+        return StopObservation(stopKey: broadwayColfax.key, departures: [
+            departure(SampleFleet.trip("6142"), 0, 3),
+            departure("sample-sooner", -4, -2),
+            departure("sample-later", 25, nil)
+        ], observedAt: now.addingTimeInterval(-6))
     }
 }
 
@@ -64,7 +81,7 @@ extension RidesHub {
         settings.keepRides = true
         settings.learnTrips = true
         settings.notifications = true
-        return RidesHub(store: store, settings: settings)
+        return RidesHub(store: store, settings: settings, observer: { _, _ in SampleRides.observation() })
     }
 }
 

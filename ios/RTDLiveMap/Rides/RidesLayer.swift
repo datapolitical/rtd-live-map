@@ -92,10 +92,19 @@ struct TripBannerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch banner {
-            case .open(let candidate, let next):
-                header(candidate, title: "Your usual \(Denver.clock(minutes: candidate.trip.minuteOfDay))")
-                Text(candidate.why).font(.footnote).foregroundStyle(.secondary)
-                if let next { Text(next).font(.footnote.weight(.semibold)) }
+            case .open(let candidate):
+                TimelineView(.periodic(from: .now, by: 15)) { clock in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .top, spacing: 10) {
+                            RouteBadge(route: badgeRoute(candidate.trip))
+                            departure(candidate, at: clock.date)
+                            Spacer(minLength: 0)
+                            Button { hub.closeBanner() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                .accessibilityLabel("Close")
+                        }
+                        Text(candidate.why).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
                 HStack(spacing: 8) {
                     Button("Not today") { hub.notToday(candidate) }.buttonStyle(.bordered)
                     Button("Choose another trip") { hub.present(.trips) }.buttonStyle(.bordered)
@@ -125,16 +134,36 @@ struct TripBannerView: View {
         .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func header(_ candidate: Candidate, title: String) -> some View {
-        HStack(spacing: 10) {
-            RouteBadge(route: badgeRoute(candidate.trip))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(candidate.trip.stopName).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+    // Today's departure first: minutes away, how late, when the vehicle last reported. The reason the app thinks this is
+    // the rider's trip comes after it, smaller.
+    @ViewBuilder private func departure(_ candidate: Candidate, at date: Date) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(candidate.trip.stopName).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            if let today = hub.today {
+                let line = TripNowText.make(today, at: date)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(line.lead).font(.title3.bold()).foregroundStyle(color(line.tone)).lineLimit(1).minimumScaleFactor(0.7)
+                    if !line.status.isEmpty {
+                        Text(line.status).font(.subheadline.weight(.semibold)).foregroundStyle(color(line.tone))
+                    }
+                }
+                Text(line.detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                if let vehicle = line.vehicle { Text(vehicle).font(.footnote).foregroundStyle(.secondary) }
+                if let also = line.also { Text(also).font(.footnote.weight(.semibold)) }
+            } else {
+                Text("Your usual \(Denver.clock(minutes: candidate.trip.minuteOfDay))").font(.title3.bold())
+                Text(hub.todayChecked ? "No live time for this trip right now" : "Checking RTD for today's departure")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
-            Button { hub.closeBanner() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                .accessibilityLabel("Close")
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func color(_ tone: RideActivityDisplay.Tone) -> Color {
+        switch tone {
+        case .late, .warning: return .orange
+        case .muted: return .secondary
+        case .normal, .early: return .primary
         }
     }
 

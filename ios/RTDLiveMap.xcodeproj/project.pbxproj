@@ -307,6 +307,14 @@
 			fileRef = 63B4DE4C5E6F948540781EC5;
 			settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); };
 		};
+		123B2EA42AC3758D03E8C8FC /* TripNow.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 27053E2C392F92263C714C14;
+		};
+		77888ECBEA54904F9C914122 /* TripNowTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 2C868CE0385FE605F86A40E9;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -784,6 +792,18 @@
 			path = ../public/stops.json;
 			sourceTree = SOURCE_ROOT;
 		};
+		27053E2C392F92263C714C14 /* TripNow.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TripNow.swift;
+			sourceTree = "<group>";
+		};
+		2C868CE0385FE605F86A40E9 /* TripNowTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TripNowTests.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -862,6 +882,7 @@
 				206F27CEAC9F2EFD28B7775B,
 				CC2CB6C2B08BCF28608B4530,
 				DFA02F4481EAAC6F5A3B4266,
+				2C868CE0385FE605F86A40E9,
 			);
 			path = RTDLiveMapTests;
 			sourceTree = "<group>";
@@ -912,6 +933,7 @@
 				E97D6D3FDD7758A4E975E989,
 				B7CA1FCFBE41F92C1103DE40,
 				06DBB576BCE0122F528B530D,
+				27053E2C392F92263C714C14,
 			);
 			path = Rides;
 			sourceTree = "<group>";
@@ -1124,6 +1146,7 @@
 				48CE1E52ECBE829D6728C035,
 				B18ED4C2821BB6008714D4CF,
 				9891022D0E934C948106C23A,
+				123B2EA42AC3758D03E8C8FC,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1140,6 +1163,7 @@
 				11576AB9AF815DC85F243441,
 				7494702EBDE9A20EE88ABD5D,
 				4BE204D3FC7E2CAE03941585,
+				77888ECBEA54904F9C914122,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

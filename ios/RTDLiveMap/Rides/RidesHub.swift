@@ -16,9 +16,12 @@ struct RideSuggestion: Equatable {
 }
 
 enum TripBanner: Equatable {
-    case open(Candidate, next: String?)
+    case open(Candidate)
     case offer(Candidate, Candidate)
 }
+
+// How the map may be moved to show a trip's stop and its vehicle once the vehicle is known.
+enum TripFrame { case no, ifUntouched, always }
 
 private struct RidesKey: EnvironmentKey {
     static let defaultValue: RidesHub? = nil
@@ -42,7 +45,11 @@ final class RidesHub: ObservableObject {
     @Published var showRides = false
     @Published var path: [RidesPage] = []
     @Published private(set) var trips: [LearnedTrip] = []
-    @Published private(set) var banner: TripBanner?
+    @Published private(set) var banner: TripBanner? {
+        didSet { if case .open(_)? = banner { return }; stopToday() }
+    }
+    @Published private(set) var today: TripNow?          // today's departure for the open banner, from the stop feed
+    @Published private(set) var todayChecked = false     // the stop feed has answered (or failed) at least once
     @Published private(set) var suggestion: RideSuggestion?
     @Published private(set) var notice: String?
     @Published var askKeep = false
@@ -72,10 +79,20 @@ final class RidesHub: ObservableObject {
     private var noticeTask: Task<Void, Never>?
     private var boardedToday = Set<String>()
     private var suggestedAt = Date.distantPast
+    private var todayTask: Task<Void, Never>?
+    private var todayCandidate: String?
+    private var lastObservation: StopObservation?
+    private var todayFrame = TripFrame.no
+    private var framedOnVehicle = false
+    private let observe: (String, [String]) async -> StopObservation?
+    private let fedByHand: Bool                           // the sample hub answers the stop feed itself
 
-    init(store: RideStore? = nil, settings fixed: AlertSettings? = nil) {
+    init(store: RideStore? = nil, settings fixed: AlertSettings? = nil,
+         observer: ((String, [String]) async -> StopObservation?)? = nil) {
         let store = store ?? RideStore()
         self.store = store
+        self.fedByHand = observer != nil
+        self.observe = observer ?? { key, ids in await CardFeedClient.observe(stopKey: key, stopIds: ids) }
         if let fixed {
             settings = fixed
         } else if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
@@ -139,6 +156,7 @@ final class RidesHub: ObservableObject {
             startWatching()
         } else {
             diagnostics.noteBackground()
+            stopToday()
             watching?.cancel()
             watching = nil
             samples = []
@@ -196,6 +214,7 @@ final class RidesHub: ObservableObject {
     private func fleetChanged(_ fleet: Fleet?) {
         refreshActivity(fleet)
         resolvePendingLink()
+        rebuildToday()
     }
 
     private func rows(for vehicle: String) -> (rows: [Arrival], at: Date)? {
@@ -349,14 +368,13 @@ final class RidesHub: ObservableObject {
         predicted = true
         switch TripPrediction.predict(trips, context) {
         case .open(let best):
-            banner = .open(best, next: nil)
-            if !riderStarted, !opened {
+            banner = .open(best)
+            let moves = !riderStarted && !opened
+            if moves {
                 opened = true
                 moveTo(best.trip)
-                loadNext(for: best, select: true)
-            } else {
-                loadNext(for: best, select: false)
             }
+            startToday(for: best, frame: moves ? .ifUntouched : .no)
         case .offerTwo(let first, let second):
             banner = .offer(first, second)
         case .none:
@@ -371,30 +389,88 @@ final class RidesHub: ObservableObject {
 
     // The rider picked a trip from the list or from "choose another trip": always allowed to move the map.
     func openTrip(_ candidate: Candidate) {
-        banner = .open(candidate, next: nil)
+        banner = .open(candidate)
         showRides = false
         moveTo(candidate.trip)
-        loadNext(for: candidate, select: false)
+        startToday(for: candidate, frame: .always)
     }
 
-    private func loadNext(for candidate: Candidate, select: Bool) {
-        guard let stopId = candidate.trip.stopId, model?.link != .example else { return }
-        let trip = candidate.trip
-        Task { [weak self] in
-            guard let observation = await CardFeedClient.observe(stopKey: trip.stopKey, stopIds: [stopId]),
-                  let self else { return }
-            let now = Date()
-            guard observation.isFresh(at: now) else { return }
-            let mine = observation.departures.filter { $0.route == trip.route && !$0.canceled }
-                .compactMap { $0.predicted }.filter { $0 > now }.sorted().prefix(2)
-            let text = mine.isEmpty ? nil : "Next: " + mine.map { Denver.clock($0) }.joined(separator: ", ") + " (predicted)"
-            if case .open(let current, _)? = self.banner, current.id == candidate.id { self.banner = .open(current, next: text) }
-            if select, !self.riderStarted, let departure = AlertEngine.match(observation.departures, trip: trip, expected: candidate.expected),
-               let vehicle = self.model?.fleet?.vehicles.values.first(where: { $0.trip == departure.tripId && !$0.trip.isEmpty }) {
-                self.selectingByApp = true
-                self.pickVehicle?(vehicle.id)
+    // MARK: Today's departure for the banner
+
+    // Asks the stop feed about the trip's boarding stop now and every half minute while the banner stays open, and
+    // keeps today's matched departure, its vehicle and how old the data is. Only public stop ids are sent.
+    private func startToday(for candidate: Candidate, frame: TripFrame) {
+        stopToday()
+        guard let stopId = candidate.trip.stopId, model?.link != .example || fedByHand else {
+            todayChecked = true       // nothing to ask: the banner says there is no live time, not that it is checking
+            return
+        }
+        todayCandidate = candidate.id
+        todayFrame = frame
+        let key = candidate.trip.stopKey
+        todayTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let answer = await self.observe(key, [stopId])
+                guard !Task.isCancelled else { return }
+                self.todayChecked = true
+                if let answer {
+                    self.lastObservation = answer
+                    self.rebuildToday()
+                }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                guard self.active else { return }
             }
         }
+    }
+
+    private func stopToday() {
+        todayTask?.cancel()
+        todayTask = nil
+        todayCandidate = nil
+        lastObservation = nil
+        framedOnVehicle = false
+        if today != nil { today = nil }
+        if todayChecked { todayChecked = false }
+    }
+
+    // Also run whenever the map's vehicles change, so "reported 9 s ago" follows the vehicle's own reports.
+    private func rebuildToday() {
+        guard let observation = lastObservation, case .open(let candidate)? = banner, candidate.id == todayCandidate else { return }
+        let now = Date()
+        let value = TripNowBuilder.make(trip: candidate.trip, expected: candidate.expected, observation: observation,
+                                        sightings: sightings(for: observation, trip: candidate.trip, now: now), now: now)
+        if today != value { today = value }
+        // Once: the stop and the vehicle both in view, unless the rider has already taken the map into their own hands.
+        let allowed = todayFrame == .always || (todayFrame == .ifUntouched && !riderStarted)
+        guard allowed, !framedOnVehicle, let stop = candidate.trip.stopPoint,
+              let region = TripFraming.region(stop: stop, vehicle: value.vehicle?.point) else { return }
+        framedOnVehicle = true
+        sendCommand?(MapCommand(.region, [CLLocationCoordinate2D(latitude: region.center.latitude, longitude: region.center.longitude),
+                                          CLLocationCoordinate2D(latitude: region.latitudeSpan, longitude: region.longitudeSpan)]))
+    }
+
+    private func sightings(for observation: StopObservation, trip: LearnedTrip, now: Date) -> [VehicleSighting] {
+        guard let fleet = model?.fleet else { return [] }
+        let wanted = Set(observation.departures.map(\.tripId).filter { !$0.isEmpty })
+        let rail = fleet.routes[trip.route]?.isRail ?? false
+        let seconds = now.timeIntervalSince1970
+        return fleet.vehicles.values.filter { !$0.trip.isEmpty && wanted.contains($0.trip) }.map { vehicle in
+            VehicleSighting(id: vehicle.id, tripId: vehicle.trip,
+                            point: GeoPoint(latitude: vehicle.latitude, longitude: vehicle.longitude),
+                            reportedAt: vehicle.age(at: seconds).map { now.addingTimeInterval(-TimeInterval($0)) }, isRail: rail)
+        }
+    }
+
+    // The boarding stop of the trip the banner shows, drawn with the ring the map already has for a stop the rider found.
+    func marked(_ scene: MapScene) -> MapScene {
+        guard scene.foundStop == nil, case .open(let candidate)? = banner, let point = candidate.trip.stopPoint else { return scene }
+        let trip = candidate.trip
+        var next = scene
+        next.foundStop = StopPlace(id: trip.stopId ?? trip.stopKey, name: trip.stopName, dir: trip.direction,
+                                   latitude: point.latitude, longitude: point.longitude,
+                                   ids: trip.stopId.map { [$0] } ?? [], gates: [:], routes: [trip.route], words: [])
+        return next
     }
 
     func notToday(_ candidate: Candidate) {

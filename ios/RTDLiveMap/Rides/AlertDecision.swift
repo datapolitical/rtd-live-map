@@ -145,9 +145,11 @@ enum AlertEngine {
     }
 
     // The departure on the trip's route closest to the usual time, in the window where it could be the one.
-    static func match(_ departures: [TripDeparture], trip: LearnedTrip, expected: Date) -> TripDeparture? {
+    // `includingCanceled` is for the screens that tell the rider their usual trip is canceled; the alerts never ask for it.
+    static func match(_ departures: [TripDeparture], trip: LearnedTrip, expected: Date,
+                      includingCanceled: Bool = false) -> TripDeparture? {
         var best: (TripDeparture, Double)?
-        for departure in departures where departure.route == trip.route && !departure.canceled {
+        for departure in departures where departure.route == trip.route && (includingCanceled || !departure.canceled) {
             let hasSchedule = departure.scheduled != nil
             guard let reference = departure.scheduled ?? departure.predicted else { continue }
             let offset = reference.timeIntervalSince(expected) / 60
@@ -164,7 +166,7 @@ enum AlertEngine {
         }.min { ($0.predicted ?? .distantFuture) < ($1.predicted ?? .distantFuture) }
     }
 
-    private static func alternative(_ departures: [TripDeparture], than found: TripDeparture, predicted: Date,
+    static func alternative(_ departures: [TripDeparture], than found: TripDeparture, predicted: Date,
                                     trip: LearnedTrip, now: Date) -> TripDeparture? {
         departures.filter { other in
             guard other.route == trip.route, other.tripId != found.tripId, !other.canceled,
