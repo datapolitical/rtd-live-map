@@ -39,6 +39,14 @@ for mode in light dark; do
   shoot 2-bus-selected "$mode" -SampleSelect 6142
   shoot 3-card-open "$mode" -SampleSelect 6142 -SampleCardOpen
   shoot 4-stop-picked "$mode" -SampleSelect 6142 -SamplePickStop 10
+  shoot 5-find-stop "$mode" -SampleFind colfax
+  shoot 6-stop-card "$mode" -SampleStop 10101
+  shoot 7-union-station "$mode" -SampleRider union
+  shoot 8-union-list "$mode" -SampleRider union -SampleExpand union
+  shoot 9-route-picked "$mode" -SampleRoute 15
+  shoot 10-colour-by-delay "$mode" -SampleColourByDelay
+  shoot 11-settings "$mode" -SampleSettings
+  shoot 12-minutes-on-buses "$mode" -SampleRider colfax -SampleStreet
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
 ls -l "$out"

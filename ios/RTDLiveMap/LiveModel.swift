@@ -195,42 +195,15 @@ final class LiveModel: ObservableObject {
                     case .string(let text): data = Data(text.utf8)
                     @unknown default: throw FeedError.invalid
                     }
-                    var actions: [RelaySession.Action] = []
-                    var draw: Fleet?
-                    var failure: FeedError?
-                    var frame: Frame = .ignore
-                    do { frame = try await Relay.decode(data, after: base) } catch let error as FeedError { failure = error }
+                    var result: Result<Frame, FeedError> = .success(.ignore)
+                    do { result = .success(try await Relay.decode(data, after: base)) } catch let error as FeedError { result = .failure(error) }
                     guard let self, mine == self.generation, !Task.isCancelled else { return }
-                    switch failure {
-                    case .none: break
-                    case .some(.gap): actions = self.relay.gap()
-                    case .some(.malformed(let isSnapshot)): actions = self.relay.malformed(snapshot: isSnapshot)
-                    case .some(let error): throw error
-                    }
-                    switch frame {
-                    case .snapshot(let value):
-                        base = value
-                        draw = value
-                        self.relay.held = !value.current(at: self.now)
-                        actions = self.relay.applied(seq: value.sequence, snapshot: true)
-                    case .update(let value):
-                        // While a repair is awaited nothing else is applied (public/relay.mjs).
-                        if !self.relay.repairing {
-                            base = value
-                            draw = value
-                            self.relay.held = self.relay.held && !value.current(at: self.now)
-                            actions = self.relay.applied(seq: value.sequence, snapshot: false)
-                        }
-                    case .tick(let number):
-                        actions = self.relay.tick(number)
-                    case .trip(let trip, let arrivals):
-                        self.received(trip: trip, arrivals: arrivals)
-                    case .ignore:
-                        break
-                    }
+                    let outcome = try self.relay.receive(result, now: self.now)
+                    if let fleet = outcome.draw { base = fleet }
                     if self.relay.seq == nil { base = nil }
-                    if let draw { self.offer(draw, fromSocket: true) }
-                    self.perform(actions, on: ws, generation: mine)
+                    if let trip = outcome.trip { self.received(trip: trip.id, arrivals: trip.stops) }
+                    if let fleet = outcome.draw { self.offer(fleet, fromSocket: true) }
+                    self.perform(outcome.actions, on: ws, generation: mine)
                 }
             } catch {
                 guard let self, mine == self.generation else { return }

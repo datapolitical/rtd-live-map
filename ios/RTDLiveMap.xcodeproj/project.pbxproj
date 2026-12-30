@@ -142,6 +142,10 @@
 			isa = PBXBuildFile;
 			fileRef = 820E5795CF546EF93FDDB3CD;
 		};
+		DC2CAF7402806F695F34D06C /* RulesTests.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 57CAA3480FF4C154091F76E8;
+		};
 		AC15A8659A2353AD2A0FAF41 /* AlertDecision.swift in app */ = {
 			isa = PBXBuildFile;
 			fileRef = 28427989BA86A719A4A748CB;
@@ -556,6 +560,12 @@
 			path = ViewState.swift;
 			sourceTree = "<group>";
 		};
+		57CAA3480FF4C154091F76E8 /* RulesTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RulesTests.swift;
+			sourceTree = "<group>";
+		};
 		28427989BA86A719A4A748CB /* AlertDecision.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -845,6 +855,7 @@
 			children = (
 				36E7552DC660A0A2A6E586D5,
 				8D3B5E17A2C94F60B1E7D5A8,
+				57CAA3480FF4C154091F76E8,
 				6D1F34267B987EED134636B1,
 				E3B38EE27F96E77B33FE4E29,
 				D06963CCE132A26AE00DBBBD,
@@ -1122,6 +1133,7 @@
 			files = (
 				F942BDFA4469CE9FA5119015,
 				1F6C9A4D0E835B27A9C4E6F0,
+				DC2CAF7402806F695F34D06C,
 				A44ABE4DF73F5AA039047F04,
 				B8F2FDABD4433EA74DFF6180,
 				B1FDA6B17E464D974723AE26,

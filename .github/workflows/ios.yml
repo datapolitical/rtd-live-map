@@ -7,7 +7,15 @@ on:
       - "shared/fixtures/**"
       - "public/relay.mjs"
       - "public/routes.mjs"
+      - "public/find.mjs"
+      - "public/stops.mjs"
+      - "public/arrival.mjs"
+      - "public/departures.mjs"
+      - "public/saved-stops.mjs"
+      - "public/display.mjs"
+      - "scripts/ios-rules.mjs"
       - "test/ios-contract.test.mjs"
+      - "test/ios-rules.test.mjs"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -20,7 +28,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: node --test test/ios-contract.test.mjs
+      - run: node --test test/ios-contract.test.mjs test/ios-rules.test.mjs
       - run: bash ios/test.sh
 
       # The app on a simulator with made-up vehicles, light and dark, to look at.
@@ -70,7 +78,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: node --test test/ios-contract.test.mjs
+      - run: node --test test/ios-contract.test.mjs test/ios-rules.test.mjs
       - name: Build the unsigned app for a physical iPhone
         id: iphone
         run: |

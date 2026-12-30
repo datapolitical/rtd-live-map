@@ -30,6 +30,53 @@ struct RelaySession: Equatable {
     private(set) var syncCount = 0          // which sync is out: a timer left over from an earlier one does nothing
     var held = false                        // the first snapshot is old: kept, not drawn
 
+    // What one decoded message led to: the fleet to draw (a state that was applied), what to send or do, a trip reply.
+    struct Outcome {
+        var actions: [Action] = []
+        var draw: Fleet?
+        var trip: (id: String, stops: [Arrival]?)?
+    }
+
+    // The reader's whole decision for one message, kept here so the scripted examples in shared/fixtures can run it
+    // exactly as the app does. `failure` is what Relay.decode threw (a gap, a bad shape); another error is rethrown.
+    mutating func receive(_ result: Result<Frame, FeedError>, now: TimeInterval) throws -> Outcome {
+        var outcome = Outcome()
+        let frame: Frame
+        switch result {
+        case .failure(.gap):
+            outcome.actions = gap()
+            return outcome
+        case .failure(.malformed(let isSnapshot)):
+            outcome.actions = malformed(snapshot: isSnapshot)
+            return outcome
+        case .failure(let error):
+            throw error
+        case .success(let value):
+            frame = value
+        }
+        switch frame {
+        case .snapshot(let value):
+            // Only a new connection's first snapshot, or one after it was already held, is kept back for being old.
+            held = !value.current(at: now) && (!socketBase || held)
+            outcome.draw = value
+            outcome.actions = applied(seq: value.sequence, snapshot: true)
+        case .update(let value):
+            // While a repair is awaited nothing else is applied (public/relay.mjs).
+            if !repairing {
+                held = held && !value.current(at: now)
+                outcome.draw = value
+                outcome.actions = applied(seq: value.sequence, snapshot: false)
+            }
+        case .tick(let number):
+            outcome.actions = tick(number)
+        case .trip(let id, let stops):
+            outcome.trip = (id, stops)
+        case .ignore:
+            break
+        }
+        return outcome
+    }
+
     // A snapshot or an update was applied (and drawn, or deliberately held).
     mutating func applied(seq: Int, snapshot: Bool) -> [Action] {
         if repairing && !snapshot { return [] }       // a repair is awaited: nothing else is applied
@@ -43,6 +90,7 @@ struct RelaySession: Equatable {
 
     // An update that does not follow the state: one was missed.
     mutating func gap() -> [Action] {
+        if repairing { return [] }                    // updates wait for the repair, whatever they say
         if socketBase, let seq, requestSync(seq) { return syncActions }
         return fault()
     }
