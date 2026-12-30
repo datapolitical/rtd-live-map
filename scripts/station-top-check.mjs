@@ -1,5 +1,6 @@
 // The station boxes along the top (WebKit, scripted feed, 402 wide, dark and light).
-//   - open at the top while a station is on screen and nothing is picked; nothing at the top with no station on screen
+//   - the page opens with one slim line of names (no open box, no flash of one) while a station is on screen; a tap on a
+//     name opens that station; nothing at the top with no station on screen
 //   - panning and zooming do not fold them
 //   - a tapped bus folds them to one slim line of names (real buttons, 44px or more, aria-expanded), the card stays at the
 //     bottom; closing the card opens them again
@@ -9,7 +10,7 @@
 // Usage: PREVIEW_URL=https://... node scripts/station-top-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
-import { useFixedFeed, row } from "./test-feed.mjs";
+import { useFixedFeed, row, openBoxes } from "./test-feed.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) { console.log("No PREVIEW_URL: nothing to check."); process.exit(0); }
@@ -96,9 +97,19 @@ for (const scheme of ["dark", "light"]) {
   let d = await read(page);
   if (d.shown) fail(tag(`the top is drawn with no station on screen: ${JSON.stringify(d.strip)}`));
 
-  // Both on screen, nothing picked: open boxes along the top.
+  // Both on screen, nothing picked, the page just opened: one slim line of names and no open box.
   await page.evaluate(() => window.__leafletMap.setView([39.7466, -104.9950], 14, { animate: false }));
-  await waitFor(page, () => document.querySelectorAll(".map-hub-section").length === 2, null, tag("two station boxes did not open"));
+  await waitFor(page, () => document.querySelectorAll(".map-hub-fold").length === 2, null, tag("the two station names did not appear"));
+  await page.waitForTimeout(600);
+  d = await read(page);
+  if (d.sections.length || d.folds.length !== 2 || !d.folded) fail(tag(`on load the stations are not one slim line: ${JSON.stringify({ sections: d.sections.length, folds: d.folds.length, folded: d.folded })}`));
+  for (const f of d.folds) {
+    if (f.tag !== "BUTTON" || f.expanded !== "false" || f.h < 43.5 || !/▾/.test(f.text)) fail(tag(`a name on load is not a 44px button with aria-expanded=false and a ▾: ${JSON.stringify(f)}`));
+  }
+  await shot("0-slim");
+  // A tap on each name opens its box.
+  await openBoxes(page);
+  await waitFor(page, () => document.querySelectorAll(".map-hub-section").length === 2, null, tag("two station boxes did not open after a tap on each name"));
   await page.waitForTimeout(600);
   d = await read(page);
   if (d.sections.length !== 2 || d.folds.length || d.folded) fail(tag(`at rest: ${JSON.stringify({ sections: d.sections.length, folds: d.folds.length, folded: d.folded })}`));

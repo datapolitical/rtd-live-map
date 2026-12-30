@@ -1,6 +1,7 @@
 // The station boxes' two modes (WebKit, scripted feed and predictions, fake page clock, 402 wide, dark and light).
-//   Away (no position, or far from the station): the box opens, folds to the slim line after 15 s, a touch restarts the
-//     count, a tap on the slim line opens it, it stays folded while the map moves and opens again only after 3 minutes off screen.
+//   Away (no position, or far from the station): the page opens on the slim line (no full box or fold animation before it), a tap
+//     on it opens the box, a touch restarts the 15 s count, it folds 15 s after the last touch, and nothing but a tap opens it:
+//     not time on screen, not the map moving, not 3 minutes off screen.
 //   At Union Station: departures. Two rows of four and "+N", gold minutes only for a trip whose own bus is reporting, no timer,
 //     opens to a line per route and destination, folds by hand and stays folded, no bubbles for the station's own stops while
 //     the others keep theirs, picking a line folds the box to the slim line, shows an info box, and puts a bubble only on a
@@ -110,7 +111,7 @@ function scenario({ key, position, liveLines = [], lineCount = 12 }) {
   return Object.assign(sc0, { chosen, rowsOf, build, key, position });
 }
 
-async function open(scheme, sc, { viewZoom = 16, geolocation = true, width = 402 } = {}) {
+async function open(scheme, sc, { viewZoom = 16, geolocation = true, width = 402, watchFlash = false } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme,
     ...(geolocation && sc.position ? { geolocation: { latitude: sc.position[0], longitude: sc.position[1] }, permissions: ["geolocation"] } : {})
@@ -119,6 +120,18 @@ async function open(scheme, sc, { viewZoom = 16, geolocation = true, width = 402
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (e) => console.log("pageerror: " + String(e.message).slice(0, 200)));
   await page.clock.install({ time: Date.now() });
+  // Notes, before anything is painted, whether a full box, the fold class or an animation ever showed on the strip.
+  if (watchFlash) await page.addInitScript(() => {
+    window.__flash = { sections: 0, folding: false, animations: 0 };
+    const note = () => {
+      const strip = document.getElementById("map-hub-strip");
+      if (!strip) return;
+      if (strip.querySelector(".map-hub-section")) window.__flash.sections++;
+      if (strip.classList.contains("map-hub-strip-folding")) window.__flash.folding = true;
+      if (strip.getAnimations?.().length) window.__flash.animations++;
+    };
+    new MutationObserver(note).observe(document, { subtree: true, childList: true, attributes: true });
+  });
   await useFixedFeed(context, page, () => sc.rowsOf());
   const watched = [];
   await page.routeWebSocket(/for=card/, (ws) => {
@@ -168,15 +181,26 @@ const until = (page, fn, arg, what, t = 12_000) => page.waitForFunction(fn, arg,
 for (const scheme of ["dark", "light"]) {
   const tag = (m) => `${scheme}: ${m}`;
 
-  // ---- Away: the box opens, folds after 15 s, and so on (no position).
+  // ---- Away: the page opens on the slim line; a tap opens the box, it folds 15 s after the last touch (no position).
   at("away");
   {
     const sc = scenario({ key: "union", position: null });
-    const { context, page, shot } = await open(scheme, sc, { viewZoom: 15, geolocation: false });
-    await until(page, () => document.querySelectorAll(".map-hub-section").length >= 1, null, tag("away: no box opened"));
+    const { context, page, shot } = await open(scheme, sc, { viewZoom: 15, geolocation: false, watchFlash: true });
+    await until(page, () => document.querySelectorAll(".map-hub-fold").length >= 1, null, tag("away: no slim line on load"));
+    await page.waitForTimeout(500);
     let d = await read(page);
-    if (d.dep || d.sections < 1) fail(tag(`away: expected the vehicle list, got ${JSON.stringify({ dep: d.dep, sections: d.sections })}`));
-    await shot("1-away-open");
+    if (d.sections || !d.folds) fail(tag(`away: the page did not open on the slim line: ${JSON.stringify({ folds: d.folds, sections: d.sections })}`));
+    const flash = await page.evaluate(() => window.__flash);
+    if (flash.sections || flash.folding || flash.animations) fail(tag(`away: a full box, the fold class or an animation showed on the strip before or at the slim line: ${JSON.stringify(flash)}`));
+    await shot("1-away-slim");
+    await adv(page, sc, 60_000); await page.waitForTimeout(300);
+    d = await read(page);
+    if (!d.folds || d.sections) fail(tag("away: it opened by itself after one minute on screen"));
+    await page.locator(".map-hub-fold").first().tap();
+    await page.waitForTimeout(400);
+    d = await read(page);
+    if (d.folds || !d.sections) fail(tag("away: a tap on the slim line did not open the box"));
+    await shot("2-away-open");
     await adv(page, sc, 10_000); await page.waitForTimeout(200);
     await page.locator("#map-hub-strip").dispatchEvent("pointerdown"); // a touch: the count starts over
     await adv(page, sc, 10_000); await page.waitForTimeout(300);
@@ -185,15 +209,8 @@ for (const scheme of ["dark", "light"]) {
     await adv(page, sc, 6_000); await page.waitForTimeout(500);
     d = await read(page);
     if (!d.folds || d.sections) fail(tag(`away: not folded 16 s after the last touch: ${JSON.stringify({ folds: d.folds, sections: d.sections })}`));
-    await shot("2-away-slim");
-    await page.locator(".map-hub-fold").first().tap();
-    await page.waitForTimeout(400);
-    d = await read(page);
-    if (d.folds || !d.sections) fail(tag("away: a tap on the slim line did not open the box"));
-    await adv(page, sc, 16_000); await page.waitForTimeout(500);
-    d = await read(page);
-    if (!d.folds) fail(tag("away: did not fold again 15 s after the tap"));
-    // while the map moves it stays folded
+    await shot("3-away-folded-again");
+    // while the map moves, and after 3 minutes off screen, it stays folded
     await page.evaluate(() => window.__leafletMap.setView([39.70, -104.90], 15, { animate: false }));
     await adv(page, sc, 60_000); await page.waitForTimeout(300);
     await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 15, { animate: false }), INSIDE.union);
@@ -203,7 +220,9 @@ for (const scheme of ["dark", "light"]) {
     await page.evaluate(() => window.__leafletMap.setView([39.70, -104.90], 15, { animate: false }));
     await adv(page, sc, 190_000); await page.waitForTimeout(300);
     await page.evaluate(([la, lo]) => window.__leafletMap.setView([la, lo], 15, { animate: false }), INSIDE.union);
-    await until(page, () => document.querySelectorAll(".map-hub-section").length >= 1, null, tag("away: it did not open again after 3 minutes off screen"));
+    await page.waitForTimeout(800);
+    d = await read(page);
+    if (!d.folds || d.sections) fail(tag("away: it opened by itself after 3 minutes off screen"));
     await context.close();
   }
 
