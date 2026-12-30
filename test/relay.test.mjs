@@ -193,7 +193,7 @@ test("relay: an HTTP snapshot goes through the same guards: old, unreadable, oth
   createRelay({ now: NOW, url: "wss://x/live/stream", early, WebSocketImpl: FakeSocket, setTimer() {}, onState: (s) => states.push(s.seq), onTrip() {} });
   early.ws.open();
   early.sink(JSON.stringify(snapshot(9, [row("s")])));
-  early.sink(JSON.stringify({ v: 2, kind: "update", seq: 12, at: 6000, vehiclesAt: 1001, changed: [], seen: [] })); // a gap: state dropped
+  early.sink(JSON.stringify({ v: 2, kind: "update", seq: 10, at: 6000, vehiclesAt: 1001, changed: "nope" })); // a bad shape: state dropped (a gap would keep it and ask the relay for a repair)
   await settle();
   early.snapSink(JSON.stringify(fresh(1)));
   await settle();
@@ -232,7 +232,7 @@ test("relay: a trip request goes out on the open socket and its answer reaches o
   assert.deepEqual(trips[1], ["t2", { error: "unavailable" }]);
 });
 
-test("relay: a seq gap closes the socket and a new one is opened for a fresh snapshot", async () => {
+test("relay: a seq gap asks for a repair on the same socket; only a repair that does not come opens a new one", async () => {
   FakeSocket.all = [];
   const timers = [];
   createRelay({ now: NOW, url: "u", WebSocketImpl: FakeSocket, setTimer: (fn, ms) => timers.push([fn, ms]), onState() {}, onTrip() {} });
@@ -241,10 +241,16 @@ test("relay: a seq gap closes the socket and a new one is opened for a fresh sna
   socket.push(snapshot(1, [row("a")]));
   socket.push({ v: 2, kind: "update", seq: 9, at: 1, vehiclesAt: 1, changed: [] });
   await settle();
+  assert.equal(socket.readyState, 1, "the socket stays");
+  assert.deepEqual(socket.sent, [{ type: "ack", v: 2, seq: 1 }, { type: "sync", v: 2, seq: 1 }]);
+  assert.equal(FakeSocket.all.length, 1);
+  assert.equal(timers.length, 1, "one timer: the wait for the repair");
+  assert.equal(timers[0][1], 5000);
+  timers[0][0](); // the relay never answered
   assert.equal(socket.readyState, 3);
-  assert.equal(timers.length, 1);
-  assert.equal(timers[0][1], 1000);
-  timers[0][0]();
+  assert.equal(timers.length, 2);
+  assert.equal(timers[1][1], 1000);
+  timers[1][0]();
   assert.equal(FakeSocket.all.length, 2);
 });
 
