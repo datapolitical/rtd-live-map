@@ -335,9 +335,13 @@ struct StatsScreen: View {
                 Section {
                     Map(initialPosition: .automatic) {
                         ForEach(stats.places) { place in
-                            Marker(place.exact ? place.name : "Near here", coordinate:
-                                    CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude))
-                                .tint(place.exact ? .blue : .gray)
+                            Annotation(place.exact ? place.name : "Near here", coordinate:
+                                        CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude)) {
+                                Circle()
+                                    .fill(place.exact ? Color.blue : Color.gray)
+                                    .frame(width: CGFloat(10 + min(place.count, 8) * 2), height: CGFloat(10 + min(place.count, 8) * 2))
+                                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                            }
                         }
                     }
                     .frame(height: 260)

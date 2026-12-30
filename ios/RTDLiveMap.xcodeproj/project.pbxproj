@@ -207,6 +207,22 @@
 			fileRef = 63B4DE4C5E6F948540781EC5;
 			settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); };
 		};
+		9B041263AA246690928DC081 /* DebugGallery.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 819C4D8314FFD1E45E9ED995;
+		};
+		73FE5A46996943E01EE879B3 /* StopWidget.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = 651D6819E0A9E4B214851662;
+		};
+		6D50B3ECFB54ED13FBD27AF1 /* stops.json in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = 962BA3F0FBF14A1F724866F4;
+		};
+		DA450C41052101BF25AC8FB4 /* RouteColors.json in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = 58E3CD735B9E9D362857FD47;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -539,6 +555,25 @@
 			path = RTDLiveMapWidgets.appex;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		819C4D8314FFD1E45E9ED995 /* DebugGallery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DebugGallery.swift;
+			sourceTree = "<group>";
+		};
+		651D6819E0A9E4B214851662 /* StopWidget.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = StopWidget.swift;
+			sourceTree = "<group>";
+		};
+		962BA3F0FBF14A1F724866F4 /* stops.json */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.json;
+			name = stops.json;
+			path = ../public/stops.json;
+			sourceTree = SOURCE_ROOT;
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -645,6 +680,7 @@
 				E97D6D3FDD7758A4E975E989,
 				B7CA1FCFBE41F92C1103DE40,
 				06DBB576BCE0122F528B530D,
+				819C4D8314FFD1E45E9ED995,
 			);
 			path = Rides;
 			sourceTree = "<group>";
@@ -665,6 +701,8 @@
 			children = (
 				5EC99058DAD76790F65A0CCC,
 				183B3046CCA85B2C1ED3DE2B,
+				651D6819E0A9E4B214851662,
+				962BA3F0FBF14A1F724866F4,
 			);
 			path = RTDLiveMapWidgets;
 			sourceTree = "<group>";
@@ -789,6 +827,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6D50B3ECFB54ED13FBD27AF1,
+				DA450C41052101BF25AC8FB4,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -832,6 +872,7 @@
 				48CE1E52ECBE829D6728C035,
 				B18ED4C2821BB6008714D4CF,
 				9891022D0E934C948106C23A,
+				9B041263AA246690928DC081,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -859,6 +900,7 @@
 				92AEAFCDBA428C6CECA17424,
 				BE0F4A6B60D73C8C4D9A936B,
 				410B33B0258344B8B76731C1,
+				73FE5A46996943E01EE879B3,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

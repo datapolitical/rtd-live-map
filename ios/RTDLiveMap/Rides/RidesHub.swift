@@ -72,10 +72,13 @@ final class RidesHub: ObservableObject {
     private var boardedToday = Set<String>()
     private var suggestedAt = Date.distantPast
 
-    init(store: RideStore = RideStore()) {
+    init(store: RideStore? = nil, settings fixed: AlertSettings? = nil) {
+        let store = store ?? RideStore()
         self.store = store
-        if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
-           let saved = try? JSONDecoder().decode(AlertSettings.self, from: data) {
+        if let fixed {
+            settings = fixed
+        } else if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
+                  let saved = try? JSONDecoder().decode(AlertSettings.self, from: data) {
             settings = saved
         } else {
             settings = AlertSettings()
@@ -367,7 +370,7 @@ final class RidesHub: ObservableObject {
     }
 
     private func loadNext(for candidate: Candidate, select: Bool) {
-        guard let stopId = candidate.trip.stopId else { return }
+        guard let stopId = candidate.trip.stopId, model?.link != .example else { return }
         let trip = candidate.trip
         Task { [weak self] in
             guard let observation = await CardFeedClient.observe(stopKey: trip.stopKey, stopIds: [stopId]),
@@ -583,5 +586,15 @@ final class RidesHub: ObservableObject {
     func present(_ page: RidesPage?) {
         path = page.map { [$0] } ?? []
         showRides = true
+    }
+}
+
+extension RidesHub {
+    // The hub the map screen owns. With the debug sample arguments it holds made-up rides instead of the real file.
+    static func standard() -> RidesHub {
+        #if DEBUG
+        if CommandLine.arguments.contains("-SampleRides") || RidesGallery.requested != nil { return sample() }
+        #endif
+        return RidesHub()
     }
 }

@@ -23,7 +23,17 @@ struct RTDLiveMapApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { MapScreen(model: live) }
+        WindowGroup {
+            #if DEBUG
+            if let screen = RidesGallery.requested {
+                RidesGallery(screen: screen, model: live)
+            } else {
+                MapScreen(model: live)
+            }
+            #else
+            MapScreen(model: live)
+            #endif
+        }
     }
 }
 
@@ -89,7 +99,7 @@ final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
 struct MapScreen: View {
     @ObservedObject var model: LiveModel
     @StateObject private var locator = Locator()
-    @StateObject private var rides = RidesHub()
+    @StateObject private var rides = RidesHub.standard()
     @Environment(\.scenePhase) private var phase
     @State private var command: MapCommand?
     @State private var showSearch = false

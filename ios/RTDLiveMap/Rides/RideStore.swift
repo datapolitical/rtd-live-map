@@ -165,6 +165,15 @@ final class RideStore: ObservableObject {
         save()
     }
 
+    #if DEBUG
+    // Made-up rides for the sample screens and the screenshots. Never reads or writes the real file.
+    func seedForSamples(_ rides: [Ride]) {
+        for ride in rides { _ = book.add(ride) }
+        loaded = true
+        status = .ready
+    }
+    #endif
+
     func eraseEverything() async {
         book.removeAll()
         blocked = []
