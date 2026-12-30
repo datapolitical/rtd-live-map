@@ -1,15 +1,15 @@
 import SwiftUI
 
-// The screens for bringing in a MyRide file, and what the hub does for them. The file comes from the system file picker
-// (Rides settings, "Import MyRide rides") or from another app's share sheet. It is read on this iPhone and nowhere else:
-// this code makes no request and never signs in to MyRide. Nothing is added until the rider has seen what is in the file
+// The screens for bringing in a ride list from a file, and what the hub does for them. The file comes from the system
+// file picker (Rides settings, "Import rides") or from another app's share sheet. It is read on this iPhone and nowhere
+// else: this code makes no request. Nothing is added until the rider has seen what is in the file
 // and tapped Add.
 
 enum ImportState {
     case idle
     case reading
     case offer(ImportOffer)
-    case problem(String)
+    case problem(String, showFormat: Bool)     // the words, and whether to offer the file format sheet
     case done(added: Int, already: Int)
 }
 
@@ -53,7 +53,7 @@ extension RidesHub {
 
     // The picker could not hand over the file.
     func importFailed() {
-        importState = .problem(ImportProblem.unreadable.message)
+        importState = .problem(ImportProblem.unreadable.message, showFormat: false)
         showImportPage()
     }
 
@@ -62,23 +62,23 @@ extension RidesHub {
         let data: Data
         switch loaded {
         case .failure(let problem):
-            show(.problem(problem.message))
+            show(.problem(problem.message, showFormat: problem.explainsFormat))
             return
         case .success(let bytes):
             data = bytes
         }
         // The file is checked first with no stop list, so a wrong file is named as one even when the list is out of reach.
         if case .failure(let problem) = MyRideImport.read(data, fileName: fileName, stops: .empty) {
-            show(.problem(problem.message))
+            show(.problem(problem.message, showFormat: problem.explainsFormat))
             return
         }
         await store.load()
         guard store.isReady else {
-            show(.problem("The rides saved on this iPhone cannot be read right now. Unlock the phone and choose the file again. Nothing was added."))
+            show(.problem("The rides saved on this iPhone cannot be read right now. Unlock the phone and choose the file again. Nothing was added.", showFormat: false))
             return
         }
         guard let list = await stopList() else {
-            show(.problem("The app needs its list of RTD stops to name the stops in this file, and the list is not on this iPhone yet. Connect to the internet once, then choose the file again. Nothing from your file is sent. Nothing was added."))
+            show(.problem("The app needs its list of RTD stops to name the stops in this file, and the list is not on this iPhone yet. Connect to the internet once, then choose the file again. Nothing from your file is sent. Nothing was added.", showFormat: false))
             return
         }
         let stops = ImportStops(list)
@@ -86,7 +86,7 @@ extension RidesHub {
             MyRideImport.read(data, fileName: fileName, stops: stops)
         }.value
         switch result {
-        case .failure(let problem): show(.problem(problem.message))
+        case .failure(let problem): show(.problem(problem.message, showFormat: problem.explainsFormat))
         case .success(let file): show(.offer(ImportOffer(fileName: fileName, file: file, book: store.book)))
         }
     }
@@ -108,7 +108,7 @@ extension RidesHub {
     func addImported() {
         guard case .offer(let offer) = importState else { return }
         guard let added = store.addImported(offer.file.rides) else {
-            importState = .problem("The rides saved on this iPhone cannot be read right now. Unlock the phone and try again. Nothing was added.")
+            importState = .problem("The rides saved on this iPhone cannot be read right now. Unlock the phone and try again. Nothing was added.", showFormat: false)
             return
         }
         if added > 0, !settings.keepRides { settings.keepRides = true }
@@ -127,39 +127,43 @@ extension RidesHub {
             say("The rides saved on this iPhone cannot be read right now")
             return
         }
-        say(removed == 0 ? "There were no imported rides" : "Removed \(ImportWords.rides(removed)) that came from a MyRide file")
+        say(ImportWords.removed(removed))
     }
 }
 
 struct ImportScreen: View {
     @ObservedObject var hub: RidesHub
     @Environment(\.dismiss) private var dismiss
+    @State private var showFormat = false
 
     var body: some View {
         List {
             switch hub.importState {
             case .idle:
                 Section {
-                    Text("No file is open. In Rides settings, tap \u{201C}Import MyRide rides\u{201D} and choose the file.")
+                    Text(ImportWords.idle)
                         .foregroundStyle(.secondary)
                 }
             case .reading:
                 Section {
                     HStack(spacing: 12) {
                         ProgressView()
-                        Text("Reading the file on this iPhone")
+                        Text(ImportWords.reading)
                     }
                 } footer: {
-                    Text("Nothing is sent anywhere.")
+                    Text(ImportWords.readingFooter)
                 }
             case .offer(let offer):
                 OfferSections(hub: hub, offer: offer, close: close)
-            case .problem(let text):
+            case .problem(let text, let showFormat):
                 Section {
                     Text(text)
+                    if showFormat {
+                        Button(ImportWords.formatLink) { self.showFormat = true }
+                    }
                     Button("Close") { close() }
                 } footer: {
-                    Text("The file stays on this iPhone. The app never contacts or signs in to MyRide.")
+                    Text(ImportWords.problemFooter)
                 }
             case .done(let added, let already):
                 Section {
@@ -172,12 +176,13 @@ struct ImportScreen: View {
                     NavigationLink(value: RidesPage.calendar) { Label("Open the calendar", systemImage: "calendar") }
                     Button("Done") { close() }
                 } footer: {
-                    Text("You can take imported rides off again in Rides settings with \u{201C}Remove imported rides\u{201D}. Rides you recorded in this app stay.")
+                    Text(ImportWords.doneFooter)
                 }
             }
         }
-        .navigationTitle("Import MyRide rides")
+        .navigationTitle(ImportWords.sectionTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showFormat) { FileFormatSheet() }
         .onDisappear {
             // Leaving the page by the back arrow is Cancel. After an add, the page can be returned to from the calendar, so it keeps its answer.
             if case .done = hub.importState { return }
@@ -235,6 +240,56 @@ private struct OfferSections: View {
             }
         } footer: {
             Text(ImportWords.addFooter(keepIsOff: !hub.settings.keepRides))
+        }
+    }
+}
+
+// The file format, in plain words, with an example that imports. Opened by the info button in Rides settings and by the
+// "not a ride list" message.
+struct FileFormatSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(FileFormatWords.overview)
+                }
+                Section {
+                    ForEach(FileFormatWords.columns) { column in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(column.name).font(.system(.body, design: .monospaced).weight(.semibold))
+                            Text(column.words).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                        .accessibilityElement(children: .combine)
+                    }
+                } header: {
+                    Text(FileFormatWords.neededHeader)
+                }
+                Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(FileFormatWords.example)
+                            .font(.system(.footnote, design: .monospaced))
+                            .fixedSize(horizontal: true, vertical: false)
+                            .textSelection(.enabled)
+                    }
+                    Button(copied ? FileFormatWords.copied : FileFormatWords.copy) {
+                        UIPasteboard.general.string = FileFormatWords.example
+                        copied = true
+                    }
+                } header: {
+                    Text(FileFormatWords.exampleHeader)
+                }
+            }
+            .navigationTitle(FileFormatWords.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(FileFormatWords.done) { dismiss() }.fontWeight(.semibold)
+                }
+            }
         }
     }
 }

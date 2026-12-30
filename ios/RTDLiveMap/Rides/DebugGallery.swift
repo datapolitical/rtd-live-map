@@ -85,7 +85,7 @@ extension RidesHub {
     }
 }
 
-// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|calendar|day|stats|alerts|import|importday`.
+// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|calendar|day|stats|alerts|import|importday|importsettings|importformat`.
 struct RidesGallery: View {
     static var requested: String? { UserDefaults.standard.string(forKey: "SampleScreen") }
 
@@ -104,6 +104,8 @@ struct RidesGallery: View {
         case "alerts": NavigationStack { RidesSettingsScreen(hub: hub) }
         case "import": ImportGallery(page: .preview)
         case "importday": ImportGallery(page: .day)
+        case "importsettings": ImportGallery(page: .settings)
+        case "importformat": ImportGallery(page: .format)
         default: Text("Unknown sample screen: \(screen)")
         }
     }
@@ -152,20 +154,24 @@ enum SampleMyRide {
     }
 }
 
-enum ImportGalleryPage { case preview, day }
+enum ImportGalleryPage { case preview, day, settings, format }
 
-// The import page with a made-up file that is marked INCOMPLETE and already half here, and a day of imported rides.
+// The import page with a made-up file that is marked INCOMPLETE and already half here, a day of imported rides, the
+// Rides settings with those rides imported, and the same settings with the file format sheet open over them.
 struct ImportGallery: View {
     let page: ImportGalleryPage
     @StateObject private var hub = RidesHub.sampleImport()
+    @State private var sheetOpen = true
 
     var body: some View {
         NavigationStack {
             switch page {
             case .preview: ImportScreen(hub: hub)
             case .day: DayScreen(hub: hub, key: Denver.key(Denver.addDays(Date(), -1)))
+            case .settings, .format: RidesSettingsScreen(hub: hub)
             }
         }
+        .sheet(isPresented: Binding(get: { page == .format && sheetOpen }, set: { sheetOpen = $0 })) { FileFormatSheet() }
     }
 }
 
@@ -178,7 +184,7 @@ extension RidesHub {
         var settings = AlertSettings()
         settings.keepRides = true
         let hub = RidesHub(store: store, settings: settings, observer: { _, _ in nil })
-        let name = "myride-rides-2026-12-30-INCOMPLETE.csv"
+        let name = "rides-2026-12-30-INCOMPLETE.csv"
         if case .success(let file) = MyRideImport.read(text: SampleMyRide.csv(now: Date()), fileName: name, stops: SampleMyRide.stops) {
             store.seedForSamples(file.rides)
             var offerBook = RideBook()

@@ -78,6 +78,7 @@ struct RidesSettingsScreen: View {
     @State private var confirmErase = false
     @State private var choosing = false
     @State private var confirmRemove = false
+    @State private var showFormat = false
 
     private func clockBinding(_ keyPath: WritableKeyPath<AlertSettings, Int>) -> Binding<Date> {
         Binding(get: { Denver.date(on: Date(), minuteOfDay: hub.settings[keyPath: keyPath]) },
@@ -100,11 +101,26 @@ struct RidesSettingsScreen: View {
             }
 
             Section {
-                Button("Import MyRide rides") { choosing = true }
-                Button("Remove imported rides", role: .destructive) { confirmRemove = true }
+                HStack(spacing: 0) {
+                    Button { choosing = true } label: {
+                        Text(ImportWords.sectionTitle)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    Button { showFormat = true } label: {
+                        Image(systemName: "info.circle")
+                            .imageScale(.large)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(ImportWords.infoButtonLabel)
+                }
+                Button(ImportWords.removeTitle, role: .destructive) { confirmRemove = true }
                     .disabled(hub.store.book.importedCount == 0)
             } header: {
-                Text("MyRide rides")
+                Text(ImportWords.sectionTitle)
             } footer: {
                 Text(ImportWords.settingsFooter(imported: hub.store.book.importedCount))
             }
@@ -158,11 +174,12 @@ struct RidesSettingsScreen: View {
             case .failure: hub.importFailed()
             }
         }
+        .sheet(isPresented: $showFormat) { FileFormatSheet() }
         .confirmationDialog("Remove the imported rides?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove \(ImportWords.rides(hub.store.book.importedCount))", role: .destructive) { hub.removeImported() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Only rides that came from a MyRide file are removed. Rides you recorded in this app stay. This cannot be undone.")
+            Text(ImportWords.removeMessage)
         }
     }
 

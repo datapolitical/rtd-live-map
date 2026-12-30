@@ -1,12 +1,17 @@
 import Foundation
 
-// Bringing the rider's MyRide ride history into the app from a file.
+// Bringing a rider's ride history into the app from a CSV file.
 //
-// The rider makes the file with a separate web page and hands it to the app (the file picker, or the share sheet).
-// This code only reads that file's text. It never opens a connection, never signs in to MyRide and never contacts RTD.
-// Everything here is a plain function of the text and the app's own stop list, so the tests run it with made-up files.
+// The rider hands the file to the app (the file picker, or the share sheet). This code only reads that file's text. It
+// never opens a connection and never contacts RTD or anyone else. Everything here is a plain function of the text and
+// the app's own stop list, so the tests run it with made-up files.
 //
-// The file: one row per tap, oldest first, with the header
+// What the app asks of a file (FileFormatWords, shown to the rider): a header row, then one ride per row, with the
+// columns boarded_at (date and time with a UTC offset) and route. The order does not matter and other columns are fine.
+// The app reads these when they are there: vehicle, stop_id (or stop_or_validator), latitude, longitude, scan_id.
+//
+// The shape of the file the MyRide export page makes (that file must keep importing exactly as it always did): one row
+// per tap, oldest first, with the header
 //   boarded_at,route,vehicle,latitude,longitude,stop_or_validator,product,media,result,trip_start,product_end,scan_id
 // CRLF line ends, RFC 4180 quoting (a product name can hold line breaks inside quotes), an optional byte order mark,
 // and a leading apostrophe on any cell that began with = + - @. A bus row holds RTD's stop id; a station platform
@@ -84,8 +89,10 @@ enum CSVText {
 // MARK: Names the file does not give in the app's words
 
 enum MyRideNames {
-    // RTD's own codes for three routes; the public name is the other one. Every other code is used exactly as the
-    // file gives it, including codes nobody has identified and 83 (which has the branches 83D and 83L).
+    // RTD's own codes for three routes; the public name is the other one. None of 400, 18 or 350 is a public route in
+    // RTD's current route list (public/routes.mjs, from RTD's GTFS routes.txt, and the list in public/stops.json), so a
+    // file of any shape that says 18 means the route RTD shows as 15L. Every other code is used exactly as the file gives
+    // it, including codes nobody has identified and 83 (which has the branches 83D and 83L).
     static let routes: [String: String] = [
         "400": "0",
         "18": "15L",
@@ -200,6 +207,14 @@ enum ImportProblem: Error, Equatable {
     case noRows
     case nothingReadable(rows: Int)
 
+    // The messages that point to the file format sheet: the file is not what the app looks for.
+    var explainsFormat: Bool {
+        switch self {
+        case .notText, .notRideList, .nothingReadable: return true
+        case .empty, .tooBig, .unreadable, .noRows: return false
+        }
+    }
+
     // Plain words for the screen. Every one says nothing was added.
     var message: String {
         switch self {
@@ -213,7 +228,7 @@ enum ImportProblem: Error, Equatable {
             return "The app could not open this file. Try choosing it again. Nothing was added."
         case .notRideList(let missing):
             let names = missing.joined(separator: ", ")
-            return "This is not a MyRide ride list made with the web page: these columns are missing: \(names). Nothing was added."
+            return "This is not a ride list: these columns are missing: \(names). Nothing was added."
         case .noRows:
             return "This ride list has no rides in it. Nothing was added."
         case .nothingReadable(let rows):
@@ -226,7 +241,10 @@ enum ImportProblem: Error, Equatable {
 
 enum MyRideImport {
     static let largestFile = 20_000_000
-    static let neededColumns = ["boarded_at", "route", "vehicle", "stop_or_validator"]
+    // The only columns a file must have. The rest are read when they are there.
+    static let neededColumns = ["boarded_at", "route"]
+    // Every column that says something about a ride's row length: a row cut short before one of these is skipped.
+    private static let rideColumns = ["boarded_at", "route", "vehicle", "stop_id", "stop_or_validator"]
 
     // The file's bytes. UTF-8 (with or without a byte order mark) or UTF-16 with its mark.
     static func read(_ data: Data, fileName: String, stops: ImportStops) -> Result<ImportedFile, ImportProblem> {
@@ -248,7 +266,7 @@ enum MyRideImport {
         let missing = neededColumns.filter { column[$0] == nil }
         guard missing.isEmpty else { return .failure(.notRideList(missing: missing)) }
         guard !rows.isEmpty else { return .failure(.noRows) }
-        let needed = (neededColumns.compactMap { column[$0] }.max() ?? 0) + 1
+        let needed = (rideColumns.compactMap { column[$0] }.max() ?? 0) + 1
 
         var summary = ImportSummary()
         summary.incomplete = isIncomplete(fileName)
@@ -276,7 +294,8 @@ enum MyRideImport {
             }
             let route = cell("route")
             let vehicle = cell("vehicle")
-            let stopId = cell("stop_or_validator")
+            // stop_id is another name for stop_or_validator; when both are there, stop_id wins if it is filled in.
+            let stopId = cell("stop_id").isEmpty ? cell("stop_or_validator") : cell("stop_id")
             let scan = cell("scan_id")
             let key = scan.isEmpty ? "row:" + [stamp, route, vehicle, stopId].joined(separator: "|") : scan
             let point = coordinate(cell("latitude"), cell("longitude"))
@@ -331,7 +350,7 @@ enum MyRideImport {
         !text.isEmpty && text.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
-    // "myride-rides-2026-12-30-INCOMPLETE.csv": some months could not be read when the file was made. The word is
+    // "rides-2026-12-30-INCOMPLETE.csv": some months could not be read when the file was made. The word is
     // looked for anywhere in the name, so a copy the phone renamed ("...-INCOMPLETE 2.csv") still warns.
     static func isIncomplete(_ fileName: String) -> Bool {
         fileName.lowercased().contains("-incomplete")
@@ -429,20 +448,36 @@ enum ImportWords {
         return lines
     }
 
-    static let warningIncomplete = "The name of this file ends in INCOMPLETE. Some months could not be read from MyRide, so rides from those months are missing. You can add what is here now and add a newer file later: rides already on this iPhone are never added twice."
+    static let warningIncomplete = "The name of this file says INCOMPLETE, so some rides may be missing from it. You can add what is here now and add a newer file later: rides already on this iPhone are not added twice."
 
     static let nothingNew = "Every ride in this file is already on this iPhone, so there is nothing to add."
 
     // Under the Add and Cancel buttons. `keepIsOff` adds the one setting that adding turns on.
     static func addFooter(keepIsOff: Bool) -> String {
-        var text = "The file stays on this iPhone: the app reads it here and sends it nowhere, and it never contacts or signs in to MyRide. Added rides are kept on this iPhone only. They show in the calendar, the day view and the statistics. They are not used for usual trips, alerts or predictions. The file has no direction or destination, so those stay empty. A train tap shows as Train, because the file does not say which line."
+        var text = "The file is read on this iPhone and sent nowhere. Added rides are kept on this iPhone only. They show in the calendar, the day view and the statistics. They are not used for usual trips, alerts or predictions. The file has no direction or destination, so those stay empty. A train tap shows as Train, because the file does not say which line."
         if keepIsOff { text += " Adding turns on \u{201C}Keep my rides on this iPhone\u{201D}." }
         return text
     }
 
     static func settingsFooter(imported: Int) -> String {
-        let have = imported == 0 ? "No imported rides are on this iPhone." : "\(rides(imported)) from a MyRide file \(imported == 1 ? "is" : "are") on this iPhone."
-        return "Make a file of your rides with the web page, then choose it here. The file stays on this iPhone: the app reads it here and sends it nowhere, and it never contacts or signs in to MyRide. \(have)"
+        let have = imported == 0 ? "No imported rides are on this iPhone." : "\(imported) imported \(imported == 1 ? "ride is" : "rides are") on this iPhone."
+        return "Choose a file of your rides. The info button shows the format. The file is read on this iPhone and sent nowhere. \(have)"
+    }
+
+    // The rest of the words on the import screens, kept here so the tests can read every one.
+    static let sectionTitle = "Import rides"
+    static let removeTitle = "Remove imported rides"
+    static let infoButtonLabel = "File format"
+    static let idle = "No file is open. In Rides settings, tap \u{201C}Import rides\u{201D} and choose the file."
+    static let reading = "Reading the file on this iPhone"
+    static let readingFooter = "Nothing is sent anywhere."
+    static let problemFooter = "The file is read on this iPhone and sent nowhere."
+    static let formatLink = "See the file format"
+    static let doneFooter = "You can take imported rides off again in Rides settings with \u{201C}Remove imported rides\u{201D}. Rides you recorded in this app stay."
+    static let removeMessage = "Only imported rides are removed. Rides you recorded in this app stay. This cannot be undone."
+
+    static func removed(_ count: Int) -> String {
+        count == 0 ? "There were no imported rides" : "Removed \(count) imported \(count == 1 ? "ride" : "rides")"
     }
 }
 
@@ -477,7 +512,7 @@ extension Ride {
             parts.append("Vehicle \(vehicle)")
         }
         if !direction.isEmpty { parts.append(direction) }
-        if origin == .imported { parts.append("from MyRide") }
+        if origin == .imported { parts.append("imported") }
         return parts.joined(separator: " · ")
     }
 
@@ -485,12 +520,48 @@ extension Ride {
     var originWords: String {
         switch origin {
         case .imported:
-            if isTrainTap { return "Train tap from a MyRide file · the file does not say which line" }
-            return (vehicle.isEmpty ? "Vehicle not known" : "Vehicle \(vehicle)") + " · from a MyRide file"
+            if isTrainTap { return "Train tap · imported · the file does not say which line" }
+            return (vehicle.isEmpty ? "Vehicle not known" : "Vehicle \(vehicle)") + " · imported"
         case .suggestionConfirmed:
             return "Vehicle \(vehicle) · marked after the app asked"
         case .tapped:
             return "Vehicle \(vehicle) · marked by you"
         }
+    }
+}
+
+// MARK: What the file format sheet says
+
+// The sheet behind the info button in Rides settings (FileFormatSheet). It asks for the two columns every file needs and
+// shows a file that imports as it stands (the tests import it). The columns the app also reads when they are there are
+// not listed on purpose.
+enum FileFormatWords {
+    static let title = "File format"
+    static let overview = "A CSV file with one ride per row. The first row holds the column names. The order doesn\u{2019}t matter. Other columns are fine."
+    static let neededHeader = "Needed"
+    struct Column: Identifiable {
+        let name: String
+        let words: String
+        var id: String { name }
+    }
+
+    static let columns = [
+        Column(name: "boarded_at", words: "The date and time, with the UTC offset, such as 2026-12-30T08:15:00-07:00."),
+        Column(name: "route", words: "The route, as RTD shows it, such as 15, 15L or FF1.")
+    ]
+    static let exampleHeader = "Example"
+    static let example = [
+        "boarded_at,route",
+        "2026-12-28T08:15:00-07:00,15",
+        "2026-12-28T17:40:00-07:00,15L",
+        "2026-12-29T08:12:00-07:00,FF1"
+    ].joined(separator: "\n")
+    static let copy = "Copy"
+    static let copied = "Copied"
+    static let done = "Done"
+
+    // Every line of the sheet, for the tests.
+    static var everything: [String] {
+        [title, overview, neededHeader] + columns.flatMap { [$0.name, $0.words] } + [exampleHeader, example, copy, copied, done]
     }
 }
