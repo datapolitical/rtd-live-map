@@ -9,9 +9,11 @@ struct FindSheet: View {
     @ObservedObject var site: SiteData
     @Environment(\.dismiss) private var dismiss
     @State private var query: String
+    private let initial: String
 
     init(browse: BrowseModel, initial: String = "") {
         self.browse = browse
+        self.initial = initial
         live = browse.live
         site = browse.site
         _query = State(initialValue: initial)
@@ -46,6 +48,15 @@ struct FindSheet: View {
         }
         .onDisappear { browse.searchOpen = false }
         .onChange(of: query) { _, _ in site.needStops() }
+        .task {
+            // The search field can empty itself while it is being set up; the text this sheet was opened with (the
+            // sample screenshots) is put back if that happened.
+            guard !initial.isEmpty else { return }
+            for _ in 0..<3 {
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                if query.isEmpty { query = initial }
+            }
+        }
     }
 
     // MARK: Typed

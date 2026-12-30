@@ -108,6 +108,7 @@ private struct HubBox: View {
             ForEach(routes.prefix(4), id: \.self) { id in
                 Text(routeFor(id, live).label)
                     .font(.caption.weight(.heavy))
+                    .lineLimit(1).fixedSize()
                     .padding(.horizontal, 6).frame(minWidth: 26, minHeight: 22)
                     .foregroundStyle(Color(uiColor: Paint(routeFor(id, live).colorKey).ink))
                     .background(Color(uiColor: Paint(routeFor(id, live).colorKey).fill), in: Capsule())
@@ -165,7 +166,7 @@ struct DepartureLine: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RouteBadge(route: route).scaleEffect(0.85).frame(width: 52)
+            RouteBadge(route: route, compact: true).scaleEffect(0.85).frame(width: 60)
             VStack(alignment: .leading, spacing: 1) {
                 Text(group.head).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if !group.gate.isEmpty { Text(group.gate).font(.caption).foregroundStyle(.secondary) }
