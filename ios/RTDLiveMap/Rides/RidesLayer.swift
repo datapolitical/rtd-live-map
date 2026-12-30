@@ -102,7 +102,7 @@ struct TripBannerView: View {
                             Button { hub.closeBanner() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                                 .accessibilityLabel("Close")
                         }
-                        Text(candidate.why).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(candidate.shortWhy).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
                 HStack(spacing: 8) {

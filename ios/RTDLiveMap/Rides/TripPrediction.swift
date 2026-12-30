@@ -21,15 +21,20 @@ struct Candidate: Equatable, Identifiable {
     let distance: Double?               // metres from the phone to the boarding stop, when both are known
 
     // The sentence under the trip: why it was picked, in the rider's own terms.
-    var why: String {
+    var why: String { reason(naming: true) }
+
+    // The same sentence without the stop's name, for the banner that already names the stop above it.
+    var shortWhy: String { reason(naming: false) }
+
+    private func reason(naming: Bool) -> String {
         let usual = Denver.clock(minutes: trip.minuteOfDay)
-        let place = trip.stopName.isEmpty ? "this stop" : trip.stopName
+        let place = naming ? " from " + (trip.stopName.isEmpty ? "this stop" : trip.stopName) : ""
         let direction = trip.direction.isEmpty ? "" : " " + trip.direction.lowercased()
         if trip.recentDays > 0 {
             let count = trip.recentDays == 1 ? "once" : "\(trip.recentDays) times"
-            return "You took Route \(trip.routeLabel)\(direction) from \(place) \(count) in the last 4 weeks, usually around \(usual) on \(trip.serviceDay.title)."
+            return "You took Route \(trip.routeLabel)\(direction)\(place) \(count) in the last 4 weeks, usually around \(usual) on \(trip.serviceDay.title)."
         }
-        return "You took Route \(trip.routeLabel)\(direction) from \(place) on \(trip.days) \(trip.days == 1 ? "day" : "days"), usually around \(usual) on \(trip.serviceDay.title)."
+        return "You took Route \(trip.routeLabel)\(direction)\(place) on \(trip.days) \(trip.days == 1 ? "day" : "days"), usually around \(usual) on \(trip.serviceDay.title)."
     }
 }
 

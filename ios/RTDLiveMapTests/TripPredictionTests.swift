@@ -29,6 +29,10 @@ final class TripPredictionTests: XCTestCase {
         XCTAssertEqual(pick.trip.route, "15")
         XCTAssertTrue(pick.why.contains("Route 15 eastbound from Colfax & Speer"), pick.why)
         XCTAssertTrue(pick.why.contains("8:1"), pick.why)
+        // The banner already names the stop, so its shorter sentence leaves the stop out and keeps everything else.
+        XCTAssertFalse(pick.shortWhy.contains("Colfax & Speer"), pick.shortWhy)
+        XCTAssertTrue(pick.shortWhy.hasPrefix("You took Route 15 eastbound "), pick.shortWhy)
+        XCTAssertEqual(pick.shortWhy, pick.why.replacingOccurrences(of: " from Colfax & Speer", with: ""))
     }
 
     func testNothingBeforeTheWindowOrOnTheWrongKindOfDay() {
