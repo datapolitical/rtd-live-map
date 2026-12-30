@@ -1,0 +1,51 @@
+#!/bin/bash
+# Builds the Debug app, launches it on an iPhone simulator with made-up rides and trips, and saves screenshots of the
+# rides screens, the Live Activity views and a predicted trip on opening, in light and dark.
+# Nothing here reads a real ride: the rides are made up in RTDLiveMap/Rides/DebugGallery.swift.
+# Usage: ios/screenshots-rides.sh OUTPUT_FOLDER
+set -euo pipefail
+cd "$(dirname "$0")"
+out="${1:?Give a folder for the screenshots}"
+mkdir -p "$out"
+export PREFER_NAME="${PREFER_NAME:-iPhone 17 Pro}"
+udid="$(bash ./pick-simulator.sh)"
+bundle=com.chrisfnicholson.RTDLiveMap
+work="$(mktemp -d "${TMPDIR:-/tmp}/screenshots-rides.XXXXXXXX")"
+
+xcodebuild -project RTDLiveMap.xcodeproj -scheme RTDLiveMap -configuration Debug \
+  -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$work/build" \
+  CODE_SIGNING_ALLOWED=NO build
+app="$work/build/Build/Products/Debug-iphonesimulator/RTDLiveMap.app"
+test -d "$app"
+
+xcrun simctl boot "$udid" 2>/dev/null || true
+xcrun simctl bootstatus "$udid" -b
+xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 \
+  --cellularMode active --cellularBars 4 --wifiBars 3 || true
+xcrun simctl uninstall "$udid" "$bundle" 2>/dev/null || true
+xcrun simctl install "$udid" "$app"
+
+# shoot NAME MODE SECONDS [launch arguments...]
+shoot() {
+  local name="$1" mode="$2" wait="$3"
+  shift 3
+  xcrun simctl ui "$udid" appearance "$mode"
+  xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+  xcrun simctl launch "$udid" "$bundle" "$@" >/dev/null
+  sleep "$wait"
+  xcrun simctl io "$udid" screenshot "$out/$name-$mode.png"
+}
+
+for mode in light dark; do
+  # Screens that need no map tiles settle quickly.
+  shoot 1-live-activity "$mode" 4 -SampleScreen liveactivity
+  shoot 2-calendar "$mode" 4 -SampleScreen calendar
+  shoot 3-day "$mode" 4 -SampleScreen day
+  shoot 4-statistics "$mode" "${SETTLE_SECONDS:-10}" -SampleScreen stats
+  shoot 5-alert-settings "$mode" 4 -SampleScreen alerts
+  # The map opening on a likely trip, and a vehicle's card with its ride row.
+  shoot 6-predicted-trip "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides
+  shoot 7-vehicle-card "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides -SampleSelect 6142 -SampleCardOpen
+done
+xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+ls -l "$out"

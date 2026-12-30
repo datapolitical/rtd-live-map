@@ -35,6 +35,18 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      # The rides screens, the Live Activity views and a predicted trip, from made-up rides.
+      - name: Screenshots of the rides screens
+        run: bash ios/screenshots-rides.sh "$RUNNER_TEMP/screenshots-rides"
+      - name: Save the rides screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-screenshots-rides
+          path: ${{ runner.temp }}/screenshots-rides
+          retention-days: 7
+          if-no-files-found: warn
+
   # A device build can run even when the simulator pool is busy. Signing stays local.
   iphone-package:
     if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'ios/live-map' || github.head_ref == 'ios/my-rides') && github.event.pull_request.head.repo.full_name == github.repository)
