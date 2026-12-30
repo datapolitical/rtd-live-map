@@ -12,6 +12,17 @@ enum DelayBand: String, Equatable {
         if abs(minutes) <= 1 { self = .ontime }
         else { self = minutes > 0 ? .late : .early }
     }
+
+    // display.mjs DELAY_COLOURS and DIM_COLOUR: a badge's fill and text colour (hex) for each band; nil is "delay not
+    // known". Colour by delay on the map and the legend in the settings both read this.
+    static func hex(_ band: DelayBand?) -> (fill: String, ink: String) {
+        switch band {
+        case .ontime: return ("3FB27F", "04140D")
+        case .late: return ("E5534B", "FFFFFF")
+        case .early: return ("4A9EFF", "04101F")
+        case nil: return ("4A443D", "CFC6B8")
+        }
+    }
 }
 
 extension Vehicle {

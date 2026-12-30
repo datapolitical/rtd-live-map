@@ -74,18 +74,22 @@ struct SettingsSheet: View {
     // The colours a badge takes, as the website's legend lists them.
     private var legend: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach([("On time", "3FB27F", "04140D"), ("Late", "E5534B", "FFFFFF"), ("Early", "4A9EFF", "04101F"),
-                     ("Not known", "4A443D", "CFC6B8")], id: \.0) { item in
-                HStack(spacing: 10) {
-                    Text("12")
-                        .font(.footnote.weight(.heavy))
-                        .foregroundStyle(Color(uiColor: Paint.color(item.2)))
-                        .frame(width: 42, height: 24)
-                        .background(Color(uiColor: Paint.color(item.1)), in: Capsule())
-                    Text(item.0)
-                }
+            ForEach([("On time", DelayBand.ontime), ("Late", DelayBand.late), ("Early", DelayBand.early)], id: \.0) { item in
+                legendRow(item.0, DelayBand.hex(item.1))
             }
+            legendRow("Not known", DelayBand.hex(nil))
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func legendRow(_ text: String, _ hex: (fill: String, ink: String)) -> some View {
+        HStack(spacing: 10) {
+            Text("12")
+                .font(.footnote.weight(.heavy))
+                .foregroundStyle(Color(uiColor: Paint.color(hex.ink)))
+                .frame(width: 42, height: 24)
+                .background(Color(uiColor: Paint.color(hex.fill)), in: Capsule())
+            Text(text)
+        }
     }
 }

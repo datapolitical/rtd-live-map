@@ -558,12 +558,8 @@ struct TransitMap: UIViewRepresentable {
         }
 
         private static func delayPaint(_ band: DelayBand?) -> Paint {
-            switch band {
-            case .ontime: return Paint(fill: Paint.color("3FB27F"), ink: Paint.color("04140D"))
-            case .late: return Paint(fill: Paint.color("E5534B"), ink: Paint.color("FFFFFF"))
-            case .early: return Paint(fill: Paint.color("4A9EFF"), ink: Paint.color("04101F"))
-            case nil: return Paint(fill: Paint.color("4A443D"), ink: Paint.color("CFC6B8"))
-            }
+            let hex = DelayBand.hex(band)
+            return Paint(fill: Paint.color(hex.fill), ink: Paint.color(hex.ink))
         }
 
         private func configure(_ badge: BadgeView, _ pin: Pin) {
