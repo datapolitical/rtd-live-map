@@ -166,7 +166,7 @@ struct DepartureLine: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RouteBadge(route: route).scaleEffect(0.85).frame(width: 52)
+            RouteBadge(route: route, compact: true).scaleEffect(0.85).frame(width: 60)
             VStack(alignment: .leading, spacing: 1) {
                 Text(group.head).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if !group.gate.isEmpty { Text(group.gate).font(.caption).foregroundStyle(.secondary) }

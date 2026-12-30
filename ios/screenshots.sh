@@ -47,6 +47,7 @@ for mode in light dark; do
   shoot 10-colour-by-delay "$mode" -SampleColourByDelay
   shoot 11-settings "$mode" -SampleSettings -SampleColourByDelay
   shoot 12-minutes-on-buses "$mode" -SampleRider colfax -SampleStreet
+  shoot 13-station-vehicles "$mode" -SampleExpand union
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
 ls -l "$out"

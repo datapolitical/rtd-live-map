@@ -3,6 +3,8 @@ import SwiftUI
 struct RouteBadge: View {
     let route: Route
     var guess = false
+    // Less padding, for a list row with a narrow place for the badge (a long label such as FreeRide).
+    var compact = false
 
     var body: some View {
         let paint = Paint(route.colorKey)
@@ -11,8 +13,8 @@ struct RouteBadge: View {
             .lineLimit(1)
             .minimumScaleFactor(0.55)
             .foregroundStyle(Color(uiColor: paint.ink))
-            .padding(.horizontal, 10)
-            .frame(minWidth: 42, minHeight: 36)
+            .padding(.horizontal, compact ? 5 : 10)
+            .frame(minWidth: compact ? 36 : 42, minHeight: 36)
             .background(Color(uiColor: paint.fill), in: RoundedRectangle(cornerRadius: route.isRail ? 9 : 20))
             .overlay {
                 if guess { RoundedRectangle(cornerRadius: route.isRail ? 9 : 20).stroke(.orange, lineWidth: 3) }
