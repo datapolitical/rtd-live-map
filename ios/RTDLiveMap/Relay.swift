@@ -94,17 +94,26 @@ enum Relay {
                        destination: headsign ?? carry?.destination ?? "",
                        guessedRoute: guess, atGarage: extra(18) as? Bool ?? carry?.atGarage ?? false,
                        delay: number(extra(21)) ?? carry?.delay,
-                       uncertain: unknownTime || (extra(22) as? Bool ?? carry?.uncertain ?? false))
+                       uncertain: unknownTime || (extra(22) as? Bool ?? carry?.uncertain ?? false),
+                       directionName: extra(13) as? String ?? carry?.directionName ?? "",
+                       freeRideTarget: extra(20) as? String ?? carry?.freeRideTarget ?? "")
     }
 
+    // Like tripStopsFrom in public/relay.mjs: a stop needs only its sequence. Times are optional; so are the
+    // position and the stop id (the line and the map dots use what is there).
     private static func arrival(_ row: Object) -> Arrival? {
-        guard let seq = integer(row["stopSequence"]),
-              let stop = row["stopName"] as? String, !stop.isEmpty else { return nil }
+        guard let seq = integer(row["stopSequence"]) else { return nil }
+        let name = row["stopName"] as? String ?? ""
         let predicted = number(row["predictedArrival"]) ?? number(row["predictedDeparture"])
-        guard let stamp = predicted ?? number(row["scheduledArrival"]) ?? number(row["scheduledDeparture"])
-        else { return nil }
-        return Arrival(id: seq, stop: stop, time: stamp < 1e11 ? stamp : stamp / 1000,
-                       predicted: predicted != nil)
+        let stamp = predicted ?? number(row["scheduledArrival"]) ?? number(row["scheduledDeparture"])
+        func seconds(_ value: Double) -> TimeInterval { value < 1e11 ? value : value / 1000 }
+        let reference: String
+        if let text = row["stopId"] as? String { reference = text }
+        else if let value = row["stopId"] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() { reference = value.stringValue }
+        else { reference = "" }
+        return Arrival(id: seq, stop: name.isEmpty ? "Unnamed stop" : name, time: stamp.map(seconds),
+                       predicted: predicted != nil, stopId: reference,
+                       latitude: number(row["lat"]), longitude: number(row["lng"]))
     }
 
     // This nonisolated async entry point keeps decompression, JSON parsing and

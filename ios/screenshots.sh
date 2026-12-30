@@ -1,0 +1,44 @@
+#!/bin/bash
+# Builds the Debug app, launches it on an iPhone simulator with made-up vehicles (-SampleFleet) and saves
+# screenshots in light and dark. Usage: ios/screenshots.sh OUTPUT_FOLDER
+set -euo pipefail
+cd "$(dirname "$0")"
+out="${1:?Give a folder for the screenshots}"
+mkdir -p "$out"
+export PREFER_NAME="${PREFER_NAME:-iPhone 17 Pro}"
+udid="$(bash ./pick-simulator.sh)"
+bundle=com.chrisfnicholson.RTDLiveMap
+work="$(mktemp -d "${TMPDIR:-/tmp}/screenshots.XXXXXXXX")"
+
+xcodebuild -project RTDLiveMap.xcodeproj -scheme RTDLiveMap -configuration Debug \
+  -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$work/build" \
+  CODE_SIGNING_ALLOWED=NO build
+app="$work/build/Build/Products/Debug-iphonesimulator/RTDLiveMap.app"
+test -d "$app"
+
+xcrun simctl boot "$udid" 2>/dev/null || true
+xcrun simctl bootstatus "$udid" -b
+xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 \
+  --cellularMode active --cellularBars 4 --wifiBars 3 || true
+xcrun simctl uninstall "$udid" "$bundle" 2>/dev/null || true
+xcrun simctl install "$udid" "$app"
+
+# shoot NAME MODE [launch arguments...]
+shoot() {
+  local name="$1" mode="$2"
+  shift 2
+  xcrun simctl ui "$udid" appearance "$mode"
+  xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+  xcrun simctl launch "$udid" "$bundle" -SampleFleet "$@" >/dev/null
+  sleep "${SETTLE_SECONDS:-12}"   # the Apple Maps tiles need the network
+  xcrun simctl io "$udid" screenshot "$out/$name-$mode.png"
+}
+
+for mode in light dark; do
+  shoot 1-downtown "$mode"
+  shoot 2-bus-selected "$mode" -SampleSelect 6142
+  shoot 3-card-open "$mode" -SampleSelect 6142 -SampleCardOpen
+  shoot 4-stop-picked "$mode" -SampleSelect 6142 -SamplePickStop 10
+done
+xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+ls -l "$out"

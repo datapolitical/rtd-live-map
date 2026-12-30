@@ -7,8 +7,14 @@ struct RTDLiveMapApp: App {
 
     init() {
         #if DEBUG
+        // `-SampleFleet` shows made-up vehicles with no network; `-SampleSelect 6142` opens one of them;
+        // `-SamplePickStop 10` picks that stop of its trip; `-SampleCardOpen` opens the card's stop list.
+        // The CI screenshots use these.
         if CommandLine.arguments.contains("-SampleFleet") {
-            _live = StateObject(wrappedValue: LiveModel.example())
+            let defaults = UserDefaults.standard
+            let stop = defaults.integer(forKey: "SamplePickStop")
+            _live = StateObject(wrappedValue: LiveModel.example(select: defaults.string(forKey: "SampleSelect"),
+                                                                stop: stop > 0 ? stop : nil))
             return
         }
         #endif
@@ -22,19 +28,27 @@ struct RTDLiveMapApp: App {
 
 @MainActor
 final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published var denied = false
+    @Published var denied = false          // only a real refusal or restriction sets this
     @Published var locating = false
-    @Published var focus: Focus?
+    @Published private(set) var authorized = false
+    @Published private(set) var command: MapCommand?
     private let manager = CLLocationManager()
+    private var retries = 0
 
     override init() {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        authorized = Self.allowed(manager.authorizationStatus)
+    }
+
+    private static func allowed(_ status: CLAuthorizationStatus) -> Bool {
+        status == .authorizedAlways || status == .authorizedWhenInUse
     }
 
     func locate() {
         locating = true
+        retries = 0
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
@@ -43,21 +57,31 @@ final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authorized = Self.allowed(manager.authorizationStatus)
         if locating, manager.authorizationStatus != .notDetermined { locate() }
-        if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
-            focus = nil
-        }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         locating = false
-        guard let point = locations.last else { denied = true; return }
-        focus = Focus(points: [point.coordinate])
+        guard let point = locations.last else { return }   // no fix yet: nothing to say
+        command = MapCommand(.street, [point.coordinate])
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        locating = false
-        denied = true
+        switch LocationFailure.classify(error) {
+        case .denied:
+            locating = false
+            denied = true
+        case .retry where retries < 2:
+            retries += 1
+            Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                guard let self, self.locating else { return }
+                self.manager.requestLocation()
+            }
+        case .retry, .quiet:
+            locating = false
+        }
     }
 }
 
@@ -65,23 +89,37 @@ struct MapScreen: View {
     @ObservedObject var model: LiveModel
     @StateObject private var locator = Locator()
     @Environment(\.scenePhase) private var phase
-    @State private var focus: Focus?
+    @State private var command: MapCommand?
     @State private var showSearch = false
-    @State private var members: Set<String>?
-    @State private var expanded = false
+    @State private var expanded = MapScreen.startsOpen
+
+    private static var startsOpen: Bool {
+        #if DEBUG
+        CommandLine.arguments.contains("-SampleCardOpen")
+        #else
+        false
+        #endif
+    }
+
+    private var tripStops: [Arrival] {
+        if case .ready(let rows) = model.stops { return rows }
+        return []
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
                 TimelineView(.periodic(from: .now, by: 10)) { clock in
                     TransitMap(vehicles: model.visible, routes: model.fleet?.routes ?? [:],
-                               selection: model.selection, focus: focus,
-                               now: clock.date.timeIntervalSince1970, lastKnown: !model.confirmed,
-                               showLocation: phase == .active && locator.focus != nil, example: model.link == .example,
-                               pick: selectVehicle, group: { ids in
-                                   members = Set(ids)
-                                   showSearch = true
-                               })
+                               selection: model.selection, selectedLine: model.selected?.line ?? "",
+                               stops: tripStops, pickedStop: model.state.stop, following: model.state.following,
+                               command: command, now: clock.date.timeIntervalSince1970,
+                               showLocation: phase == .active && locator.authorized,
+                               example: model.link == .example,
+                               pick: { model.select($0) },
+                               pickStop: { pickStop($0, fromMap: true) },
+                               dismiss: { model.select(nil) },
+                               riderMoved: { model.riderMoved() })
                 }
                 .ignoresSafeArea(edges: .top)
                 HStack(alignment: .top) {
@@ -108,8 +146,13 @@ struct MapScreen: View {
             VStack(spacing: 10) {
                 if let id = model.selection {
                     if let fleet = model.fleet, let item = model.selected, !item.atGarage {
-                        VehicleCard(model: model, item: item, route: fleet.route(item.line),
-                                    expanded: $expanded, recenter: { focus = Focus(points: [item.coordinate]) })
+                        VehicleCard(model: model, item: item, route: fleet.route(item.line), expanded: $expanded,
+                                    recenter: {
+                                        model.recenter()
+                                        command = MapCommand(.center, [item.coordinate])
+                                    },
+                                    pickStop: { pickStop($0, fromMap: false) },
+                                    backToBus: { returnToBus() })
                     } else {
                         HStack {
                             Text("Vehicle \(id) is no longer on the map.").font(.subheadline)
@@ -128,7 +171,6 @@ struct MapScreen: View {
                 }
                 if !expanded || model.selection == nil || model.selected == nil {
                     Button {
-                        members = nil
                         showSearch = true
                     } label: {
                         HStack(spacing: 10) {
@@ -150,10 +192,10 @@ struct MapScreen: View {
         }
         .onChange(of: phase, initial: true) { _, next in
             if next == .active { model.activate() }
-            else if next == .background { model.deactivate() }
+            else if next == .background { model.enterBackground() }
         }
-        .onChange(of: locator.focus?.token) { _, _ in
-            if let point = locator.focus { focus = point }
+        .onChange(of: locator.command?.token) { _, _ in
+            if let point = locator.command { command = point }
         }
         .onChange(of: model.selection) { _, _ in expanded = false }
         .alert("Location unavailable", isPresented: $locator.denied) {
@@ -162,9 +204,11 @@ struct MapScreen: View {
             Text("You can still search by route or vehicle. To use your location, check Location Services in Settings.")
         }
         .sheet(isPresented: $showSearch) {
-            SearchSheet(model: model, members: members, pick: { id in
+            SearchSheet(model: model, members: nil, pick: { id in
                 model.filter = nil
-                selectVehicle(id)
+                model.select(id)
+                // Like the web: from a wide view, go in to street level; never zoom out.
+                if let item = model.selected { command = MapCommand(.street, [item.coordinate]) }
             }, filter: { line in
                 model.select(nil)
                 model.filter = line
@@ -173,13 +217,22 @@ struct MapScreen: View {
         }
     }
 
-    private func selectVehicle(_ id: String) {
-        model.select(id)
-        if let item = model.selected { focus = Focus(points: [item.coordinate]) }
+    private func pickStop(_ sequence: Int, fromMap: Bool) {
+        let before = model.state.stop
+        if let point = model.pickStop(sequence, fromMap: fromMap) {
+            command = MapCommand(.stop, [point])
+        } else if before == sequence, !fromMap {
+            returnToBus()
+        }
+    }
+
+    private func returnToBus() {
+        model.backToBus()
+        if let item = model.selected { command = MapCommand(.center, [item.coordinate]) }
     }
 
     private func fitRoute() {
-        focus = Focus(points: model.visible.map(\.coordinate))
+        command = MapCommand(.fit, model.visible.map(\.coordinate))
     }
 }
 

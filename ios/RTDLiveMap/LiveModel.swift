@@ -1,6 +1,8 @@
 import Foundation
 import Combine
+import CoreLocation
 import OSLog
+import UIKit
 
 private actor FleetCache {
     private let location = URL.cachesDirectory.appending(path: "fleet-v2.json")
@@ -32,9 +34,10 @@ final class LiveModel: ObservableObject {
     @Published private(set) var fleet: Fleet?
     @Published private(set) var link = Link.starting
     @Published private(set) var confirmed = false
-    @Published private(set) var selection: String?
+    @Published private(set) var state = Selection()
     @Published private(set) var stops = Stops.none
     @Published var filter: String?
+    var selection: String? { state.vehicle }
     var selected: Vehicle? { selection.flatMap { fleet?.vehicles[$0] } }
     var visible: [Vehicle] {
         guard let fleet else { return [] }
@@ -57,11 +60,27 @@ final class LiveModel: ObservableObject {
     private var started = ProcessInfo.processInfo.systemUptime
     private var loggedCurrent = false
     private var isActive = false
+    private var hiddenTimer: Task<Void, Never>?
+    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var now: TimeInterval { Date().timeIntervalSince1970 }
 
     func activate() {
-        guard !isActive, link != .example,
+        guard link != .example,
               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        hiddenTimer?.cancel()
+        hiddenTimer = nil
+        endBackgroundTask()
+        if isActive {
+            // Back within the minute the connection was kept: use it if it is still delivering,
+            // otherwise start a new one at once. The fleet on screen stays; each vehicle shows its own age.
+            if Hidden.shouldReconnect(socketOpen: socket != nil, silence: Date().timeIntervalSince(lastFrame)) {
+                invalidate()
+                failures = 0
+                link = .starting
+                connect()
+            }
+            return
+        }
         isActive = true
         failures = 0
         started = ProcessInfo.processInfo.systemUptime
@@ -82,9 +101,38 @@ final class LiveModel: ObservableObject {
 
     func deactivate() {
         guard link != .example else { return }
+        hiddenTimer?.cancel()
+        hiddenTimer = nil
+        endBackgroundTask()
         isActive = false
         invalidate()
         link = .starting
+    }
+
+    // The phone went to the background. Like the web, keep the connection for up to a minute (iOS may
+    // suspend the app sooner), then let it go. Coming back within that time needs no reconnect.
+    func enterBackground() {
+        guard link != .example, isActive else { return }
+        hiddenTimer?.cancel()
+        endBackgroundTask()
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish live updates") { [weak self] in
+            Task { @MainActor in self?.closeHidden() }
+        }
+        hiddenTimer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Hidden.keepSeconds)) } catch { return }
+            self?.closeHidden()
+        }
+    }
+
+    private func closeHidden() {
+        guard isActive else { return }
+        deactivate()
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     func refresh() {
@@ -152,6 +200,7 @@ final class LiveModel: ObservableObject {
                     case .trip(let trip, let arrivals):
                         if trip == self.lastTrip, trip == self.selected?.tripToRequest {
                             self.stops = arrivals.map(Stops.ready) ?? .unavailable
+                            self.state.dropStop(ifMissingFrom: (arrivals ?? []).upcoming(at: self.now).map(\.id))
                         }
                     case .ignore: break
                     }
@@ -226,17 +275,34 @@ final class LiveModel: ObservableObject {
     }
 
     func select(_ id: String?) {
-        selection = id
+        state.select(id)
         requestStopsIfNeeded()
     }
+
+    // The rider panned or zoomed the map: stop following the vehicle.
+    func riderMoved() {
+        if state.following { state.riderMoved() }
+    }
+
+    // The card's centre button: follow the vehicle again.
+    func recenter() { state.recenter() }
+
+    // A stop picked in the card's list or on the map. Returns where the map should go, if anywhere.
+    func pickStop(_ sequence: Int, fromMap: Bool) -> CLLocationCoordinate2D? {
+        guard state.pick(stop: sequence, fromMap: fromMap), case .ready(let rows) = stops,
+              let row = rows.first(where: { $0.id == sequence }),
+              let latitude = row.latitude, let longitude = row.longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    func backToBus() { state.backToBus() }
 
     private func requestStopsIfNeeded() {
         let wanted = selected?.tripToRequest
         if link == .example {
-            stops = wanted == nil ? .none : .ready([
-                Arrival(id: 1, stop: "Colfax Ave & Broadway", time: now + 120, predicted: true),
-                Arrival(id: 2, stop: "Colfax Ave & Lincoln St", time: now + 245, predicted: false)
-            ])
+            #if DEBUG
+            stops = wanted == nil ? .none : .ready(SampleFleet.stops(now: now))
+            #endif
             return
         }
         guard wanted != lastTrip else { return }
@@ -268,25 +334,13 @@ final class LiveModel: ObservableObject {
     }
 
     #if DEBUG
-    static func example() -> LiveModel {
+    static func example(select id: String? = nil, stop: Int? = nil) -> LiveModel {
         let model = LiveModel()
-        let now = Date().timeIntervalSince1970
-        let sample = [
-            Vehicle(id: "6142", route: "15", trip: "sample", longitude: -104.989,
-                    latitude: 39.7401, reported: now - 9, occupancy: 2, destination: "East Colfax",
-                    guessedRoute: "", atGarage: false, delay: 180, uncertain: false),
-            Vehicle(id: "6304", route: "", trip: "", longitude: -104.997,
-                    latitude: 39.7481, reported: now - 22, occupancy: nil, destination: "Union Station",
-                    guessedRoute: "FREE", atGarage: false, delay: nil, uncertain: false),
-            Vehicle(id: "4001", route: "A", trip: "", longitude: -105.0006,
-                    latitude: 39.753, reported: now - 165, occupancy: 1, destination: "Airport",
-                    guessedRoute: "", atGarage: false, delay: nil, uncertain: false)
-        ]
-        model.fleet = Fleet(sequence: 1, sourceTime: now - 9,
-                            vehicles: Dictionary(uniqueKeysWithValues: sample.map { ($0.id, $0) }),
-                            routes: ["15": Route(label: "15", name: "East Colfax Avenue", isRail: false, colorKey: "15")])
+        model.fleet = SampleFleet.fleet(now: Date().timeIntervalSince1970)
         model.link = .example
         model.confirmed = true
+        if let id { model.select(id) }
+        if let stop { _ = model.pickStop(stop, fromMap: false) }
         return model
     }
     #endif

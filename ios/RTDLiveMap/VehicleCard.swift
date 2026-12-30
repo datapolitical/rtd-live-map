@@ -26,15 +26,9 @@ struct VehicleCard: View {
     let route: Route
     @Binding var expanded: Bool
     let recenter: () -> Void
+    let pickStop: (Int) -> Void
+    let backToBus: () -> Void
     @Environment(\.verticalSizeClass) private var heightClass
-
-    private static let denver: DateFormatter = {
-        let clock = DateFormatter()
-        clock.locale = Locale(identifier: "en_US")
-        clock.timeZone = TimeZone(identifier: "America/Denver")
-        clock.dateFormat = "h:mm a"
-        return clock
-    }()
 
     private var destination: String {
         if !item.destination.isEmpty { return item.destination }
@@ -58,7 +52,9 @@ struct VehicleCard: View {
             }
             TimelineView(.periodic(from: .now, by: 1)) { clock in
                 let now = clock.date.timeIntervalSince1970
-                let last = !model.confirmed || item.needsCaution(at: now)
+                // "Last known" is about this vehicle's own position, as on the web: two minutes or more
+                // since its last report, or no report time at all.
+                let last = item.needsCaution(at: now)
                 VStack(alignment: .leading, spacing: 7) {
                     let time = item.age(at: now).map { (last ? "Last known " : "Reported ") + elapsed($0) }
                     Text(time ?? "Position time unknown")
@@ -67,7 +63,7 @@ struct VehicleCard: View {
                         let details = [item.delayText, item.crowding].compactMap { $0 }.joined(separator: " · ")
                         if !details.isEmpty { Text(details).fontWeight(.semibold) }
                     }
-                    if item.tripToRequest != nil, model.confirmed, model.fleet?.current(at: now) == true || model.link == .example {
+                    if item.tripToRequest != nil, model.fleet?.current(at: now) == true || model.link == .example {
                         arrivals(at: now)
                     }
                 }
@@ -77,45 +73,70 @@ struct VehicleCard: View {
         }
     }
 
+    private func clockText(_ stop: Arrival) -> String {
+        stop.time.map { DenverClock.string($0) } ?? ""
+    }
+
+    private func summary(_ stop: Arrival, at now: TimeInterval) -> String {
+        guard let time = stop.time else { return "" }
+        return stop.predicted ? "\(max(0, Int(ceil((time - now) / 60)))) min" : "Scheduled " + DenverClock.string(time)
+    }
+
     @ViewBuilder private func arrivals(at now: TimeInterval) -> some View {
         switch model.stops {
         case .none: Text("Waiting for the trip feed").foregroundStyle(.secondary)
         case .loading: Text("Getting stops…").foregroundStyle(.secondary)
         case .unavailable: Text("Stop times unavailable").foregroundStyle(.secondary)
         case .ready(let rows):
-            let next = rows.filter { $0.time >= now }
+            let next = rows.upcoming(at: now)
             if let first = next.first {
+                let picked = model.state.stop.flatMap { id in next.first { $0.id == id } }
+                let lead = picked ?? first
                 Divider()
                 Button { expanded.toggle() } label: {
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading) {
-                            Text(expanded ? "Upcoming stops" : "Next · \(first.stop)")
+                            Text(expanded ? "Upcoming stops" : (picked == nil ? "Next · " : "Stop · ") + lead.stop)
                                 .lineLimit(2).fontWeight(.semibold)
                             if expanded { Text("Denver time").font(.caption) }
                         }
                         Spacer(minLength: 0)
-                        if !expanded {
-                            Text(first.predicted ? "\(Int(ceil((first.time - now) / 60))) min" : "Scheduled " + Self.denver.string(from: Date(timeIntervalSince1970: first.time)))
-                                .fontWeight(.semibold)
-                        }
+                        if !expanded { Text(summary(lead, at: now)).fontWeight(.semibold) }
                         Image(systemName: expanded ? "chevron.down" : "chevron.up")
                     }
                     .frame(minHeight: 44)
                 }
+                if picked != nil {
+                    Button(action: backToBus) {
+                        Label("Back to bus", systemImage: "bus").fontWeight(.semibold).frame(minHeight: 44)
+                    }
+                    .accessibilityHint("Show the vehicle on the map again")
+                }
                 if expanded {
                     ScrollView {
-                        LazyVStack(spacing: 12) {
+                        LazyVStack(spacing: 0) {
                             ForEach(next) { stop in
-                                HStack {
-                                    Text(stop.stop)
-                                    Spacer()
-                                    VStack(alignment: .trailing) {
-                                        Text(Self.denver.string(from: Date(timeIntervalSince1970: stop.time)))
-                                            .monospacedDigit().fontWeight(.semibold)
-                                        Text(stop.predicted ? "Predicted" : "Scheduled")
-                                            .font(.caption).foregroundStyle(.secondary)
+                                let chosen = stop.id == picked?.id
+                                Button { pickStop(stop.id) } label: {
+                                    HStack {
+                                        Text(stop.stop).fontWeight(chosen ? .semibold : .regular)
+                                        Spacer()
+                                        VStack(alignment: .trailing) {
+                                            Text(clockText(stop)).monospacedDigit().fontWeight(.semibold)
+                                            Text(stop.predicted ? "Predicted" : "Scheduled")
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
                                     }
-                                }.accessibilityElement(children: .combine)
+                                    .padding(.vertical, 6).padding(.horizontal, 6)
+                                    .frame(minHeight: 44)
+                                    .background(chosen ? Color.accentColor.opacity(0.15) : Color.clear,
+                                                in: RoundedRectangle(cornerRadius: 8))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityHint(chosen ? "Show the vehicle again" : "Show this stop on the map")
+                                .accessibilityAddTraits(chosen ? .isSelected : [])
                             }
                         }
                     }.frame(height: heightClass == .compact ? 85 : 165)

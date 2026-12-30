@@ -4,7 +4,7 @@ The question at the curb is “Where is the bus that was due a minute ago?” Op
 
 ## What works in the first build
 
-The SwiftUI and MapKit app targets iOS 17 and later. The [simulator tests and unsigned iPhone build](https://github.com/datapolitical/rtd-live-map/actions/runs/52679538477) passed for [`77600b4`](https://github.com/datapolitical/rtd-live-map/commit/77600b4ad02b6f56cf953618ce3f93b2a8296226). Installation and a first ride on a physical iPhone still need verification.
+The SwiftUI and MapKit app targets iOS 17 and later. The [simulator tests and unsigned iPhone build](https://github.com/datapolitical/rtd-live-map/actions/runs/52679538477) passed for [`77600b4`](https://github.com/datapolitical/rtd-live-map/commit/77600b4ad02b6f56cf953618ce3f93b2a8296226). It is now installed and running on a physical iPhone. The map is still worse than the web map, which step 2 addresses.
 
 - On launch and foreground, the app requests an HTTPS snapshot and opens a secure WebSocket together. It labels recent cached positions as last known. A heartbeat cannot make an old vehicle report fresh. Only the socket’s own snapshot provides the starting point for its updates. Apply each update atomically and keep a newer HTTP result visible if the socket is behind.
 - The map supports route and vehicle search, location on request, recentering, and a vehicle card with upcoming stops. It distinguishes predictions from schedules, flags uncertain routes and explains when a selected vehicle leaves the map.
@@ -14,13 +14,24 @@ The SwiftUI and MapKit app targets iOS 17 and later. The [simulator tests and un
 
 ### 1. Test the map on an iPhone
 
-Install the build and compare it with the installed web app on the same phone and network. Add a diagnostics view for launch and recovery. Measure time to the first map drawing, **first visible current vehicles**, age of the selected vehicle’s report, and time to recover after a gap. The existing log only measures when data is ready.
+Compare the installed build with the installed web app on the same phone and network. Add a diagnostics view for launch and recovery. Measure time to the first map drawing, **first visible current vehicles**, age of the selected vehicle’s report, and time to recover after a gap. The existing log only measures when data is ready.
 
 Aim for current vehicles within **one second** on a healthy connection with an active relay. Report median and 95th percentile, sample counts, failures and build IDs separately for cold launches, foreground returns and the first viewer after the relay has been idle.
 
-Test overnight backgrounding, airplane mode, Wi-Fi to cellular, a relay restart, location denial and a crowded downtown map. Verify streaming stops in the background. Check large text and VoiceOver on small and large phones.
+Test overnight backgrounding, airplane mode, Wi-Fi to cellular, a relay restart, location denial and a crowded downtown map. Verify the connection closes about a minute after the app goes to the background, as the web map's does. Check large text and VoiceOver on small and large phones.
 
-### 2. Recover missed updates on the existing connection
+### 2. Match the web map
+
+Chris set this as the priority on 2026-12-29, ahead of the My Rides work. On his iPhone the installed app is worse than the [live web map](https://live.chrisfnicholson.com) in how it draws vehicles, what tapping one does and what it leaves out. The web map is the reference, and [web feature parity](parity.md) lists what it has. The work goes in four batches, each checked before the next starts:
+
+1. **The map and tapping a vehicle.** Every vehicle has its own badge. A solid pointer shows its direction of travel, taken from the relay's direction name. Badges use the route's colors, with an orange ring only for a guessed route, an endpoint-coded circle for FreeRide and a small dim dot where no route is known. Overlapping badges are not merged, and tapping the same spot again steps through the pile. Tapping a vehicle keeps the rider's zoom, moves the map only when the vehicle has left the screen, follows it until the rider moves the map, keeps its route lit and fades the rest, and draws its remaining stops and the line through them. A stop picked in the list or on the map has a way back to the bus. Coming back to the app does not dim every vehicle: a vehicle is last known only when its own position is two minutes old. Location errors that are not a denial no longer show "Location unavailable". This batch is built on the `ios/live-map` branch and checked with unit tests and simulator screenshots. It has not yet been tried on a phone.
+2. **Stops.** Stop search, arrivals at a stop, saved stops, stop photos and minutes at nearby stops.
+3. **Stations.** Union Station, Civic Center and Decatur-Federal, with departures and gates.
+4. **The rest.** The route filter's line, settings (color by delay, garage vehicles, combine overlapping badges) and recovering missed updates on the same connection.
+
+**Batches 2 and 3: saved stops and nearby departures.** Bring over stop search, favorites, nearby arrivals, station gates and stop photos. Check [web feature parity](parity.md).
+
+**Batch 4: recover missed updates on the existing connection.**
 
 [Relay support has merged](https://github.com/datapolitical/rtd-system-map/pull/1262). The iPhone client still reconnects after a gap. Start each new socket with a snapshot. Acknowledge only fully applied revisions. On a gap, malformed change or mismatched heartbeat, request a sync on the same socket. Accept confirmation or replace the fleet with a complete snapshot. Reconnect if recovery times out.
 
@@ -69,15 +80,11 @@ If a rider usually catches the 8:10 bus, opening the app at 8:00 should bring up
 
 Show boarding counts, riding days, distinct routes and vehicles, and a map of recorded boarding locations. Let riders select a date range and see past rides on a vehicle’s card. Show spending only from confirmed charges.
 
-### 8. Add saved stops and nearby departures
-
-Bring over stop search, favorites, nearby arrivals, station gates and stop photos. Check [web feature parity](parity.md).
-
-### 9. Offer to follow the bus or train the rider just boarded
+### 8. Offer to follow the bus or train the rider just boarded
 
 Only suggest a vehicle if measured tap latency and matching accuracy make the suggestion useful. Ask the rider to confirm before following it. Keep manual selection available when a tap arrives late or matches several vehicles.
 
-### 10. Extend trip tracking and add widgets
+### 9. Extend trip tracking and add widgets
 
 Let riders start a Live Activity manually for any trip, even with predictions disabled. After they choose to follow a vehicle, show upcoming stops and end tracking when the ride ends or the activity expires. Evaluate a favorite-stop widget for the Home Screen and Lock Screen.
 

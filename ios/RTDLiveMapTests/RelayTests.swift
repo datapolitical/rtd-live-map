@@ -103,8 +103,54 @@ final class RelayTests: XCTestCase {
         else { return XCTFail("Missing trip") }
         XCTAssertEqual(trip, "trip-a")
         let stops = try XCTUnwrap(result)
-        XCTAssertEqual(stops.map(\.stop), ["Broadway", "Lincoln"])
-        XCTAssertEqual(stops.map(\.predicted), [true, false])
-        XCTAssertEqual(stops.map(\.time), [1798586960, 1798587080])
+        XCTAssertEqual(stops.map(\.stop), ["Broadway", "Lincoln", "Marion"])
+        XCTAssertEqual(stops.map(\.predicted), [true, false, false])
+        XCTAssertEqual(stops.map(\.time), [1798586960, 1798587080, nil])
+        // Position and id, as tripStopsFrom gives them. A stop with neither keeps its place in the order.
+        XCTAssertEqual(stops.map(\.stopId), ["100", "101", ""])
+        XCTAssertEqual(stops[0].latitude, 39.7401)
+        XCTAssertEqual(stops[0].longitude, -104.9877)
+        XCTAssertEqual(stops[1].latitude, 39.7402)
+        XCTAssertNil(stops[2].latitude)
+        XCTAssertNil(stops[2].longitude)
+        XCTAssertEqual(stops.upcoming(at: 1798586900).map(\.stop), ["Broadway", "Lincoln"])
+        XCTAssertEqual(stops.path.count, 2)
+    }
+
+    func testDirectionComesFromTheServiceDirectionColumn() async throws {
+        let base = try await read("snapshot")
+        XCTAssertEqual(base.vehicles["6142"]?.directionName, "Eastbound")
+        XCTAssertEqual(base.vehicles["6304"]?.directionName, "Unknown")
+        XCTAssertNil(base.vehicles["6304"]?.serviceDirection)
+        // The update row for 6142 names the direction again; the patch keeps it.
+        let patched = try await read("update", after: base)
+        XCTAssertEqual(patched.vehicles["6142"]?.serviceDirection, .east)
+        XCTAssertEqual(patched.vehicles["6110"]?.serviceDirection, .east)
+    }
+
+    // A twelve-column row carries everything after column 12 from the last row; a longer row states it,
+    // and null clears (public/relay.mjs).
+    func testDirectionAndFreeRideEndCarryAndClear() async throws {
+        let first = #"{"v":2,"kind":"snapshot","seq":1,"at":1000,"vehicles":{"at":100,"list":["#
+            + #"["6301","FREE","t1",null,-104.99,39.75,0,100,1,"",null,null,"Union Station","Westbound",null,null,null,null,false,null,"union",null,false]]}}"#
+        let base = try await decodeFleet(first, after: nil)
+        XCTAssertEqual(base.vehicles["6301"]?.directionName, "Westbound")
+        XCTAssertEqual(base.vehicles["6301"]?.freeRideTarget, "union")
+        let short = #"{"v":2,"kind":"update","seq":2,"at":2000,"vehiclesAt":110,"changed":["#
+            + #"["6301",null,null,null,10,10,0,0,1,"",null,null]]}"#
+        let carried = try await decodeFleet(short, after: base)
+        XCTAssertEqual(carried.vehicles["6301"]?.directionName, "Westbound")
+        XCTAssertEqual(carried.vehicles["6301"]?.freeRideTarget, "union")
+        let cleared = #"{"v":2,"kind":"update","seq":3,"at":3000,"vehiclesAt":120,"changed":["#
+            + #"["6301",null,null,null,10,10,0,0,1,"",null,null,"Civic Center","Eastbound",null,null,null,null,false,null,null,null,false]]}"#
+        let next = try await decodeFleet(cleared, after: carried)
+        XCTAssertEqual(next.vehicles["6301"]?.directionName, "Eastbound")
+        XCTAssertEqual(next.vehicles["6301"]?.freeRideTarget, "")
+    }
+
+    private func decodeFleet(_ text: String, after previous: Fleet?) async throws -> Fleet {
+        guard case .fleet(let result) = try await Relay.decode(Data(text.utf8), after: previous)
+        else { throw FeedError.invalid }
+        return result
     }
 }

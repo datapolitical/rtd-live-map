@@ -50,6 +50,18 @@
 			isa = PBXBuildFile;
 			fileRef = 6EEA3CE091669015820EB1F9;
 		};
+		7B2D1F8E4C05A39162E8B4D7 /* MapLogic.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 5A1C0E7D3B94F2680D17A5C3;
+		};
+		C4A70B5E19D8362F7E0A1B93 /* SampleFleet.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 3E9F6A2B8D1C47E05B6A9D12;
+		};
+		1F6C9A4D0E835B27A9C4E6F0 /* MapLogicTests.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 8D3B5E17A2C94F60B1E7D5A8;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -144,6 +156,24 @@
 			path = RTDLiveMapTests.xctest;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		5A1C0E7D3B94F2680D17A5C3 /* MapLogic.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MapLogic.swift;
+			sourceTree = "<group>";
+		};
+		3E9F6A2B8D1C47E05B6A9D12 /* SampleFleet.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SampleFleet.swift;
+			sourceTree = "<group>";
+		};
+		8D3B5E17A2C94F60B1E7D5A8 /* MapLogicTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MapLogicTests.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -176,6 +206,8 @@
 				59D3FB287793EF6CD263506B,
 				208F52F87155B4AF097509C3,
 				A772E188BC39EA5DEE98F253,
+				5A1C0E7D3B94F2680D17A5C3,
+				3E9F6A2B8D1C47E05B6A9D12,
 			);
 			path = RTDLiveMap;
 			sourceTree = "<group>";
@@ -184,6 +216,7 @@
 			isa = PBXGroup;
 			children = (
 				36E7552DC660A0A2A6E586D5,
+				8D3B5E17A2C94F60B1E7D5A8,
 			);
 			path = RTDLiveMapTests;
 			sourceTree = "<group>";
@@ -314,6 +347,8 @@
 				C7DA1B4D1F7C7F1315CD71F6,
 				6179A8078C74605872CA1EBB,
 				FD6D32020EAAF495FCC17F20,
+				7B2D1F8E4C05A39162E8B4D7,
+				C4A70B5E19D8362F7E0A1B93,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -322,6 +357,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F942BDFA4469CE9FA5119015,
+				1F6C9A4D0E835B27A9C4E6F0,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

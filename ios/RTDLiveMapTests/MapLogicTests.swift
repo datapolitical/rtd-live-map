@@ -1,0 +1,317 @@
+import XCTest
+import CoreLocation
+@testable import RTDLiveMap
+
+// The map's rules, each checked against the web rule it copies (public/display.mjs, public/map.js).
+final class MapLogicTests: XCTestCase {
+    private func vehicle(_ id: String = "1", route: String = "15", guess: String = "", direction: String = "Eastbound",
+                         end: String = "", reported: TimeInterval = 1000, uncertain: Bool = false) -> Vehicle {
+        Vehicle(id: id, route: route, trip: route.isEmpty ? "" : "trip", longitude: -104.99, latitude: 39.74,
+                reported: reported, occupancy: nil, destination: "", guessedRoute: guess, atGarage: false,
+                delay: nil, uncertain: uncertain, directionName: direction, freeRideTarget: end)
+    }
+
+    // MARK: Direction
+
+    func testServiceDirectionTakesTheFirstNamedCompassPoint() {
+        XCTAssertEqual(ServiceDirection(name: "Eastbound"), .east)
+        XCTAssertEqual(ServiceDirection(name: "Westbound"), .west)
+        XCTAssertEqual(ServiceDirection(name: "Northbound"), .north)
+        XCTAssertEqual(ServiceDirection(name: " southbound "), .south)
+        XCTAssertEqual(ServiceDirection(name: "Northeast"), .east)   // east is checked first, as on the web
+        XCTAssertNil(ServiceDirection(name: "Unknown"))
+        XCTAssertNil(ServiceDirection(name: ""))
+    }
+
+    func testBadgePointsTheWayTheRelayNamesAndNowhereWhenItDoesNot() {
+        let now = 1010.0
+        XCTAssertEqual(Marker.look(vehicle(direction: "Westbound"), at: now, selectedLine: "").direction, .west)
+        XCTAssertNil(Marker.look(vehicle(direction: "Unknown"), at: now, selectedLine: "").direction)
+        XCTAssertNil(Marker.look(vehicle(direction: ""), at: now, selectedLine: "").direction)
+    }
+
+    // MARK: FreeRide ends
+
+    func testFreeRideEndFollowsTheRelayThenTheDirection() {
+        // A routed FreeRide: the relay's end first, then east means Civic Center and west Union Station.
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "FREE", end: "union")), .union)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "FREE", direction: "Eastbound", end: "union")), .union)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "FREE", end: "civic")), .civic)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "FREE", direction: "Eastbound")), .civic)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "FREE", direction: "Westbound")), .union)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "FREE", direction: "Westbound", end: "elsewhere")), .union)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "FREE", direction: "Northbound")), .unknown)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "FREE", direction: "")), .unknown)
+        // A guessed FreeRide uses the relay's end only; its direction name is not enough.
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "", guess: "FREE", direction: "Eastbound", end: "civic")), .civic)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "", guess: "FREE", direction: "Eastbound")), .unknown)
+        XCTAssertEqual(Marker.freeEnd(vehicle(route: "", guess: "20", end: "union")), .unknown)
+    }
+
+    // MARK: Which badge
+
+    func testEveryKindOfMarkerLooksLikeTheWebs() {
+        let now = 1010.0
+        func look(_ item: Vehicle) -> MarkerLook { Marker.look(item, at: now, selectedLine: "") }
+
+        let routed = look(vehicle())
+        XCTAssertEqual(routed.kind, .badge)
+        XCTAssertFalse(routed.guessed)
+
+        let free = look(vehicle(route: "FREE", direction: "Eastbound"))
+        XCTAssertEqual(free.kind, .freeRide(.civic))
+        XCTAssertFalse(free.guessed)
+        XCTAssertNil(free.direction)
+
+        let guessedBus = look(vehicle(route: "", guess: "20"))
+        XCTAssertEqual(guessedBus.kind, .badge)
+        XCTAssertTrue(guessedBus.guessed)
+
+        let guessedFree = look(vehicle(route: "", guess: "FREE", end: "union"))
+        XCTAssertEqual(guessedFree.kind, .freeRide(.union))
+        XCTAssertTrue(guessedFree.guessed)
+
+        // The relay is not sure of the end: the plain dot, ringed.
+        let guessedUnknown = look(vehicle(route: "", guess: "FREE"))
+        XCTAssertEqual(guessedUnknown.kind, .dot)
+        XCTAssertTrue(guessedUnknown.guessed)
+
+        // No route at all: a small dim dot with no ring.
+        let none = look(vehicle(route: ""))
+        XCTAssertEqual(none.kind, .dot)
+        XCTAssertFalse(none.guessed)
+    }
+
+    // MARK: Lit and faded
+
+    func testTheSelectedRoutesVehiclesStayLitAndTheRestFade() {
+        let fifteen = vehicle("a", route: "15")
+        let guessed = vehicle("b", route: "", guess: "15")
+        let other = vehicle("c", route: "20")
+        let none = vehicle("d", route: "")
+        XCTAssertEqual([fifteen, guessed, other, none].map { Marker.light(of: $0, selectedLine: "") },
+                       [.normal, .normal, .normal, .normal])
+        XCTAssertEqual([fifteen, guessed, other, none].map { Marker.light(of: $0, selectedLine: "15") },
+                       [.lit, .lit, .faded, .faded])
+        let now = 1010.0
+        XCTAssertEqual(Marker.look(other, at: now, selectedLine: "15").light, .faded)
+        XCTAssertEqual(Marker.look(fifteen, at: now, selectedLine: "15").light, .lit)
+        XCTAssertEqual(Marker.fadedAlpha, 0.9, accuracy: 0.0001)   // the web's opacity for a faded badge
+    }
+
+    // MARK: Last known
+
+    func testAVehicleIsLastKnownByItsOwnPositionAgeOnly() {
+        let item = vehicle(reported: 1000)
+        XCTAssertEqual(item.positionState(at: 1000), .current)
+        XCTAssertEqual(item.positionState(at: 1119), .current)
+        XCTAssertEqual(item.positionState(at: 1120), .old)      // two minutes: BAR_OLD_MS is inclusive
+        XCTAssertEqual(item.positionState(at: 5000), .old)
+        XCTAssertFalse(item.needsCaution(at: 1119))
+        XCTAssertTrue(item.needsCaution(at: 1120))
+        // A fix dated after the phone's clock counts as just now.
+        XCTAssertEqual(item.positionState(at: 900), .current)
+        XCTAssertEqual(item.age(at: 900), 0)
+        // No fix time: not current, and not given an age.
+        let unsure = vehicle(reported: 1000, uncertain: true)
+        XCTAssertEqual(unsure.positionState(at: 1010), .unknown)
+        XCTAssertNil(unsure.age(at: 1010))
+        XCTAssertTrue(unsure.needsCaution(at: 1010))
+        XCTAssertEqual(vehicle(reported: 0).positionState(at: 1010), .unknown)
+    }
+
+    func testReturningToTheAppDoesNotDimVehiclesThatAreStillFresh() {
+        // After a short time away the fleet on screen keeps its vehicles. Each one is judged on its own report.
+        let fresh = vehicle("a", reported: 2000)
+        let stale = vehicle("b", reported: 1500)
+        let now = 2060.0
+        XCTAssertEqual(Marker.look(fresh, at: now, selectedLine: "").position, .current)
+        XCTAssertEqual(Marker.look(stale, at: now, selectedLine: "").position, .old)
+    }
+
+    // MARK: Staying connected
+
+    func testHiddenPolicyMatchesTheWeb() {
+        XCTAssertEqual(Hidden.keepSeconds, 60)
+        XCTAssertFalse(Hidden.shouldReconnect(socketOpen: true, silence: 5))
+        XCTAssertFalse(Hidden.shouldReconnect(socketOpen: true, silence: 30))
+        XCTAssertTrue(Hidden.shouldReconnect(socketOpen: true, silence: 31))
+        XCTAssertTrue(Hidden.shouldReconnect(socketOpen: false, silence: 0))
+    }
+
+    // MARK: Tap through a stack
+
+    func testTappingTheSameSpotStepsThroughTheStack() {
+        var stack = StackCycle()
+        let pile = ["a", "b", "c"]
+        var result = stack.tap(hit: pile, selected: nil, sameSpot: false)
+        XCTAssertEqual(result?.id, "a")
+        XCTAssertEqual(result?.fresh, true)
+        var chosen = "a"
+        var seen = [String]()
+        for _ in 0..<4 {
+            result = stack.tap(hit: pile, selected: chosen, sameSpot: true)
+            XCTAssertEqual(result?.fresh, false)
+            chosen = result?.id ?? ""
+            seen.append(chosen)
+        }
+        XCTAssertEqual(seen, ["b", "c", "a", "b"])
+    }
+
+    func testTappingSomewhereElseStartsANewPile() {
+        var stack = StackCycle()
+        _ = stack.tap(hit: ["a", "b"], selected: nil, sameSpot: false)
+        let moved = stack.tap(hit: ["z"], selected: "a", sameSpot: false)
+        XCTAssertEqual(moved?.id, "z")
+        XCTAssertEqual(moved?.fresh, true)
+        // A lone vehicle stays selected when tapped again.
+        XCTAssertEqual(stack.tap(hit: ["z"], selected: "z", sameSpot: true)?.id, "z")
+        // The pile's nearest is not the selected one and the finger moved: a new pile, nearest first.
+        let fresh = stack.tap(hit: ["b", "a"], selected: "a", sameSpot: false)
+        XCTAssertEqual(fresh?.id, "b")
+        XCTAssertEqual(fresh?.fresh, true)
+        XCTAssertNil(stack.tap(hit: [], selected: "a", sameSpot: true))
+    }
+
+    // MARK: Selecting, following and stops
+
+    func testFollowingStartsOnSelectionAndEndsWhenTheRiderMovesTheMap() {
+        var state = Selection()
+        XCTAssertFalse(state.following)
+        state.select("6142")
+        XCTAssertEqual(state.vehicle, "6142")
+        XCTAssertTrue(state.following)
+        state.riderMoved()
+        XCTAssertFalse(state.following)
+        XCTAssertEqual(state.vehicle, "6142")
+        state.recenter()
+        XCTAssertTrue(state.following)
+        state.select(nil)
+        XCTAssertNil(state.vehicle)
+        XCTAssertFalse(state.following)
+        state.recenter()
+        XCTAssertFalse(state.following)
+    }
+
+    func testPickingAStopStopsFollowingAndBackToBusFollowsAgain() {
+        var state = Selection()
+        XCTAssertFalse(state.pick(stop: 3, fromMap: false))   // nothing selected
+        state.select("6142")
+        XCTAssertTrue(state.pick(stop: 7, fromMap: false))
+        XCTAssertEqual(state.stop, 7)
+        XCTAssertFalse(state.following)
+        // The list's picked stop is also the way back; the map's is not.
+        XCTAssertTrue(state.pick(stop: 7, fromMap: true))
+        XCTAssertEqual(state.stop, 7)
+        XCTAssertFalse(state.pick(stop: 7, fromMap: false))
+        XCTAssertNil(state.stop)
+        XCTAssertTrue(state.following)
+        XCTAssertTrue(state.pick(stop: 8, fromMap: true))
+        state.backToBus()
+        XCTAssertNil(state.stop)
+        XCTAssertTrue(state.following)
+        // Selecting another vehicle forgets the stop.
+        _ = state.pick(stop: 9, fromMap: false)
+        state.select("4001")
+        XCTAssertNil(state.stop)
+    }
+
+    func testThePickedStopIsDroppedOnceTheBusHasPassedIt() {
+        var state = Selection()
+        state.select("6142")
+        _ = state.pick(stop: 5, fromMap: false)
+        state.dropStop(ifMissingFrom: [5, 6, 7])
+        XCTAssertEqual(state.stop, 5)
+        state.dropStop(ifMissingFrom: [6, 7])
+        XCTAssertNil(state.stop)
+    }
+
+    func testUpcomingStopsAreThoseNotYetReachedAndTheLineKeepsEveryPosition() {
+        let rows = [
+            Arrival(id: 3, stop: "C", time: nil, predicted: false),
+            Arrival(id: 2, stop: "B", time: 150, predicted: true, latitude: 39.7, longitude: -105.0),
+            Arrival(id: 1, stop: "A", time: 90, predicted: true, latitude: 39.6, longitude: -105.1),
+            Arrival(id: 4, stop: "D", time: 200, predicted: false, latitude: 39.8, longitude: -104.9)
+        ]
+        XCTAssertEqual(rows.upcoming(at: 100).map(\.stop), ["B", "D"])
+        XCTAssertEqual(rows.upcoming(at: 150).map(\.stop), ["B", "D"])
+        XCTAssertEqual(rows.upcoming(at: 151).map(\.stop), ["D"])
+        XCTAssertEqual(rows.path.map(\.latitude), [39.6, 39.7, 39.8])   // in order, past stops included
+    }
+
+    // MARK: Moving the map
+
+    func testPanOnlyWhenThePointLeavesTheUsableArea() {
+        let bounds = CGSize(width: 400, height: 800)
+        let insets = UIEdgeInsets(top: 100, left: 40, bottom: 50, right: 40)
+        XCTAssertNil(Framing.pan(point: CGPoint(x: 200, y: 400), bounds: bounds, insets: insets))
+        XCTAssertNil(Framing.pan(point: CGPoint(x: 40, y: 750), bounds: bounds, insets: insets))
+        XCTAssertEqual(Framing.pan(point: CGPoint(x: 200, y: 60), bounds: bounds, insets: insets), CGVector(dx: 0, dy: -40))
+        XCTAssertEqual(Framing.pan(point: CGPoint(x: 390, y: 400), bounds: bounds, insets: insets), CGVector(dx: 30, dy: 0))
+        XCTAssertEqual(Framing.pan(point: CGPoint(x: 10, y: 790), bounds: bounds, insets: insets), CGVector(dx: -30, dy: 40))
+        XCTAssertNil(Framing.pan(point: CGPoint(x: 10, y: 10), bounds: .zero, insets: insets))
+    }
+
+    func testOnlyAWideViewZoomsInAndNeverOut() {
+        XCTAssertTrue(Framing.isFarOut(metersPerPoint: 10))
+        XCTAssertFalse(Framing.isFarOut(metersPerPoint: Framing.streetMetersPerPoint))
+        XCTAssertFalse(Framing.isFarOut(metersPerPoint: 1))
+    }
+
+    // MARK: Location
+
+    func testOnlyARealDenialIsTreatedAsUnavailable() {
+        func code(_ value: CLError.Code) -> NSError { NSError(domain: kCLErrorDomain, code: value.rawValue) }
+        XCTAssertEqual(LocationFailure.classify(code(.denied)), .denied)
+        XCTAssertEqual(LocationFailure.classify(code(.locationUnknown)), .retry)
+        XCTAssertEqual(LocationFailure.classify(code(.network)), .retry)
+        XCTAssertEqual(LocationFailure.classify(code(.headingFailure)), .quiet)
+        XCTAssertEqual(LocationFailure.classify(code(.rangingFailure)), .quiet)
+        XCTAssertEqual(LocationFailure.classify(NSError(domain: NSURLErrorDomain, code: -1009)), .quiet)
+        XCTAssertEqual(LocationFailure.classify(CLError(.denied)), .denied)
+        XCTAssertEqual(LocationFailure.classify(CLError(.locationUnknown)), .retry)
+    }
+
+    // MARK: Stored vehicles and the clock
+
+    func testDirectionSurvivesTheCache() throws {
+        let item = vehicle(route: "FREE", direction: "Westbound", end: "union")
+        let restored = try JSONDecoder().decode(Vehicle.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(restored, item)
+        XCTAssertEqual(restored.directionName, "Westbound")
+        XCTAssertEqual(restored.freeRideTarget, "union")
+    }
+
+    func testClockShowsDenverTime() {
+        let text = DenverClock.string(0)   // midnight UTC is 5 PM the day before in Denver
+        XCTAssertTrue(text.hasPrefix("5:00"), text)
+        XCTAssertTrue(text.contains("PM"), text)
+    }
+
+    #if DEBUG
+    // The sample the screenshots use has to contain what they are meant to show.
+    func testSampleFleetHasEveryKindOfMarker() throws {
+        let now = 1_800_000_000.0
+        let fleet = SampleFleet.fleet(now: now)
+        XCTAssertGreaterThanOrEqual(fleet.vehicles.count, 38)
+        XCTAssertEqual(fleet.inService.count, fleet.vehicles.count - 1)   // one is parked at a garage
+        let looks = fleet.inService.map { Marker.look($0, at: now, selectedLine: "") }
+        XCTAssertTrue(looks.contains { $0.kind == .freeRide(.union) && !$0.guessed })
+        XCTAssertTrue(looks.contains { $0.kind == .freeRide(.civic) && !$0.guessed })
+        XCTAssertTrue(looks.contains { $0.kind == .freeRide(.unknown) })
+        XCTAssertTrue(looks.contains { $0.kind == .freeRide(.civic) && $0.guessed })
+        XCTAssertTrue(looks.contains { $0.kind == .badge && $0.guessed })
+        XCTAssertTrue(looks.contains { $0.kind == .dot && !$0.guessed })
+        XCTAssertTrue(looks.contains { $0.position == .old })
+        XCTAssertTrue(looks.contains { $0.position == .unknown })
+        for direction in [ServiceDirection.east, .west, .north, .south] {
+            XCTAssertTrue(looks.contains { $0.direction == direction })
+        }
+        let rows = SampleFleet.stops(now: now)
+        XCTAssertEqual(rows.path.count, rows.count)
+        XCTAssertFalse(rows.upcoming(at: now).isEmpty)
+        XCTAssertLessThan(rows.upcoming(at: now).count, rows.count)   // some stops are behind the bus
+        XCTAssertNotNil(fleet.vehicles["6142"]?.tripToRequest)
+    }
+    #endif
+}

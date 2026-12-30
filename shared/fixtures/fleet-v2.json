@@ -321,15 +321,25 @@
     "at": 1798586900000,
     "stops": [
       {
+        "stopId": "101",
         "stopName": "Lincoln",
         "stopSequence": 9,
-        "scheduledArrival": 1798587080000
+        "scheduledArrival": 1798587080000,
+        "lat": 39.7402,
+        "lng": -104.9863
       },
       {
+        "stopId": 100,
         "stopName": "Broadway",
         "stopSequence": 8,
         "predictedArrival": 1798586960,
-        "scheduledArrival": 1798586930
+        "scheduledArrival": 1798586930,
+        "lat": 39.7401,
+        "lng": -104.9877
+      },
+      {
+        "stopName": "Marion",
+        "stopSequence": 10
       }
     ]
   }

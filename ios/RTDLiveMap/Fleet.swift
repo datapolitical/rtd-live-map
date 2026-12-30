@@ -13,20 +13,30 @@ struct Vehicle: Identifiable, Codable, Equatable {
     let atGarage: Bool
     let delay: Double?
     let uncertain: Bool
+    // Column 13 (RTD's service direction, "Eastbound") and column 20 (the FreeRide end the relay names),
+    // read the way public/relay.mjs reads them.
+    var directionName: String = ""
+    var freeRideTarget: String = ""
 
     var line: String { route.isEmpty ? guessedRoute : route }
     var isGuess: Bool { route.isEmpty && !guessedRoute.isEmpty }
     var tripToRequest: String? { route.isEmpty || trip.isEmpty ? nil : trip }
 
+    // A fix dated after the phone's clock counts as just now, as on the web (vehicleReportTime).
     func age(at now: TimeInterval) -> Int? {
-        guard !uncertain, reported > 0, reported <= now + 60 else { return nil }
-        return Int(max(0, now - reported))
+        guard !uncertain, reported > 0 else { return nil }
+        return Int(max(0, now - min(reported, now)))
     }
 
-    func needsCaution(at now: TimeInterval) -> Bool {
-        guard let seconds = age(at: now) else { return true }
-        return seconds > 120
+    // The web calls a position old from 120 s (BAR_OLD_MS in public/display.mjs).
+    static let oldAfter: TimeInterval = 120
+
+    func positionState(at now: TimeInterval) -> PositionState {
+        guard let seconds = age(at: now) else { return .unknown }
+        return TimeInterval(seconds) >= Self.oldAfter ? .old : .current
     }
+
+    func needsCaution(at now: TimeInterval) -> Bool { positionState(at: now) != .current }
 
     var crowding: String? {
         let labels: [String?] = [
@@ -81,11 +91,15 @@ struct Fleet: Codable, Equatable {
     }
 }
 
+// One stop of a trip. `id` is the stop sequence. A stop with no time still belongs to the route line.
 struct Arrival: Identifiable, Equatable {
     let id: Int
     let stop: String
-    let time: TimeInterval
+    let time: TimeInterval?
     let predicted: Bool
+    var stopId: String = ""
+    var latitude: Double?
+    var longitude: Double?
 }
 
 enum Frame {
