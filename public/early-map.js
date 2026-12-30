@@ -128,23 +128,39 @@ window.__rtdTiles = function (L, map) {
   // file, never cached) names the current one: if it differs, switch the tiles to it without a reload. Runs shortly after the start and when a tile fails.
   var checkedAt = 0, checking = false;
   var layer17 = null; // the zoom 17 layer, when the deploy has the packed tiles (set below)
+  // The same tile set can fail too: the phone was asleep or offline when the tiles were asked for. Leaflet never asks for a failed
+  // tile again until the map moves, so an open page stayed empty until it was reloaded. A tile that failed is remembered; once
+  // /tile-version.txt answers again the tiles are drawn again (a few tries, and again each time the phone wakes or comes back online).
+  var failed = false, tries = 0, retryTimer = 0;
+  function retrySoon(ms) {
+    if (!failed || retryTimer || tries >= 8) return;
+    tries++;
+    retryTimer = setTimeout(function () { retryTimer = 0; if (failed) heal(); }, ms);
+  }
   function heal() {
     var now = Date.now();
-    if (checking || now - checkedAt < 10000) return;
+    if (checking) return;
+    if (now - checkedAt < 10000) return retrySoon(10100 - (now - checkedAt));
     checking = true; checkedAt = now;
     fetch("/tile-version.txt", { cache: "no-store" }).then(function (r) {
       if (!r.ok || /text\/html/i.test(r.headers.get("content-type") || "")) throw new Error("version " + r.status);
       return r.text();
     }).then(function (text) {
       var current = text.trim();
-      if (!/^[0-9a-f]{6,64}$/.test(current) || current === version) return;
-      version = current;
-      healed = true; readers[""] = null; readers["-17"] = null;
-      if (versionMeta) versionMeta.content = current;
+      if (!/^[0-9a-f]{6,64}$/.test(current)) return;
+      var changed = current !== version;
+      if (!changed && (!failed || tries >= 8)) return;
+      if (!changed) tries++;
+      failed = false;
+      readers[""] = null; readers["-17"] = null;
+      if (changed) { version = current; healed = true; if (versionMeta) versionMeta.content = current; }
       layer.redraw();
       if (layer17) layer17.redraw();
-    }).catch(function () {}).then(function () { checking = false; });
+    }).catch(function () { retrySoon(15000); }).then(function () { checking = false; });
   }
+  function resume() { if (failed) { tries = 0; heal(); } }
+  if (window.addEventListener) { window.addEventListener("online", resume); window.addEventListener("pageshow", resume); }
+  if (document.addEventListener) document.addEventListener("visibilitychange", function () { if (!document.hidden) resume(); });
   var Layer = L.TileLayer.extend({
     getTileUrl: function (c) { return "/tiles/img/" + tileVersion() + look() + "/" + c.z + "/" + c.x + "/" + c.y + ".webp"; },
     createTile: function (coords, done) {
@@ -174,7 +190,7 @@ window.__rtdTiles = function (L, map) {
     // Kept as short as before, the status bar shares its row.
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   });
-  layer.on("tileerror", heal);
+  layer.on("tileerror", function () { failed = true; heal(); });
   setTimeout(heal, 1200);
   // Zoom 17 (tiles/make-list17.mjs: the children of every zoom 16 tile, the optional release asset tiles-17.tar). A second layer
   // above the first, drawn only from zoom 16.5 (Leaflet rounds the zoom to pick the tile level), so the zoom 16 layer
