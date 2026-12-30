@@ -105,6 +105,7 @@ struct RidesSettingsScreen: View {
                     Button { choosing = true } label: {
                         Text(ImportWords.sectionTitle)
                             .multilineTextAlignment(.leading)
+                            .padding(.vertical, 8)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -118,6 +119,8 @@ struct RidesSettingsScreen: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(ImportWords.infoButtonLabel)
                 }
+                // The row is as tall as its 44 point buttons and no taller; the icon sits where a switch would.
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 9))
                 Button(ImportWords.removeTitle, role: .destructive) { confirmRemove = true }
                     .disabled(hub.store.book.importedCount == 0)
             } header: {
