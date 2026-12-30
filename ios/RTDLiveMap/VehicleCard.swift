@@ -9,6 +9,7 @@ struct RouteBadge: View {
         Text(route.label)
             .font(.headline.weight(.heavy))
             .lineLimit(1)
+            .minimumScaleFactor(0.55)
             .foregroundStyle(Color(uiColor: paint.ink))
             .padding(.horizontal, 10)
             .frame(minWidth: 42, minHeight: 36)

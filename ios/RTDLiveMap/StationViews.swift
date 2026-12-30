@@ -108,6 +108,7 @@ private struct HubBox: View {
             ForEach(routes.prefix(4), id: \.self) { id in
                 Text(routeFor(id, live).label)
                     .font(.caption.weight(.heavy))
+                    .lineLimit(1).fixedSize()
                     .padding(.horizontal, 6).frame(minWidth: 26, minHeight: 22)
                     .foregroundStyle(Color(uiColor: Paint(routeFor(id, live).colorKey).ink))
                     .background(Color(uiColor: Paint(routeFor(id, live).colorKey).fill), in: Capsule())

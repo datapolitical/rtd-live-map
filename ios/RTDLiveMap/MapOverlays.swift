@@ -130,7 +130,9 @@ final class FoundView: MKAnnotationView {
         canShowCallout = false
         isAccessibilityElement = true
         bounds = CGRect(x: 0, y: 0, width: 36, height: 36)
-        zPriority = MKAnnotationViewZPriority(rawValue: 650)
+        // Under the vehicles, as the web draws it (its trip-stops pane lies below the marker pane), so a bus at the
+        // stop keeps its minutes in view.
+        zPriority = MKAnnotationViewZPriority(rawValue: 6)
     }
 
     required init?(coder: NSCoder) { fatalError("Found-stop views are created by MapKit") }

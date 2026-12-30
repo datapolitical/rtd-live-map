@@ -45,7 +45,7 @@ for mode in light dark; do
   shoot 8-union-list "$mode" -SampleRider union -SampleExpand union
   shoot 9-route-picked "$mode" -SampleRoute 15
   shoot 10-colour-by-delay "$mode" -SampleColourByDelay
-  shoot 11-settings "$mode" -SampleSettings
+  shoot 11-settings "$mode" -SampleSettings -SampleColourByDelay
   shoot 12-minutes-on-buses "$mode" -SampleRider colfax -SampleStreet
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
