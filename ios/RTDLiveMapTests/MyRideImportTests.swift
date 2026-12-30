@@ -683,3 +683,27 @@ final class ImportedRideWordsTests: XCTestCase {
         XCTAssertTrue(ImportWords.warningIncomplete.contains("INCOMPLETE"))
     }
 }
+
+// The train-tap badge and the way a shared file reaches the app.
+final class TrainTapBadgeTests: XCTestCase {
+    func testTheContrastMathMatchesTheKnownExtremes() {
+        XCTAssertEqual(TrainTapColors.contrast(0x000000, 0xFFFFFF), 21, accuracy: 0.001)
+        XCTAssertEqual(TrainTapColors.contrast(0xFFFFFF, 0xFFFFFF), 1, accuracy: 0.001)
+        XCTAssertEqual(TrainTapColors.contrast(0xFFFFFF, 0x000000), 21, accuracy: 0.001)
+    }
+
+    func testTrainTapTextReadsAgainstItsGroundAtFourAndAHalfToOne() {
+        XCTAssertGreaterThanOrEqual(TrainTapColors.contrast(TrainTapColors.ink, TrainTapColors.fill), 4.5)
+    }
+
+    func testTheOldBrownPairWasBelowTheLine() {
+        // The colours a route with no key used to get: tan text on brown. Kept as a record of why the badge changed.
+        XCTAssertLessThan(TrainTapColors.contrast(0xB99A73, 0x594631), 4.5)
+    }
+
+    func testTheAppAsksForACopyOfAFileAnotherAppSharesWithIt() throws {
+        let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        XCTAssertNotNil(info["CFBundleDocumentTypes"])
+        XCTAssertEqual(info["LSSupportsOpeningDocumentsInPlace"] as? Bool, false)
+    }
+}
