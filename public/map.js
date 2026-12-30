@@ -1538,7 +1538,7 @@ function hubVehicleHtml(vehicle, hub, direction) {
 }
 
 // Every vehicle in the row gets an entry, routed or not: this listing and the
-// hub's own map badge (hubCounts) must be the same set, or DUS reads "11" over
+// hub's own map badge (hubCounts) must be the same set, or Union reads "11" over
 // a row of 9 badges. Unrouted ones show as a dot rather than a route label.
 function hubRowsHtml(rows, hub) {
   const vehicles = sortHubVehicles(rows.get("station") || []);
@@ -1560,7 +1560,7 @@ function hubSummaryBadge(counts, classPrefix = "map") {
 }
 
 function hubMapLabel(hub) {
-  return hub.id === "union" ? "DUS" : hub.id === "civic" ? "Civic" : hub.id === "decatur" ? "Decatur" : hub.name;
+  return hub.id === "union" ? "Union" : hub.id === "civic" ? "Civic" : hub.id === "decatur" ? "Decatur" : hub.name;
 }
 
 // The station boxes sit along the top. At rest every station on screen has its box open. While something else is
