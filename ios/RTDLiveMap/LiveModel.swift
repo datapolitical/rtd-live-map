@@ -36,7 +36,9 @@ final class LiveModel: ObservableObject {
     @Published private(set) var confirmed = false
     @Published private(set) var state = Selection()
     @Published private(set) var stops = Stops.none
-    @Published var filter: String?
+    // The stops of the trips asked for to draw a picked route's line (one per direction): an empty list says
+    // the trip could not be had. Owned by whoever asked (BrowseModel).
+    @Published private(set) var lineStops: [String: [Arrival]] = [:]
     var selection: String? { state.vehicle }
     var selected: Vehicle? { selection.flatMap { fleet?.vehicles[$0] } }
     // A vehicle a Live Activity follows: its trip keeps being requested while nothing else is selected.
@@ -44,10 +46,6 @@ final class LiveModel: ObservableObject {
         didSet { if pinnedVehicle != oldValue { requestStopsIfNeeded() } }
     }
     private var requested: Vehicle? { selected ?? pinnedVehicle.flatMap { fleet?.vehicles[$0] } }
-    var visible: [Vehicle] {
-        guard let fleet else { return [] }
-        return fleet.inService.filter { filter == nil || $0.line == filter }
-    }
 
     private let cache = FleetCache()
     private let session = URLSession(configuration: .ephemeral)
@@ -58,6 +56,9 @@ final class LiveModel: ObservableObject {
     private var watchdog: Task<Void, Never>?
     private var retry: Task<Void, Never>?
     private var tripRefresh: Task<Void, Never>?
+    private var repairTimer: Task<Void, Never>?
+    private var relay = RelaySession()
+    private var lineWanted: Set<String> = []
     private var generation = 0
     private var failures = 0
     private var lastFrame = Date()
@@ -153,8 +154,10 @@ final class LiveModel: ObservableObject {
         watchdog?.cancel()
         retry?.cancel()
         tripRefresh?.cancel()
+        repairTimer?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
+        relay = RelaySession()
         lastTrip = nil
         confirmed = false
         stops = .none
@@ -175,7 +178,7 @@ final class LiveModel: ObservableObject {
             do {
                 let (data, response) = try await session.data(for: request)
                 guard (response as? HTTPURLResponse)?.statusCode == 200,
-                      case let .fleet(value) = try await Relay.decode(data, after: nil),
+                      case let .snapshot(value) = try await Relay.decode(data, after: nil),
                       let self, mine == self.generation, !Task.isCancelled else { return }
                 self.offer(value, fromSocket: false)
             } catch {
@@ -192,23 +195,42 @@ final class LiveModel: ObservableObject {
                     case .string(let text): data = Data(text.utf8)
                     @unknown default: throw FeedError.invalid
                     }
-                    let frame = try await Relay.decode(data, after: base)
+                    var actions: [RelaySession.Action] = []
+                    var draw: Fleet?
+                    var failure: FeedError?
+                    var frame: Frame = .ignore
+                    do { frame = try await Relay.decode(data, after: base) } catch let error as FeedError { failure = error }
                     guard let self, mine == self.generation, !Task.isCancelled else { return }
-                    switch frame {
-                    case .fleet(let value):
-                        base = value
-                        self.lastFrame = Date()
-                        self.failures = 0
-                        self.offer(value, fromSocket: true)
-                    case .tick:
-                        self.lastFrame = Date() // Does not make any position more recent.
-                    case .trip(let trip, let arrivals):
-                        if trip == self.lastTrip, trip == self.requested?.tripToRequest {
-                            self.stops = arrivals.map(Stops.ready) ?? .unavailable
-                            self.state.dropStop(ifMissingFrom: (arrivals ?? []).upcoming(at: self.now).map(\.id))
-                        }
-                    case .ignore: break
+                    switch failure {
+                    case .none: break
+                    case .some(.gap): actions = self.relay.gap()
+                    case .some(.malformed(let isSnapshot)): actions = self.relay.malformed(snapshot: isSnapshot)
+                    case .some(let error): throw error
                     }
+                    switch frame {
+                    case .snapshot(let value):
+                        base = value
+                        draw = value
+                        self.relay.held = !value.current(at: self.now)
+                        actions = self.relay.applied(seq: value.sequence, snapshot: true)
+                    case .update(let value):
+                        // While a repair is awaited nothing else is applied (public/relay.mjs).
+                        if !self.relay.repairing {
+                            base = value
+                            draw = value
+                            self.relay.held = self.relay.held && !value.current(at: self.now)
+                            actions = self.relay.applied(seq: value.sequence, snapshot: false)
+                        }
+                    case .tick(let number):
+                        actions = self.relay.tick(number)
+                    case .trip(let trip, let arrivals):
+                        self.received(trip: trip, arrivals: arrivals)
+                    case .ignore:
+                        break
+                    }
+                    if self.relay.seq == nil { base = nil }
+                    if let draw { self.offer(draw, fromSocket: true) }
+                    self.perform(actions, on: ws, generation: mine)
                 }
             } catch {
                 guard let self, mine == self.generation else { return }
@@ -236,6 +258,80 @@ final class LiveModel: ObservableObject {
                 }
             }
         }
+    }
+
+    // What the session decided: confirm, ask for a repair on this connection, replace it, or note the relay is alive.
+    private func perform(_ actions: [RelaySession.Action], on ws: URLSessionWebSocketTask, generation mine: Int) {
+        for action in actions {
+            switch action {
+            case .alive:
+                lastFrame = Date()
+                failures = 0
+            case .ack(let seq):
+                send(#"{"type":"ack","v":2,"seq":\#(seq)}"#, on: ws, generation: mine)
+            case .sync(let seq):
+                let wire = seq.map { String($0) } ?? "null"
+                send(#"{"type":"sync","v":2,"seq":\#(wire)}"#, on: ws, generation: mine)
+                let count = relay.syncCount
+                repairTimer?.cancel()
+                repairTimer = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(RelaySession.syncWaitSeconds)) } catch { return }
+                    guard let self, self.generation == mine else { return }
+                    self.perform(self.relay.repairTimedOut(count), on: ws, generation: mine)
+                }
+            case .reconnect:
+                reconnect()
+                return
+            }
+        }
+    }
+
+    // A write on a connection that is closing is not an error here; its close is handled where it is seen.
+    private func send(_ text: String, on ws: URLSessionWebSocketTask, generation mine: Int) {
+        Task { [weak self] in
+            do { try await ws.send(.string(text)) } catch {
+                guard let self, self.generation == mine, self.socket === ws else { return }
+                self.reconnect()
+            }
+        }
+    }
+
+    // A trip reply: the open card's trip, or one asked for a route's line.
+    private func received(trip: String, arrivals: [Arrival]?) {
+        if lineWanted.remove(trip) != nil { lineStops[trip] = arrivals ?? [] }
+        if trip == lastTrip, trip == requested?.tripToRequest {
+            stops = arrivals.map(Stops.ready) ?? .unavailable
+            state.dropStop(ifMissingFrom: (arrivals ?? []).upcoming(at: now).map(\.id))
+        }
+    }
+
+    // The stops of a trip for a route's line: asked once, answered into `lineStops`, asked again after a reconnect.
+    func requestLine(trip: String) {
+        guard lineStops[trip] == nil else { return }
+        #if DEBUG
+        if link == .example {
+            lineStops[trip] = SampleFleet.stops(now: now)
+            return
+        }
+        #endif
+        lineWanted.insert(trip)
+        sendLine(trip)
+    }
+
+    func forgetLines(except keep: Set<String> = []) {
+        lineWanted = lineWanted.intersection(keep)
+        lineStops = lineStops.filter { keep.contains($0.key) }
+    }
+
+    private func sendLine(_ trip: String) {
+        guard let socket, link == .connected,
+              let data = try? JSONEncoder().encode(["type": "trip", "tripId": trip]) else { return }
+        let text = String(decoding: data, as: UTF8.self)
+        send(text, on: socket, generation: generation)
+    }
+
+    private func resendLines() {
+        for trip in lineWanted { sendLine(trip) }
     }
 
     private func reconnect() {
@@ -271,6 +367,7 @@ final class LiveModel: ObservableObject {
         }
         Task { [cache] in await cache.save(value) }
         requestStopsIfNeeded()
+        if fromSocket { resendLines() }
     }
 
     private func record(_ event: String) {

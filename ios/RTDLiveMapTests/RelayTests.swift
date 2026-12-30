@@ -9,9 +9,11 @@ final class RelayTests: XCTestCase {
     }
 
     private func read(_ key: String, after previous: Fleet? = nil) async throws -> Fleet {
-        guard case .fleet(let result) = try await Relay.decode(data(key), after: previous)
-        else { throw FeedError.invalid }
-        return result
+        let frame = try await Relay.decode(data(key), after: previous)
+        switch frame {
+        case .snapshot(let result), .update(let result): return result
+        default: throw FeedError.invalid
+        }
     }
 
     func testPatchMatchesFullFleetAndPreservesRoutes() async throws {
@@ -41,15 +43,20 @@ final class RelayTests: XCTestCase {
     func testGapsIncludingHeartbeatRequireResync() async throws {
         let base = try await read("snapshot")
         let current = try await read("complete")
-        let cases: [(String, Fleet?)] = [("update", nil), ("skip", base), ("tick", base), ("update", current)]
+        let cases: [(String, Fleet?)] = [("update", nil), ("skip", base), ("update", current)]
         for (key, previous) in cases {
             do {
                 _ = try await Relay.decode(data(key), after: previous)
                 XCTFail("Accepted a missing or wrong base")
             } catch FeedError.gap {}
         }
-        guard case .tick = try await Relay.decode(data("tick"), after: current)
-        else { return XCTFail("Heartbeat should match the recovered state") }
+        // A heartbeat carries the relay's revision; deciding whether it matches belongs to RelaySession.
+        guard case .tick(let number) = try await Relay.decode(data("tick"), after: current)
+        else { return XCTFail("Heartbeat should be read") }
+        XCTAssertEqual(number, current.sequence)
+        guard case .tick(let other) = try await Relay.decode(data("tick"), after: base)
+        else { return XCTFail("Heartbeat should be read") }
+        XCTAssertNotEqual(other, base.sequence)
         let recovered = try await read("skip", after: current)
         XCTAssertEqual(recovered.sequence, 422)
     }
@@ -79,7 +86,7 @@ final class RelayTests: XCTestCase {
         do {
             _ = try await Relay.decode(Data(bad.utf8), after: base)
             XCTFail("Accepted a partial update")
-        } catch FeedError.invalid {}
+        } catch FeedError.malformed(snapshot: false) {}
         XCTAssertNotNil(base.vehicles["6142"])
         let wrong = #"{"v":3,"kind":"tick","at":1,"seq":420}"#
         do {
@@ -149,8 +156,9 @@ final class RelayTests: XCTestCase {
     }
 
     private func decodeFleet(_ text: String, after previous: Fleet?) async throws -> Fleet {
-        guard case .fleet(let result) = try await Relay.decode(Data(text.utf8), after: previous)
-        else { throw FeedError.invalid }
-        return result
+        switch try await Relay.decode(Data(text.utf8), after: previous) {
+        case .snapshot(let result), .update(let result): return result
+        default: throw FeedError.invalid
+        }
     }
 }

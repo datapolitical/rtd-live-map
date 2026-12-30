@@ -5,21 +5,27 @@ import CoreLocation
 struct RTDLiveMapApp: App {
     @UIApplicationDelegateAdaptor(RidesAppDelegate.self) private var appDelegate
     @StateObject private var live: LiveModel
+    @StateObject private var browse: BrowseModel
 
     init() {
         #if DEBUG
-        // `-SampleFleet` shows made-up vehicles with no network; `-SampleSelect 6142` opens one of them;
-        // `-SamplePickStop 10` picks that stop of its trip; `-SampleCardOpen` opens the card's stop list.
-        // The CI screenshots use these.
+        // `-SampleFleet` shows made-up vehicles, stops and times with no network; `-SampleSelect 6142` opens one of
+        // the vehicles; `-SamplePickStop 10` picks that stop of its trip; `-SampleCardOpen` opens the card's stop
+        // list. SampleSite.swift lists the rest. The CI screenshots use these.
         if CommandLine.arguments.contains("-SampleFleet") {
             let defaults = UserDefaults.standard
             let stop = defaults.integer(forKey: "SamplePickStop")
-            _live = StateObject(wrappedValue: LiveModel.example(select: defaults.string(forKey: "SampleSelect"),
-                                                                stop: stop > 0 ? stop : nil))
+            let model = LiveModel.example(select: defaults.string(forKey: "SampleSelect"), stop: stop > 0 ? stop : nil)
+            let browse = BrowseModel(live: model, site: SiteData(), store: SampleSite.store())
+            SampleSite.install(into: browse)
+            _live = StateObject(wrappedValue: model)
+            _browse = StateObject(wrappedValue: browse)
             return
         }
         #endif
-        _live = StateObject(wrappedValue: LiveModel())
+        let model = LiveModel()
+        _live = StateObject(wrappedValue: model)
+        _browse = StateObject(wrappedValue: BrowseModel(live: model, site: SiteData()))
     }
 
     var body: some Scene {
@@ -28,10 +34,10 @@ struct RTDLiveMapApp: App {
             if let screen = RidesGallery.requested {
                 RidesGallery(screen: screen, model: live)
             } else {
-                MapScreen(model: live)
+                MapScreen(model: live, browse: browse)
             }
             #else
-            MapScreen(model: live)
+            MapScreen(model: live, browse: browse)
             #endif
         }
     }
@@ -98,11 +104,14 @@ final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
 
 struct MapScreen: View {
     @ObservedObject var model: LiveModel
+    @ObservedObject var browse: BrowseModel
     @StateObject private var locator = Locator()
     @StateObject private var rides = RidesHub.standard()
     @Environment(\.scenePhase) private var phase
     @State private var command: MapCommand?
     @State private var showSearch = false
+    @State private var showSettings = false
+    @State private var sampleFind = ""
     @State private var expanded = MapScreen.startsOpen
 
     private static var startsOpen: Bool {
@@ -122,74 +131,139 @@ struct MapScreen: View {
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
                 TimelineView(.periodic(from: .now, by: 10)) { clock in
-                    TransitMap(vehicles: model.visible, routes: model.fleet?.routes ?? [:],
+                    let now = clock.date.timeIntervalSince1970
+                    TransitMap(scene: browse.scene(fleet: model.fleet, now: now), routes: model.fleet?.routes ?? [:],
                                selection: model.selection, selectedLine: model.selected?.line ?? "",
                                stops: tripStops, pickedStop: model.state.stop, following: model.state.following,
-                               command: command, now: clock.date.timeIntervalSince1970,
+                               command: command, now: now,
                                showLocation: phase == .active && locator.authorized,
                                example: model.link == .example,
-                               pick: { model.select($0) },
+                               pick: { browse.pickVehicle($0) },
                                pickStop: { pickStop($0, fromMap: true) },
+                               pickHub: { browse.tapHub($0) },
                                dismiss: { model.select(nil) },
-                               riderMoved: { model.riderMoved(); rides.touched() })
+                               riderMoved: {
+                                   model.riderMoved()
+                                   browse.handMoved()
+                                   rides.touched()
+                               },
+                               viewChanged: { browse.mapMoved($0) },
+                               riderFixed: { browse.riderFixed($0) })
                 }
                 .ignoresSafeArea(edges: .top)
-                HStack(alignment: .top) {
-                    FeedStatus(model: model)
-                    Spacer(minLength: 4)
-                    Button {
-                        rides.touched()
-                        locator.locate()
-                    } label: {
-                        Group {
-                            if locator.locating { ProgressView() }
-                            else { Image(systemName: "location.fill").font(.headline) }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top) {
+                        FeedStatus(model: model)
+                        Spacer(minLength: 4)
+                        Button {
+                            rides.touched()
+                            locator.locate()
+                        } label: {
+                            Group {
+                                if locator.locating { ProgressView() }
+                                else { Image(systemName: "location.fill").font(.headline) }
+                            }
+                            .frame(width: 46, height: 46)
+                            .background(.regularMaterial, in: Circle())
                         }
-                        .frame(width: 46, height: 46)
-                        .background(.regularMaterial, in: Circle())
+                        .accessibilityLabel("Center on my location")
+                        .disabled(locator.locating)
                     }
-                    .accessibilityLabel("Center on my location")
-                    .disabled(locator.locating)
+                    StationStrip(browse: browse, live: model)
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            VStack(spacing: 10) {
-                if let id = model.selection {
-                    if let fleet = model.fleet, let item = model.selected, !item.atGarage {
-                        VehicleCard(model: model, item: item, route: fleet.route(item.line), expanded: $expanded,
-                                    recenter: {
-                                        model.recenter()
-                                        command = MapCommand(.center, [item.coordinate])
-                                    },
-                                    pickStop: { pickStop($0, fromMap: false) },
-                                    backToBus: { returnToBus() })
-                    } else {
-                        HStack {
-                            Text("Vehicle \(id) is no longer on the map.").font(.subheadline)
-                            Spacer()
-                            CloseButton { model.select(nil) }
-                        }
-                    }
-                } else if let line = model.filter {
+            panel
+        }
+        .onChange(of: phase, initial: true) { _, next in
+            if next == .active { model.activate() }
+            else if next == .background { model.enterBackground() }
+            browse.setActive(next == .active)
+        }
+        .onChange(of: locator.command?.token) { _, _ in
+            if let point = locator.command { command = point }
+        }
+        .onChange(of: browse.command?.token, initial: true) { _, _ in
+            if let next = browse.command { command = next }
+        }
+        .modifier(RidesLayer(hub: rides, model: model, command: $command))
+        .onChange(of: model.selection) { _, _ in expanded = false }
+        .alert("Location unavailable", isPresented: $locator.denied) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("You can still search by route, stop or vehicle. To use your location, check Location Services in Settings.")
+        }
+        .sheet(isPresented: $showSearch) {
+            FindSheet(browse: browse, initial: sampleFind)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsSheet(browse: browse, live: model)
+        }
+        .task {
+            #if DEBUG
+            guard model.link == .example else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            SampleSite.start(browse)
+            if let text = SampleSite.argument("-SampleFind") {
+                sampleFind = text
+                showSearch = true
+            }
+            if SampleSite.flag("-SampleSettings") { showSettings = true }
+            #endif
+        }
+    }
+
+    // MARK: The panel along the bottom
+
+    private var panel: some View {
+        VStack(spacing: 10) {
+            if let id = model.selection {
+                if let fleet = model.fleet, let item = model.selected, !item.atGarage {
+                    VehicleCard(model: model, item: item, route: fleet.route(item.line), expanded: $expanded,
+                                recenter: {
+                                    model.recenter()
+                                    command = MapCommand(.center, [item.coordinate])
+                                },
+                                pickStop: { pickStop($0, fromMap: false) },
+                                backToBus: { returnToBus() },
+                                openStop: { browse.openStop(number: $0) })
+                } else {
                     HStack {
-                        if let route = model.fleet?.route(line) { RouteBadge(route: route) }
-                        Text("\(model.visible.count) vehicles").font(.headline)
+                        Text("Vehicle \(id) is no longer on the map.").font(.subheadline)
                         Spacer()
-                        Button("Fit route") { fitRoute() }.disabled(model.visible.isEmpty)
-                        CloseButton { model.filter = nil }
+                        CloseButton { model.select(nil) }
                     }
                 }
-                if !expanded || model.selection == nil || model.selected == nil {
+            } else if let pick = browse.stop {
+                StopCardView(browse: browse, live: model, site: browse.site, pick: pick, openBus: openBus)
+            } else if browse.departurePick != nil {
+                DepartureCard(browse: browse, live: model)
+            } else if browse.filter != nil {
+                RouteBar(browse: browse, live: model)
+            }
+            RidesBanners(hub: rides)
+            if let notice = browse.notice {
+                Text(notice).font(.footnote).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onTapGesture { browse.notice = nil }
+                    .task(id: notice) {
+                        do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                        browse.notice = nil
+                    }
+            }
+            if !expanded || model.selection == nil || model.selected == nil {
+                HStack(spacing: 10) {
                     Button {
                         rides.touched()
+                        sampleFind = ""
                         showSearch = true
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass").foregroundStyle(.tint)
-                            Text("Find a route or vehicle").foregroundStyle(.secondary)
+                            Text("Find a route, stop or bus").foregroundStyle(.secondary)
                             Spacer()
                         }
                         .padding(.horizontal, 16)
@@ -197,39 +271,30 @@ struct MapScreen: View {
                         .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill").font(.headline)
+                            .frame(width: 48, height: 48)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Settings")
+                    RidesButton(hub: rides)
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(.regularMaterial)
-            .fixedSize(horizontal: false, vertical: true)
-            .layoutPriority(1)
         }
-        .onChange(of: phase, initial: true) { _, next in
-            if next == .active { model.activate() }
-            else if next == .background { model.enterBackground() }
-        }
-        .onChange(of: locator.command?.token) { _, _ in
-            if let point = locator.command { command = point }
-        }
-        .modifier(RidesLayer(hub: rides, model: model, command: $command))
-        .onChange(of: model.selection) { _, _ in expanded = false }
-        .alert("Location unavailable", isPresented: $locator.denied) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("You can still search by route or vehicle. To use your location, check Location Services in Settings.")
-        }
-        .sheet(isPresented: $showSearch) {
-            SearchSheet(model: model, members: nil, pick: { id in
-                model.filter = nil
-                model.select(id)
-                // Like the web: from a wide view, go in to street level; never zoom out.
-                if let item = model.selected { command = MapCommand(.street, [item.coordinate]) }
-            }, filter: { line in
-                model.select(nil)
-                model.filter = line
-                fitRoute()
-            })
-        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.regularMaterial)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+    }
+
+    // A bus on a stop's list: its card opens and the map goes to it.
+    private func openBus(_ trip: String) {
+        guard let vehicle = model.fleet?.vehicles.values.first(where: { $0.trip == trip }) else { return }
+        browse.pickVehicle(vehicle.id)
+        command = MapCommand(.street, [vehicle.coordinate])
     }
 
     private func pickStop(_ sequence: Int, fromMap: Bool) {
@@ -244,10 +309,6 @@ struct MapScreen: View {
     private func returnToBus() {
         model.backToBus()
         if let item = model.selected { command = MapCommand(.center, [item.coordinate]) }
-    }
-
-    private func fitRoute() {
-        command = MapCommand(.fit, model.visible.map(\.coordinate))
     }
 }
 
@@ -309,6 +370,7 @@ private struct FeedStatus: View {
 
 #if DEBUG
 #Preview("Downtown Denver") {
-    MapScreen(model: LiveModel.example())
+    let model = LiveModel.example()
+    return MapScreen(model: model, browse: BrowseModel(live: model, site: SiteData(), store: SampleSite.store()))
 }
 #endif

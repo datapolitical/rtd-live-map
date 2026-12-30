@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-// The whole rides layer, added to the map screen with one modifier: a small button, the banners, the sheet,
-// and the link a Live Activity opens. Nothing here changes how the map or the vehicle card work.
+// The rides layer, added to the map screen with one modifier: the sheet and the link a Live Activity opens.
+// The map screen places two small views of its own choosing: the button (RidesButton) and the banners
+// (RidesBanners). Nothing here changes how the map or the vehicle card work.
 struct RidesLayer: ViewModifier {
     @ObservedObject var hub: RidesHub
     let model: LiveModel
@@ -12,23 +13,6 @@ struct RidesLayer: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.rides, hub)
-            .overlay(alignment: .topTrailing) {
-                Button { hub.present(nil) } label: {
-                    Image(systemName: "list.bullet.rectangle").font(.headline)
-                        .frame(width: 46, height: 46)
-                        .background(.regularMaterial, in: Circle())
-                }
-                .accessibilityLabel("Rides and trip settings")
-                .padding(.top, 64).padding(.trailing, 14)
-            }
-            .overlay(alignment: .top) {
-                VStack(alignment: .leading, spacing: 8) {
-                    if let suggestion = hub.suggestion { SuggestionBanner(hub: hub, suggestion: suggestion) }
-                    if let banner = hub.banner { TripBannerView(hub: hub, banner: banner) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 14).padding(.trailing, 68).padding(.top, 64)
-            }
             .task { hub.attach(model: model, command: { value in command = value }) }
             .onChange(of: phase, initial: true) { _, next in hub.setActive(next == .active) }
             .onOpenURL { hub.open($0) }
@@ -42,6 +26,37 @@ struct RidesLayer: ViewModifier {
             } message: {
                 Text("Rides stay on this iPhone only. You can see, change and delete them under Rides. Nothing is sent anywhere.")
             }
+    }
+}
+
+// The button that opens the rides screens, sized like the settings button beside it.
+struct RidesButton: View {
+    @ObservedObject var hub: RidesHub
+
+    var body: some View {
+        Button { hub.present(nil) } label: {
+            Image(systemName: "list.bullet.rectangle").font(.headline)
+                .frame(width: 48, height: 48)
+                .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Rides and trip settings")
+    }
+}
+
+// What the rides layer has to say right now: a question about the ride the phone seems to be on, or the trip it
+// expects. Nothing shows unless the rider turned the feature on and the app has something to ask.
+struct RidesBanners: View {
+    @ObservedObject var hub: RidesHub
+
+    var body: some View {
+        if hub.suggestion != nil || hub.banner != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                if let suggestion = hub.suggestion { SuggestionBanner(hub: hub, suggestion: suggestion) }
+                if let banner = hub.banner { TripBannerView(hub: hub, banner: banner) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -65,7 +80,7 @@ struct SuggestionBanner: View {
             .frame(minHeight: 44)
         }
         .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -106,7 +121,7 @@ struct TripBannerView: View {
             }
         }
         .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func header(_ candidate: Candidate, title: String) -> some View {

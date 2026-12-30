@@ -17,6 +17,8 @@ struct Vehicle: Identifiable, Codable, Equatable {
     // read the way public/relay.mjs reads them.
     var directionName: String = ""
     var freeRideTarget: String = ""
+    // Column 19: which known garage a parked vehicle is at ("Platte" and others).
+    var garageName: String = ""
 
     var line: String { route.isEmpty ? guessedRoute : route }
     var isGuess: Bool { route.isEmpty && !guessedRoute.isEmpty }
@@ -47,10 +49,16 @@ struct Vehicle: Identifiable, Codable, Equatable {
         return labels[occupancy]
     }
 
-    var delayText: String? {
+    // display.mjs: the relay's delay in whole minutes (delayMin), or nil when it gave none.
+    var delayMinutes: Int? {
         guard let delay, abs(delay) < 86400 else { return nil }
-        let minutes = Int(floor(delay / 60 + 0.5))
-        if minutes == 0 { return "On time" }
+        return Int(floor(delay / 60 + 0.5))
+    }
+
+    // display.mjs delayText: within a minute either way is on time.
+    var delayText: String? {
+        guard let minutes = delayMinutes else { return nil }
+        if abs(minutes) <= 1 { return "On time" }
         return "\(abs(minutes)) min \(minutes < 0 ? "early" : "late")"
     }
 }
@@ -60,6 +68,8 @@ struct Route: Codable, Equatable {
     let name: String
     let isRail: Bool
     let colorKey: String
+    // For an alias row (BOUND for BOND, FREERIDE for FREE): the real route's id. Nil for every other route.
+    var alias: String? = nil
 }
 
 struct Fleet: Codable, Equatable {
@@ -107,12 +117,14 @@ struct Arrival: Identifiable, Equatable {
 }
 
 enum Frame {
-    case fleet(Fleet)
-    case tick
+    case snapshot(Fleet)        // the whole fleet
+    case update(Fleet)          // the fleet after one revision's changes
+    case tick(Int?)             // the relay is alive; carries the revision the relay is at
     case trip(String, [Arrival]?)
-    case ignore
+    case ignore                 // junk, or a kind this app does not know
 }
 
 enum FeedError: Error, Equatable {
     case invalid, wrongVersion, gap, tooLarge
+    case malformed(snapshot: Bool)   // the supported schema, in a shape the app cannot read
 }
