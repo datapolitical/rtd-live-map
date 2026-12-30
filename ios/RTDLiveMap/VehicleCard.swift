@@ -23,8 +23,15 @@ struct RouteBadge: View {
     }
 }
 
+// A stop's photo on its way to the sheet.
+private struct ShownPhoto: Identifiable {
+    let id = UUID()
+    let photo: StopPhoto
+}
+
 struct VehicleCard: View {
     @ObservedObject var model: LiveModel
+    @ObservedObject var site: SiteData
     let item: Vehicle
     let route: Route
     @Binding var expanded: Bool
@@ -33,6 +40,7 @@ struct VehicleCard: View {
     let backToBus: () -> Void
     let openStop: (String) -> Void
     @Environment(\.verticalSizeClass) private var heightClass
+    @State private var shown: ShownPhoto?
 
     private var destination: String {
         if !item.destination.isEmpty { return item.destination }
@@ -75,6 +83,7 @@ struct VehicleCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .sheet(item: $shown) { StopPhotoSheet(photo: $0.photo) }
     }
 
     private func clockText(_ stop: Arrival) -> String {
@@ -115,6 +124,13 @@ struct VehicleCard: View {
                         Label("Back to bus", systemImage: "bus").fontWeight(.semibold).frame(minHeight: 44)
                     }
                     .accessibilityHint("Show the vehicle on the map again")
+                }
+                // The picked stop's photo, fetched only when it is asked for (the web's "Show me the stop").
+                if let picked, let stopPhoto = site.photos.value?.photo(for: picked.stopId) {
+                    Button { shown = ShownPhoto(photo: stopPhoto) } label: {
+                        Label("Show me the stop", systemImage: "photo").fontWeight(.semibold).frame(minHeight: 44)
+                    }
+                    .accessibilityHint("Open a photo of this stop")
                 }
                 // The stop on the list the rider picked: everything that comes there, not just this bus.
                 if let picked, !picked.stopId.isEmpty {

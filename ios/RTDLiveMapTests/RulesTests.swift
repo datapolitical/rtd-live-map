@@ -369,4 +369,40 @@ final class RulesTests: XCTestCase {
             return out
         }
     }
+
+    // A badge from an example: its true point and its box as offsets from it, the pointer's box if it has one.
+    private func slideItem(_ value: [String: Any]) -> BadgeSlide.Item {
+        func tip(_ box: Any?) -> BadgeSlide.Box? {
+            guard let box = box as? [String: Any] else { return nil }
+            return BadgeSlide.Box(left: number(box["left"]) ?? 0, right: number(box["right"]) ?? 0,
+                                  top: number(box["top"]) ?? 0, bottom: number(box["bottom"]) ?? 0)
+        }
+        return BadgeSlide.Item(key: value["key"] as? String ?? "", x: number(value["x"]) ?? 0, y: number(value["y"]) ?? 0,
+                               left: number(value["left"]) ?? 0, right: number(value["right"]) ?? 0,
+                               top: number(value["top"]) ?? 0, bottom: number(value["bottom"]) ?? 0,
+                               fixed: value["fixed"] as? Bool ?? false, seconds: number(value["seconds"]) ?? 0,
+                               tip: tip(value["tip"]))
+    }
+
+    func testBadgeSlideIsTheWebs() async throws {
+        try await check("badgeSlide") { input in
+            var axes: [String: Int] = [:]
+            var out: [[[Any]]] = []
+            for step in (input["steps"] as? [[String: Any]]) ?? [] {
+                let items = ((step["items"] as? [[String: Any]]) ?? []).map { self.slideItem($0) }
+                let result = BadgeSlide.slide(items, cap: self.number(step["cap"]) ?? BadgeSlide.capPx, axes: axes)
+                axes = result.axes
+                out.append(result.offsets.sorted { $0.key < $1.key }.map { [$0.key, $0.value.dx, $0.value.dy] as [Any] })
+            }
+            return out
+        }
+    }
+
+    func testStackOrderIsTheWebs() async throws {
+        try await check("stackOrder") { input in
+            let items = ((input["items"] as? [[String: Any]]) ?? []).map { self.slideItem($0) }
+            let slid = BadgeSlide.slide(items)
+            return BadgeSlide.stackOrder(items, offsets: slid.offsets).sorted { $0.key < $1.key }.map { [$0.key, $0.value] as [Any] }
+        }
+    }
 }

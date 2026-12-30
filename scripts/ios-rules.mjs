@@ -10,6 +10,7 @@ import { findResults } from "../public/find.mjs";
 import { decodeStops, searchStops, stopDepartures, stopSubText } from "../public/stops.mjs";
 import { createSavedStops } from "../public/saved-stops.mjs";
 import { arrivalFor, choosePlaces, decodePlaces, minutesLabel, pickBubbles } from "../public/arrival.mjs";
+import { slideBadges, stackOrder } from "../public/badge-slide.mjs";
 import { createBoxClock, decodeStationTrips, groupDepartures, minutesText, nextAtStation, stationDepartures } from "../public/departures.mjs";
 
 const here = (path) => new URL("../" + path, import.meta.url);
@@ -222,6 +223,22 @@ const sections = {
       if (op.remove) saved.remove(op.remove);
       return { list: saved.list().map((s) => [s.id, s.name, s.sub]), stored: storage.text === null ? null : JSON.parse(storage.text) };
     });
+  },
+
+  // public/badge-slide.mjs: minutes signs sliding apart. Each step is one run; the pairs' axes carry from one step to the next.
+  badgeSlide(input) {
+    let axes = new Map();
+    return input.steps.map((step) => {
+      const result = slideBadges(step.items, { cap: step.cap, axes });
+      axes = result.axes;
+      return [...result.offsets].map(([key, o]) => [key, o.dx, o.dy]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    });
+  },
+
+  // The drawing order of the same badges once they have slid: [key, place], place 0 on top.
+  stackOrder(input) {
+    const { offsets } = slideBadges(input.items);
+    return [...stackOrder(input.items, offsets)].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   },
 
   recovery

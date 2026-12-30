@@ -14,6 +14,36 @@ final class HubPolygon: MKPolygon {
     var hubId = ""
 }
 
+// The stations' outline as the web draws it (map.js hub catchment: orange, 4 wide, dashed 10 on 7 off, round ends, no
+// fill). Drawn here in screen points, so the width and the dashes are the same at every zoom.
+final class HubOutlineRenderer: MKOverlayRenderer {
+    private let polygon: MKPolygon
+
+    init(polygon: MKPolygon) {
+        self.polygon = polygon
+        super.init(overlay: polygon)
+    }
+
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
+        let count = polygon.pointCount
+        guard count > 1, zoomScale > 0 else { return }
+        let points = polygon.points()
+        let path = CGMutablePath()
+        for index in 0..<count {
+            let point = self.point(for: points[index])
+            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        path.closeSubpath()
+        context.addPath(path)
+        context.setStrokeColor(MapInk.hub.withAlphaComponent(0.9).cgColor)
+        context.setLineWidth(4 / zoomScale)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.setLineDash(phase: 0, lengths: [10 / zoomScale, 7 / zoomScale])
+        context.strokePath()
+    }
+}
+
 enum MapInk {
     static let ink = Paint.color("0B0A09")
     static let tan = Paint.color("E1BC86")

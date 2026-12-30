@@ -141,6 +141,7 @@ private final class BadgeView: MKAnnotationView {
     private var pill = CGRect.zero
     private var scale: CGFloat = 1
     private var signWidth: CGFloat = 0
+    private var slide = CGVector.zero   // how far the minutes' sign has slid from the vehicle's own place
     private var font = UIFont.systemFont(ofSize: 12.5, weight: .bold)
     private(set) var tapArea = CGRect.zero
 
@@ -167,6 +168,7 @@ private final class BadgeView: MKAnnotationView {
         activate = nil
         alpha = 1
         isHidden = false
+        slide = .zero
         centerOffset = .zero
     }
 
@@ -201,7 +203,7 @@ private final class BadgeView: MKAnnotationView {
         bounds = CGRect(origin: .zero, size: size)
         pill = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
         // The minutes grow the badge to the right only: the badge's own part stays on the vehicle.
-        centerOffset = CGPoint(x: signWidth / 2, y: 0)
+        centerOffset = CGPoint(x: signWidth / 2 + slide.dx, y: slide.dy)
         var area = pill.insetBy(dx: -5, dy: -5)
         if let direction = item.look.direction {
             let tip = pointer(direction).outer[1]
@@ -210,6 +212,32 @@ private final class BadgeView: MKAnnotationView {
         if area.width < 34 { area = area.insetBy(dx: (area.width - 34) / 2, dy: 0) }
         if area.height < 34 { area = area.insetBy(dx: 0, dy: (area.height - 34) / 2) }
         tapArea = area
+    }
+
+    // Overlapping minutes signs slide apart (badge-slide.mjs): the view moves, the vehicle's own place does not.
+    func slideTo(_ move: CGVector) {
+        if move == slide { return }
+        slide = move
+        centerOffset = CGPoint(x: signWidth / 2 + move.dx, y: move.dy)
+    }
+
+    // The badge with its minutes, and its heading pointer, as offsets from the vehicle's own place (the middle of the
+    // badge without the minutes). Nil when there are no minutes on it.
+    var slideGeometry: (box: BadgeSlide.Box, tip: BadgeSlide.Box?)? {
+        guard signWidth > 0, let item = appearance, item.sign != nil else { return nil }
+        let origin = CGPoint(x: pill.midX - signWidth / 2, y: pill.midY)
+        let box = BadgeSlide.Box(left: pill.minX - origin.x, right: pill.maxX - origin.x,
+                                 top: pill.minY - origin.y, bottom: pill.maxY - origin.y)
+        var tip: BadgeSlide.Box?
+        if let direction = item.look.direction {
+            let points = pointer(direction).outer
+            let xs = points.map(\.x)
+            let ys = points.map(\.y)
+            if let l = xs.min(), let r = xs.max(), let t = ys.min(), let b = ys.max() {
+                tip = BadgeSlide.Box(left: l - origin.x, right: r - origin.x, top: t - origin.y, bottom: b - origin.y)
+            }
+        }
+        return (box, tip)
     }
 
     // A triangle whose base is tucked 4 points under the pill and whose tip is 9 points beyond it,
@@ -338,9 +366,8 @@ private final class BadgeView: MKAnnotationView {
 }
 
 // A remaining stop of the selected trip: a small ring in the route colour, bigger and filled for the picked
-// stop, which also shows its name and time (map.js drawTripStops).
+// stop (map.js drawTripStops). The picked stop's name and time are a separate marker, StopLabelView.
 private final class StopDotView: MKAnnotationView {
-    private let caption = UILabel()
     private var picked = false
     private var color = UIColor.gray
 
@@ -352,31 +379,16 @@ private final class StopDotView: MKAnnotationView {
         canShowCallout = false
         isAccessibilityElement = false
         bounds = CGRect(x: 0, y: 0, width: 28, height: 28)
-        caption.font = .systemFont(ofSize: 12, weight: .bold)
-        caption.textColor = Palette.tan
-        caption.backgroundColor = Palette.ink.withAlphaComponent(0.96)
-        caption.textAlignment = .center
-        caption.layer.cornerRadius = 6
-        caption.layer.masksToBounds = true
-        caption.isHidden = true
-        addSubview(caption)
     }
 
     required init?(coder: NSCoder) { fatalError("Stop views are created by MapKit") }
 
-    func configure(color: UIColor, picked: Bool, title: String) {
+    func configure(color: UIColor, picked: Bool) {
         self.color = color
         self.picked = picked
         zPriority = MKAnnotationViewZPriority(rawValue: picked ? 8 : 5)
         displayPriority = picked ? .required : .defaultLow
         collisionMode = picked ? .none : .circle
-        caption.isHidden = !picked
-        if picked {
-            caption.text = " " + title + " "
-            let fit = caption.sizeThatFits(CGSize(width: 240, height: 30))
-            let width = min(240, fit.width + 4)
-            caption.frame = CGRect(x: bounds.midX - width / 2, y: bounds.midY - 16 - 24, width: width, height: 24)
-        }
         setNeedsDisplay()
     }
 
@@ -397,6 +409,53 @@ private final class StopDotView: MKAnnotationView {
         ring.lineWidth = weight
         (picked ? Palette.ink : color).setStroke()
         ring.stroke()
+    }
+}
+
+// The picked stop's name and time ("Colfax & Logan · 5:05 AM") above its ring. A marker of its own, over every vehicle,
+// as the web's tooltip is over its markers (map.js drawTripStops).
+private final class StopLabelPin: NSObject, MKAnnotation {
+    let coordinate: CLLocationCoordinate2D
+    let text: String
+
+    init(coordinate: CLLocationCoordinate2D, text: String) {
+        self.coordinate = coordinate
+        self.text = text
+        super.init()
+    }
+}
+
+private final class StopLabelView: MKAnnotationView {
+    private let caption = UILabel()
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        isOpaque = false
+        canShowCallout = false
+        isAccessibilityElement = false
+        isUserInteractionEnabled = false
+        collisionMode = .none
+        displayPriority = .required
+        zPriority = .max
+        caption.font = .systemFont(ofSize: 12, weight: .bold)
+        caption.textColor = Palette.tan
+        caption.backgroundColor = Palette.ink.withAlphaComponent(0.96)
+        caption.textAlignment = .center
+        caption.layer.cornerRadius = 6
+        caption.layer.masksToBounds = true
+        addSubview(caption)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Stop labels are created by MapKit") }
+
+    func configure(_ text: String) {
+        caption.text = " " + text + " "
+        let fit = caption.sizeThatFits(CGSize(width: 240, height: 30))
+        let width = min(240, fit.width + 4)
+        bounds = CGRect(x: 0, y: 0, width: width, height: 24)
+        caption.frame = bounds
+        centerOffset = CGPoint(x: 0, y: -28) // the caption sits 16 points above the ring, as before
     }
 }
 
@@ -443,6 +502,7 @@ struct TransitMap: UIViewRepresentable {
         map.isRotateEnabled = false
         map.register(BadgeView.self, forAnnotationViewWithReuseIdentifier: "vehicle")
         map.register(StopDotView.self, forAnnotationViewWithReuseIdentifier: "stop")
+        map.register(StopLabelView.self, forAnnotationViewWithReuseIdentifier: "stoplabel")
         map.register(CountView.self, forAnnotationViewWithReuseIdentifier: "count")
         map.register(FoundView.self, forAnnotationViewWithReuseIdentifier: "found")
         var region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 39.7455, longitude: -104.9926),
@@ -506,6 +566,9 @@ struct TransitMap: UIViewRepresentable {
         var following = false
         private var pins: [String: Pin] = [:]
         private var stopPins: [StopPin] = []
+        private var stopLabel: StopLabelPin?
+        private var slideAxes: [String: Int] = [:]   // which way each pair of minutes signs slid (kept so a pair does not flip)
+        private var places: [String: Int] = [:]      // the drawing order of the buses carrying minutes, 0 on top
         private var counts: [String: CountPin] = [:]
         private var found: FoundPin?
         private var outlines: [HubPolygon] = []
@@ -594,12 +657,18 @@ struct TransitMap: UIViewRepresentable {
             let south = Float(min(max((40.2 - vehicle.latitude) / 0.8, 0), 1))
             // Like the web: further south on top, a vehicle with no route under every one that has a route,
             // the selected one over all.
-            var priority: Float = selected ? 1000 : (look.kind == .dot ? 10 + south * 280 : 310 + south * 480)
+            var priority: Float = selected ? 990 : (look.kind == .dot ? 10 + south * 280 : 310 + south * 480)
             if case .leader = pin.fold { priority = 900 }
+            // The buses carrying minutes are over the rest, in the order the slide worked out (badge-slide.mjs stackOrder).
+            else if !selected, sign != nil, let place = places[vehicle.id] { priority = Self.signPriority(place) }
             badge.configure(look: look, label: label, paint: paint, selected: selected, sign: sign,
                             priority: priority, accessibility: speech)
             let id = vehicle.id
             badge.activate = { [weak self] in self?.parent.pick(id) }
+        }
+
+        private static func signPriority(_ place: Int) -> Float {
+            800 + Float(Arrivals.maxBubbles - min(place, Arrivals.maxBubbles)) * 4
         }
 
         private static func speech(_ pin: Pin, _ look: MarkerLook) -> String {
@@ -672,6 +741,39 @@ struct TransitMap: UIViewRepresentable {
                 pin.fold = fold
                 if let badge = map.view(for: pin) as? BadgeView { configure(badge, pin) }
             }
+            slide(map)
+        }
+
+        // The minutes' signs that lie on top of each other slide apart (badge-slide.mjs), as a shift of the badge's view: the
+        // vehicle's own place never changes. Then the order they are drawn in, the sooner on top where two overlap.
+        private func slide(_ map: MKMapView) {
+            guard map.bounds.width > 0 else { return }
+            let area = map.bounds.insetBy(dx: -80, dy: -80)
+            var items: [BadgeSlide.Item] = []
+            var views: [String: BadgeView] = [:]
+            for (id, pin) in pins {
+                guard let view = map.view(for: pin) as? BadgeView else { continue }
+                views[id] = view
+                guard !view.isHidden, let sign = pin.sign, let shape = view.slideGeometry else { continue }
+                let point = map.convert(pin.coordinate, toPointTo: map)
+                guard area.contains(point) else { continue }
+                items.append(BadgeSlide.Item(key: id, x: point.x, y: point.y, left: shape.box.left, right: shape.box.right,
+                                             top: shape.box.top, bottom: shape.box.bottom, fixed: id == parent.selection,
+                                             seconds: sign.seconds, tip: shape.tip))
+            }
+            let result = BadgeSlide.slide(items, axes: slideAxes)
+            slideAxes = result.axes
+            let before = places
+            places = BadgeSlide.stackOrder(items, offsets: result.offsets)
+            for (id, view) in views {
+                let offset = result.offsets[id]
+                view.slideTo(offset.map { CGVector(dx: $0.dx, dy: $0.dy) } ?? .zero)
+                if let place = places[id] {
+                    if id != parent.selection { view.zPriority = MKAnnotationViewZPriority(rawValue: Self.signPriority(place)) }
+                } else if before[id] != nil, let pin = pins[id] {
+                    configure(view, pin) // no longer carries minutes: back to its ordinary place in the order
+                }
+            }
         }
 
         // MARK: Stations, counts, the route shown, the found stop
@@ -740,6 +842,8 @@ struct TransitMap: UIViewRepresentable {
             tripKey = key
             map.removeAnnotations(stopPins)
             stopPins = []
+            if let stopLabel { map.removeAnnotation(stopLabel) }
+            stopLabel = nil
             if let line { map.removeOverlay(line) }
             line = nil
             guard let pin else { return }
@@ -758,17 +862,17 @@ struct TransitMap: UIViewRepresentable {
                         picked: stop.id == parent.pickedStop)
             }
             map.addAnnotations(stopPins)
+            if let picked = stopPins.first(where: \.picked) {
+                let text = picked.stop.stop + (picked.stop.time.map { " · " + DenverClock.string($0) } ?? "")
+                stopLabel = StopLabelPin(coordinate: picked.coordinate, text: text)
+                map.addAnnotation(stopLabel!)
+            }
         }
 
         func mapView(_ map: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let polygon = overlay as? HubPolygon {
-                // The stations' outline: dashed orange (map.js hub catchment).
-                let renderer = MKPolygonRenderer(polygon: polygon)
-                renderer.strokeColor = MapInk.hub
-                renderer.fillColor = MapInk.hub.withAlphaComponent(0.06)
-                renderer.lineWidth = 4
-                renderer.lineDashPattern = [10, 7]
-                return renderer
+                // The stations' outline: dashed orange, no fill (map.js hub catchment).
+                return HubOutlineRenderer(polygon: polygon)
             }
             guard let polyline = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
             let renderer = MKPolylineRenderer(polyline: polyline)
@@ -788,9 +892,13 @@ struct TransitMap: UIViewRepresentable {
             }
             if let stop = annotation as? StopPin {
                 let dot = map.dequeueReusableAnnotationView(withIdentifier: "stop", for: stop) as! StopDotView
-                dot.configure(color: lineColor, picked: stop.picked,
-                              title: "\(stop.stop.stop)" + (stop.stop.time.map { " · " + DenverClock.string($0) } ?? ""))
+                dot.configure(color: lineColor, picked: stop.picked)
                 return dot
+            }
+            if let label = annotation as? StopLabelPin {
+                let view = map.dequeueReusableAnnotationView(withIdentifier: "stoplabel", for: label) as! StopLabelView
+                view.configure(label.text)
+                return view
             }
             if let pin = annotation as? CountPin {
                 let view = map.dequeueReusableAnnotationView(withIdentifier: "count", for: pin) as! CountView

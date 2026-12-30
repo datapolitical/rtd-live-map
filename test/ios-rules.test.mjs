@@ -26,6 +26,6 @@ test("the station catchments in the shared examples are the ones the map draws",
 });
 
 test("every rule the iPhone app shares with the page has examples", () => {
-  const needed = ["stopSearch", "find", "stopDepartures", "stationDepartures", "minutesText", "minutesLabel", "choosePlaces", "arrivalFor", "pickBubbles", "delay", "delayColours", "atStation", "boxClock", "saved", "recovery"];
+  const needed = ["stopSearch", "find", "stopDepartures", "stationDepartures", "minutesText", "minutesLabel", "choosePlaces", "arrivalFor", "pickBubbles", "delay", "delayColours", "atStation", "boxClock", "saved", "recovery", "badgeSlide", "stackOrder"];
   for (const section of needed) assert.ok(file.sections[section]?.length > 0, `no examples for ${section}`);
 });
