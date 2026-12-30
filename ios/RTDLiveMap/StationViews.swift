@@ -16,8 +16,16 @@ struct StationStrip: View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let sections = browse.stripSections(fleet: live.fleet)
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(sections) { section in
-                    HubBox(browse: browse, live: live, section: section)
+                ForEach(StripLine.lines(sections)) { line in
+                    if line.sections.count > 1 {
+                        FlowLayout(spacing: 6) {
+                            ForEach(line.sections) { section in
+                                HubBox(browse: browse, live: live, section: section)
+                            }
+                        }
+                    } else if let section = line.sections.first {
+                        HubBox(browse: browse, live: live, section: section)
+                    }
                 }
             }
             .frame(maxWidth: 520, alignment: .leading)
