@@ -4,7 +4,7 @@ import SwiftUI
 // which routes, the whole list on a tap, and where the rider is at Union or Civic, what leaves next by route and
 // destination. public/map.js renderHubStrip, departures.mjs.
 
-private func routeFor(_ id: String, _ live: LiveModel) -> Route {
+@MainActor private func routeFor(_ id: String, _ live: LiveModel) -> Route {
     live.fleet?.routes[id] ?? Route(label: id.isEmpty ? "?" : id, name: "", isRail: false, colorKey: id)
 }
 
