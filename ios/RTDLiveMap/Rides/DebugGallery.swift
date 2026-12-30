@@ -157,7 +157,7 @@ enum SampleMyRide {
 enum ImportGalleryPage { case preview, day, settings, format }
 
 // The import page with a made-up file that is marked INCOMPLETE and already half here, a day of imported rides, the
-// Rides settings with those rides imported, and the same settings with the file format sheet open over them.
+// The Trip suggestions and alerts page with those rides imported, and the same page with the file format sheet open over them.
 struct ImportGallery: View {
     let page: ImportGalleryPage
     @StateObject private var hub = RidesHub.sampleImport()

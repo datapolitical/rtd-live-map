@@ -49,7 +49,7 @@ for mode in light dark; do
   # Bringing in a ride list: what the file holds before anything is added, and a day of imported rides.
   shoot 5b-import-preview "$mode" 4 -SampleScreen import
   shoot 5c-import-day "$mode" 4 -SampleScreen importday
-  # The Import ride history section in Rides settings (with rides imported), and the file format sheet.
+  # The Import ride history section on the Trip suggestions and alerts page (with rides imported), and the file format sheet.
   shoot 5d-import-settings "$mode" 4 -SampleScreen importsettings
   shoot 5e-import-format "$mode" 4 -SampleScreen importformat
   # The same section at a large text size, to see the label and the info button still fit.

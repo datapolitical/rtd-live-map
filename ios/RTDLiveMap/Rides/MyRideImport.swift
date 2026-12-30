@@ -468,12 +468,12 @@ enum ImportWords {
     static let sectionTitle = "Import ride history"
     static let removeTitle = "Remove imported rides"
     static let infoButtonLabel = "File format"
-    static let idle = "No file is open. In Rides settings, tap \u{201C}Import ride history\u{201D} and choose the file."
+    static let idle = "No file is open. In Trip suggestions and alerts, tap \u{201C}Import ride history\u{201D} and choose the file."
     static let reading = "Reading the file on this iPhone"
     static let readingFooter = "Nothing is sent anywhere."
     static let problemFooter = "The file is read on this iPhone and sent nowhere."
     static let formatLink = "See the file format"
-    static let doneFooter = "You can take imported rides off again in Rides settings with \u{201C}Remove imported rides\u{201D}. Rides you recorded in this app stay."
+    static let doneFooter = "You can take imported rides off again in Trip suggestions and alerts with \u{201C}Remove imported rides\u{201D}. Rides you recorded in this app stay."
     static let removeMessage = "Only imported rides are removed. Rides you recorded in this app stay. This cannot be undone."
 
     static func removed(_ count: Int) -> String {
@@ -532,7 +532,7 @@ extension Ride {
 
 // MARK: What the file format sheet says
 
-// The sheet behind the info button in Rides settings (FileFormatSheet). It asks for the two columns every file needs and
+// The sheet behind the info button on the Trip suggestions and alerts page (FileFormatSheet). It asks for the two columns every file needs and
 // shows a file that imports as it stands (the tests import it). The columns the app also reads when they are there are
 // not listed on purpose.
 enum FileFormatWords {
