@@ -340,7 +340,7 @@ private struct FeedStatus: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let value = model.feedStatus(at: context.date.timeIntervalSince1970)
             if !value.live {
-                Button { model.refresh() } label: {
+                Button { if model.link != .example { model.refresh() } } label: {
                     HStack(spacing: 8) {
                         Circle().fill(value.color).frame(width: 9, height: 9)
                         Text(value.text).font(.subheadline.weight(.semibold)).monospacedDigit()
@@ -353,8 +353,7 @@ private struct FeedStatus: View {
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Refresh vehicle positions")
-                .disabled(model.link == .example)
+                .accessibilityHint(model.link == .example ? "" : "Refresh vehicle positions")
             }
         }
     }
