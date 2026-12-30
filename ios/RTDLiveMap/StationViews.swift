@@ -79,20 +79,10 @@ private struct HubBox: View {
             .accessibilityLabel("\(hub.name), \(count) vehicles")
             .accessibilityHint(section.open ? "Fold the vehicles back" : "Show every vehicle here")
             if section.open {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 6)], alignment: .leading, spacing: 6) {
-                        ForEach(section.vehicles) { vehicle in
-                            Button {
-                                browse.pickVehicle(vehicle.id)
-                                browse.command = MapCommand(.street, [vehicle.coordinate])
-                            } label: {
-                                RouteBadge(route: routeFor(vehicle.line, live), guess: vehicle.isGuess)
-                                    .scaleEffect(0.9)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(vehicle.line.isEmpty ? "No route" : "Route \(routeFor(vehicle.line, live).label)"), vehicle \(vehicle.id)")
-                        }
-                    }
+                // Only as tall as the badges need; a long list scrolls.
+                ViewThatFits(in: .vertical) {
+                    vehicleGrid
+                    ScrollView { vehicleGrid }
                 }
                 .frame(maxHeight: 150)
             }
@@ -100,6 +90,22 @@ private struct HubBox: View {
         .padding(.horizontal, 12).padding(.vertical, 4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(uiColor: MapInk.hub), lineWidth: 1.5))
+    }
+
+    private var vehicleGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 6)], alignment: .leading, spacing: 6) {
+            ForEach(section.vehicles) { vehicle in
+                Button {
+                    browse.pickVehicle(vehicle.id)
+                    browse.command = MapCommand(.street, [vehicle.coordinate])
+                } label: {
+                    RouteBadge(route: routeFor(vehicle.line, live), guess: vehicle.isGuess)
+                        .scaleEffect(0.9)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(vehicle.line.isEmpty ? "No route" : "Route \(routeFor(vehicle.line, live).label)"), vehicle \(vehicle.id)")
+            }
+        }
     }
 
     private var routesPreview: some View {
