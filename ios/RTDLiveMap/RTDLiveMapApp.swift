@@ -3,6 +3,7 @@ import CoreLocation
 
 @main
 struct RTDLiveMapApp: App {
+    @UIApplicationDelegateAdaptor(RidesAppDelegate.self) private var appDelegate
     @StateObject private var live: LiveModel
 
     init() {
@@ -88,6 +89,7 @@ final class Locator: NSObject, ObservableObject, CLLocationManagerDelegate {
 struct MapScreen: View {
     @ObservedObject var model: LiveModel
     @StateObject private var locator = Locator()
+    @StateObject private var rides = RidesHub()
     @Environment(\.scenePhase) private var phase
     @State private var command: MapCommand?
     @State private var showSearch = false
@@ -119,13 +121,14 @@ struct MapScreen: View {
                                pick: { model.select($0) },
                                pickStop: { pickStop($0, fromMap: true) },
                                dismiss: { model.select(nil) },
-                               riderMoved: { model.riderMoved() })
+                               riderMoved: { model.riderMoved(); rides.touched() })
                 }
                 .ignoresSafeArea(edges: .top)
                 HStack(alignment: .top) {
                     FeedStatus(model: model)
                     Spacer(minLength: 4)
                     Button {
+                        rides.touched()
                         locator.locate()
                     } label: {
                         Group {
@@ -171,6 +174,7 @@ struct MapScreen: View {
                 }
                 if !expanded || model.selection == nil || model.selected == nil {
                     Button {
+                        rides.touched()
                         showSearch = true
                     } label: {
                         HStack(spacing: 10) {
@@ -197,6 +201,7 @@ struct MapScreen: View {
         .onChange(of: locator.command?.token) { _, _ in
             if let point = locator.command { command = point }
         }
+        .modifier(RidesLayer(hub: rides, model: model, command: $command))
         .onChange(of: model.selection) { _, _ in expanded = false }
         .alert("Location unavailable", isPresented: $locator.denied) {
             Button("OK", role: .cancel) {}

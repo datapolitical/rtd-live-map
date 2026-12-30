@@ -62,6 +62,151 @@
 			isa = PBXBuildFile;
 			fileRef = 8D3B5E17A2C94F60B1E7D5A8;
 		};
+		AC15A8659A2353AD2A0FAF41 /* AlertDecision.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 28427989BA86A719A4A748CB;
+		};
+		50E875D0F8AAE53E30EDAE48 /* AlertNotifier.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = ABE1028215A12DCD020EBA70;
+		};
+		C2670AA224722147FD890BAC /* AlertRunner.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = C5F901B6E8E3ADC32BDFD40C;
+		};
+		C8F026A1A2AAA3FC101E0DD3 /* BackgroundWatcher.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = FED440A63F30C64BF5A54925;
+		};
+		199CDEA8F7541B03A04CD9FD /* CardFeedClient.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 60136366787E65C7347F1841;
+		};
+		02AB5A40AC9DDCBA4CA023CA /* CardFeedDecode.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = EA3AD697805EE550EA376346;
+		};
+		914528A4BE012914E551355A /* Diagnostics.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CBB16135A41658BC6312A91E;
+		};
+		E67E4D9AB036C8FA84CF41B2 /* RideActivities.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = E2A2E6A443DA76A77CA5519E;
+		};
+		95ABC9B0C91AD7BF7B9354FA /* RideActivityFeed.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 698EE89CEA562C906A85B3B3;
+		};
+		7AA0D048E341783F812479C6 /* RideMatcher.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = BCFFB897A6D5AF3458FEF90F;
+		};
+		D9082AB6B04F34CF52506E6A /* RideModels.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 2F94AF2664DE0573D3B6932D;
+		};
+		9393B1AE4994C8A4AAB57980 /* RideStore.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 8077A591CCF53EB2D4CB5509;
+		};
+		B1D44D7297F572C85F0ED0DD /* RiderLocation.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = C987616B0AA27FDCE32EB852;
+		};
+		F0F8D6CA48C8372DE4DF951A /* RidesHub.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 8DF3530672D17AF7A7F377BE;
+		};
+		92BF80C10665DB2E6445D64C /* RidesLayer.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 4CE6B4BADF4A779EAF66CAAC;
+		};
+		9F5F4F1ADE48C0E4AF4C8546 /* RidesScreens.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 345575588A51F7CB72AE64F9;
+		};
+		02EAB9B4F52CB59B767C1A80 /* RidesSettingsScreens.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 1FEFA8412594781963073FBE;
+		};
+		3DB55F1E2E8EF5943ADD9C3C /* StopInference.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = E97D6D3FDD7758A4E975E989;
+		};
+		798DD19542B34A88B7EBBE83 /* TripLearning.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = B7CA1FCFBE41F92C1103DE40;
+		};
+		661BD8E7A75833352343979B /* TripPrediction.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 06DBB576BCE0122F528B530D;
+		};
+		C7E6338163F46FBBD86DF890 /* DenverCalendar.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = A38717A2D85CD332940FF713;
+		};
+		48CE1E52ECBE829D6728C035 /* RideActivityAttributes.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = F800FE64EDBE8B0B448FE218;
+		};
+		B18ED4C2821BB6008714D4CF /* RideActivityState.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = D82859C4E7B91755B711B590;
+		};
+		9891022D0E934C948106C23A /* RideActivityViews.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = FAF01E7F40A5CCBD325C239D;
+		};
+		A44ABE4DF73F5AA039047F04 /* AlertDecisionTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 6D1F34267B987EED134636B1;
+		};
+		B8F2FDABD4433EA74DFF6180 /* RideLogicTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = E3B38EE27F96E77B33FE4E29;
+		};
+		B1FDA6B17E464D974723AE26 /* RideMatcherTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = D06963CCE132A26AE00DBBBD;
+		};
+		11576AB9AF815DC85F243441 /* RideSupportTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 206F27CEAC9F2EFD28B7775B;
+		};
+		7494702EBDE9A20EE88ABD5D /* RideTestSupport.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = CC2CB6C2B08BCF28608B4530;
+		};
+		4BE204D3FC7E2CAE03941585 /* TripPredictionTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = DFA02F4481EAAC6F5A3B4266;
+		};
+		D1E64F9578EDFC376CD00C8D /* RTDLiveMapWidgets.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = 183B3046CCA85B2C1ED3DE2B;
+		};
+		2C509E3948F5666D0FBF7EBD /* DenverCalendar.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = A38717A2D85CD332940FF713;
+		};
+		92AEAFCDBA428C6CECA17424 /* RideActivityAttributes.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = F800FE64EDBE8B0B448FE218;
+		};
+		BE0F4A6B60D73C8C4D9A936B /* RideActivityState.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = D82859C4E7B91755B711B590;
+		};
+		410B33B0258344B8B76731C1 /* RideActivityViews.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = FAF01E7F40A5CCBD325C239D;
+		};
+		CF53AA414D6F1D890C86AE35 /* RTDLiveMapWidgets.appex in Embed Foundation Extensions */ = {
+			isa = PBXBuildFile;
+			fileRef = 63B4DE4C5E6F948540781EC5;
+			settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); };
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -72,7 +217,28 @@
 			remoteGlobalIDString = F6C9D572992B996E2C9BA459;
 			remoteInfo = RTDLiveMap;
 		};
+		D15644BE765E56630028DEF2 /* proxy widgets */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702;
+			proxyType = 1;
+			remoteGlobalIDString = 72284A6FECFEC924152D7F89;
+			remoteInfo = RTDLiveMapWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A52F3530EB37388E8C0A88C2 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CF53AA414D6F1D890C86AE35,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		DD6FF043AAD6AABE526F2622 /* Fleet.swift */ = {
@@ -174,6 +340,205 @@
 			path = MapLogicTests.swift;
 			sourceTree = "<group>";
 		};
+		28427989BA86A719A4A748CB /* AlertDecision.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AlertDecision.swift;
+			sourceTree = "<group>";
+		};
+		ABE1028215A12DCD020EBA70 /* AlertNotifier.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AlertNotifier.swift;
+			sourceTree = "<group>";
+		};
+		C5F901B6E8E3ADC32BDFD40C /* AlertRunner.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AlertRunner.swift;
+			sourceTree = "<group>";
+		};
+		FED440A63F30C64BF5A54925 /* BackgroundWatcher.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BackgroundWatcher.swift;
+			sourceTree = "<group>";
+		};
+		60136366787E65C7347F1841 /* CardFeedClient.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = CardFeedClient.swift;
+			sourceTree = "<group>";
+		};
+		EA3AD697805EE550EA376346 /* CardFeedDecode.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = CardFeedDecode.swift;
+			sourceTree = "<group>";
+		};
+		CBB16135A41658BC6312A91E /* Diagnostics.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Diagnostics.swift;
+			sourceTree = "<group>";
+		};
+		E2A2E6A443DA76A77CA5519E /* RideActivities.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideActivities.swift;
+			sourceTree = "<group>";
+		};
+		698EE89CEA562C906A85B3B3 /* RideActivityFeed.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideActivityFeed.swift;
+			sourceTree = "<group>";
+		};
+		BCFFB897A6D5AF3458FEF90F /* RideMatcher.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideMatcher.swift;
+			sourceTree = "<group>";
+		};
+		2F94AF2664DE0573D3B6932D /* RideModels.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideModels.swift;
+			sourceTree = "<group>";
+		};
+		8077A591CCF53EB2D4CB5509 /* RideStore.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideStore.swift;
+			sourceTree = "<group>";
+		};
+		C987616B0AA27FDCE32EB852 /* RiderLocation.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RiderLocation.swift;
+			sourceTree = "<group>";
+		};
+		8DF3530672D17AF7A7F377BE /* RidesHub.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RidesHub.swift;
+			sourceTree = "<group>";
+		};
+		4CE6B4BADF4A779EAF66CAAC /* RidesLayer.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RidesLayer.swift;
+			sourceTree = "<group>";
+		};
+		345575588A51F7CB72AE64F9 /* RidesScreens.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RidesScreens.swift;
+			sourceTree = "<group>";
+		};
+		1FEFA8412594781963073FBE /* RidesSettingsScreens.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RidesSettingsScreens.swift;
+			sourceTree = "<group>";
+		};
+		E97D6D3FDD7758A4E975E989 /* StopInference.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = StopInference.swift;
+			sourceTree = "<group>";
+		};
+		B7CA1FCFBE41F92C1103DE40 /* TripLearning.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TripLearning.swift;
+			sourceTree = "<group>";
+		};
+		06DBB576BCE0122F528B530D /* TripPrediction.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TripPrediction.swift;
+			sourceTree = "<group>";
+		};
+		A38717A2D85CD332940FF713 /* DenverCalendar.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DenverCalendar.swift;
+			sourceTree = "<group>";
+		};
+		F800FE64EDBE8B0B448FE218 /* RideActivityAttributes.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideActivityAttributes.swift;
+			sourceTree = "<group>";
+		};
+		D82859C4E7B91755B711B590 /* RideActivityState.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideActivityState.swift;
+			sourceTree = "<group>";
+		};
+		FAF01E7F40A5CCBD325C239D /* RideActivityViews.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideActivityViews.swift;
+			sourceTree = "<group>";
+		};
+		6D1F34267B987EED134636B1 /* AlertDecisionTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AlertDecisionTests.swift;
+			sourceTree = "<group>";
+		};
+		E3B38EE27F96E77B33FE4E29 /* RideLogicTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideLogicTests.swift;
+			sourceTree = "<group>";
+		};
+		D06963CCE132A26AE00DBBBD /* RideMatcherTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideMatcherTests.swift;
+			sourceTree = "<group>";
+		};
+		206F27CEAC9F2EFD28B7775B /* RideSupportTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideSupportTests.swift;
+			sourceTree = "<group>";
+		};
+		CC2CB6C2B08BCF28608B4530 /* RideTestSupport.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RideTestSupport.swift;
+			sourceTree = "<group>";
+		};
+		DFA02F4481EAAC6F5A3B4266 /* TripPredictionTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TripPredictionTests.swift;
+			sourceTree = "<group>";
+		};
+		5EC99058DAD76790F65A0CCC /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		183B3046CCA85B2C1ED3DE2B /* RTDLiveMapWidgets.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RTDLiveMapWidgets.swift;
+			sourceTree = "<group>";
+		};
+		63B4DE4C5E6F948540781EC5 /* RTDLiveMapWidgets.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = RTDLiveMapWidgets.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -185,6 +550,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		C8ACC7B787424527BF6EA488 /* RTDLiveMapTests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11556E9196A360C6FD96F6CF /* RTDLiveMapWidgets Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -208,6 +580,7 @@
 				A772E188BC39EA5DEE98F253,
 				5A1C0E7D3B94F2680D17A5C3,
 				3E9F6A2B8D1C47E05B6A9D12,
+				686CDDDC2CD8DD59E1719D35,
 			);
 			path = RTDLiveMap;
 			sourceTree = "<group>";
@@ -217,6 +590,12 @@
 			children = (
 				36E7552DC660A0A2A6E586D5,
 				8D3B5E17A2C94F60B1E7D5A8,
+				6D1F34267B987EED134636B1,
+				E3B38EE27F96E77B33FE4E29,
+				D06963CCE132A26AE00DBBBD,
+				206F27CEAC9F2EFD28B7775B,
+				CC2CB6C2B08BCF28608B4530,
+				DFA02F4481EAAC6F5A3B4266,
 			);
 			path = RTDLiveMapTests;
 			sourceTree = "<group>";
@@ -226,6 +605,7 @@
 			children = (
 				0B9FA3B4A680C16DBAE612E5,
 				ADF9BBBDC1920E2A9AA48C20,
+				63B4DE4C5E6F948540781EC5,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -237,7 +617,56 @@
 				9044FB9149FE757EABFCD400,
 				6EEA3CE091669015820EB1F9,
 				4EDC8BFAFC6BD936B849F38C,
+				C64F91A36BC1DFFBFBF7BCE4,
+				2E41A731E5FCEC7DFE01508E,
 			);
+			sourceTree = "<group>";
+		};
+		686CDDDC2CD8DD59E1719D35 /* Rides */ = {
+			isa = PBXGroup;
+			children = (
+				28427989BA86A719A4A748CB,
+				ABE1028215A12DCD020EBA70,
+				C5F901B6E8E3ADC32BDFD40C,
+				FED440A63F30C64BF5A54925,
+				60136366787E65C7347F1841,
+				EA3AD697805EE550EA376346,
+				CBB16135A41658BC6312A91E,
+				E2A2E6A443DA76A77CA5519E,
+				698EE89CEA562C906A85B3B3,
+				BCFFB897A6D5AF3458FEF90F,
+				2F94AF2664DE0573D3B6932D,
+				8077A591CCF53EB2D4CB5509,
+				C987616B0AA27FDCE32EB852,
+				8DF3530672D17AF7A7F377BE,
+				4CE6B4BADF4A779EAF66CAAC,
+				345575588A51F7CB72AE64F9,
+				1FEFA8412594781963073FBE,
+				E97D6D3FDD7758A4E975E989,
+				B7CA1FCFBE41F92C1103DE40,
+				06DBB576BCE0122F528B530D,
+			);
+			path = Rides;
+			sourceTree = "<group>";
+		};
+		C64F91A36BC1DFFBFBF7BCE4 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				A38717A2D85CD332940FF713,
+				F800FE64EDBE8B0B448FE218,
+				D82859C4E7B91755B711B590,
+				FAF01E7F40A5CCBD325C239D,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		2E41A731E5FCEC7DFE01508E /* RTDLiveMapWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				5EC99058DAD76790F65A0CCC,
+				183B3046CCA85B2C1ED3DE2B,
+			);
+			path = RTDLiveMapWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -250,10 +679,12 @@
 				C1B03D118891432727EC9AF6,
 				C263689E24446DC6FFD69253,
 				7679CE8BA8E8CC94B211224E,
+				A52F3530EB37388E8C0A88C2,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				52B5B82B51C064A0A56793FF,
 			);
 			name = RTDLiveMap;
 			productName = RTDLiveMap;
@@ -278,6 +709,23 @@
 			productReference = ADF9BBBDC1920E2A9AA48C20;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		72284A6FECFEC924152D7F89 /* target RTDLiveMapWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9DB01B2F9A72E30CF017FA28;
+			buildPhases = (
+				8FA099CA9179AE65657E3E14,
+				11556E9196A360C6FD96F6CF,
+				2ABFC43D6B8B9485D0C2A830,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RTDLiveMapWidgets;
+			productName = RTDLiveMapWidgets;
+			productReference = 63B4DE4C5E6F948540781EC5;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -287,6 +735,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					72284A6FECFEC924152D7F89 = {
+						CreatedOnToolsVersion = 16.0;
+					};
 					F6C9D572992B996E2C9BA459 = {
 						CreatedOnToolsVersion = 16.0;
 					};
@@ -311,6 +762,7 @@
 			targets = (
 				F6C9D572992B996E2C9BA459,
 				C08D573B65991537A44BF699,
+				72284A6FECFEC924152D7F89,
 			);
 		};
 /* End PBXProject section */
@@ -333,6 +785,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		2ABFC43D6B8B9485D0C2A830 /* RTDLiveMapWidgets Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -349,6 +808,30 @@
 				FD6D32020EAAF495FCC17F20,
 				7B2D1F8E4C05A39162E8B4D7,
 				C4A70B5E19D8362F7E0A1B93,
+				AC15A8659A2353AD2A0FAF41,
+				50E875D0F8AAE53E30EDAE48,
+				C2670AA224722147FD890BAC,
+				C8F026A1A2AAA3FC101E0DD3,
+				199CDEA8F7541B03A04CD9FD,
+				02AB5A40AC9DDCBA4CA023CA,
+				914528A4BE012914E551355A,
+				E67E4D9AB036C8FA84CF41B2,
+				95ABC9B0C91AD7BF7B9354FA,
+				7AA0D048E341783F812479C6,
+				D9082AB6B04F34CF52506E6A,
+				9393B1AE4994C8A4AAB57980,
+				B1D44D7297F572C85F0ED0DD,
+				F0F8D6CA48C8372DE4DF951A,
+				92BF80C10665DB2E6445D64C,
+				9F5F4F1ADE48C0E4AF4C8546,
+				02EAB9B4F52CB59B767C1A80,
+				3DB55F1E2E8EF5943ADD9C3C,
+				798DD19542B34A88B7EBBE83,
+				661BD8E7A75833352343979B,
+				C7E6338163F46FBBD86DF890,
+				48CE1E52ECBE829D6728C035,
+				B18ED4C2821BB6008714D4CF,
+				9891022D0E934C948106C23A,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -358,6 +841,24 @@
 			files = (
 				F942BDFA4469CE9FA5119015,
 				1F6C9A4D0E835B27A9C4E6F0,
+				A44ABE4DF73F5AA039047F04,
+				B8F2FDABD4433EA74DFF6180,
+				B1FDA6B17E464D974723AE26,
+				11576AB9AF815DC85F243441,
+				7494702EBDE9A20EE88ABD5D,
+				4BE204D3FC7E2CAE03941585,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8FA099CA9179AE65657E3E14 /* RTDLiveMapWidgets Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D1E64F9578EDFC376CD00C8D,
+				2C509E3948F5666D0FBF7EBD,
+				92AEAFCDBA428C6CECA17424,
+				BE0F4A6B60D73C8C4D9A936B,
+				410B33B0258344B8B76731C1,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -368,6 +869,11 @@
 			isa = PBXTargetDependency;
 			target = F6C9D572992B996E2C9BA459;
 			targetProxy = 1241936D4DD3AAD68FE7BFBD;
+		};
+		52B5B82B51C064A0A56793FF /* dependency widgets */ = {
+			isa = PBXTargetDependency;
+			target = 72284A6FECFEC924152D7F89;
+			targetProxy = D15644BE765E56630028DEF2;
 		};
 /* End PBXTargetDependency section */
 
@@ -423,7 +929,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Center the map on you to show nearby buses and trains.";
+				INFOPLIST_FILE = RTDLiveMap/Info.plist;
 				ENABLE_PREVIEWS = YES;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				OTHER_LDFLAGS = "$(inherited) -lz";
@@ -445,7 +951,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Center the map on you to show nearby buses and trains.";
+				INFOPLIST_FILE = RTDLiveMap/Info.plist;
 				ENABLE_PREVIEWS = YES;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				OTHER_LDFLAGS = "$(inherited) -lz";
@@ -482,6 +988,46 @@
 			};
 			name = Release;
 		};
+		25BD1C59353AB9A9D5A7BF56 /* RTDLiveMapWidgets Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = RTDLiveMapWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "RTD Live Map";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chrisfnicholson.RTDLiveMap.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+			};
+			name = Debug;
+		};
+		0F8C83647A49F06F82DB8F7A /* RTDLiveMapWidgets Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = RTDLiveMapWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "RTD Live Map";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chrisfnicholson.RTDLiveMap.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -508,6 +1054,15 @@
 			buildConfigurations = (
 				68CE2784067E112B0A7B3FD6,
 				676CDDE8AB8B4EB556A4371B,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9DB01B2F9A72E30CF017FA28 /* config RTDLiveMapWidgets */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				25BD1C59353AB9A9D5A7BF56,
+				0F8C83647A49F06F82DB8F7A,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

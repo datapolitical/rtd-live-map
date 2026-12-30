@@ -100,6 +100,10 @@ struct Arrival: Identifiable, Equatable {
     var stopId: String = ""
     var latitude: Double?
     var longitude: Double?
+    // The timetable's own time and the feed's status word for this stop, kept apart from `time`, which is the
+    // prediction when there is one. Rides and alerts compare the two.
+    var scheduled: TimeInterval?
+    var status: String = ""
 }
 
 enum Frame {

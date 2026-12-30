@@ -39,6 +39,11 @@ final class LiveModel: ObservableObject {
     @Published var filter: String?
     var selection: String? { state.vehicle }
     var selected: Vehicle? { selection.flatMap { fleet?.vehicles[$0] } }
+    // A vehicle a Live Activity follows: its trip keeps being requested while nothing else is selected.
+    var pinnedVehicle: String? {
+        didSet { if pinnedVehicle != oldValue { requestStopsIfNeeded() } }
+    }
+    private var requested: Vehicle? { selected ?? pinnedVehicle.flatMap { fleet?.vehicles[$0] } }
     var visible: [Vehicle] {
         guard let fleet else { return [] }
         return fleet.inService.filter { filter == nil || $0.line == filter }
@@ -198,7 +203,7 @@ final class LiveModel: ObservableObject {
                     case .tick:
                         self.lastFrame = Date() // Does not make any position more recent.
                     case .trip(let trip, let arrivals):
-                        if trip == self.lastTrip, trip == self.selected?.tripToRequest {
+                        if trip == self.lastTrip, trip == self.requested?.tripToRequest {
                             self.stops = arrivals.map(Stops.ready) ?? .unavailable
                             self.state.dropStop(ifMissingFrom: (arrivals ?? []).upcoming(at: self.now).map(\.id))
                         }
@@ -298,7 +303,7 @@ final class LiveModel: ObservableObject {
     func backToBus() { state.backToBus() }
 
     private func requestStopsIfNeeded() {
-        let wanted = selected?.tripToRequest
+        let wanted = requested?.tripToRequest
         if link == .example {
             #if DEBUG
             stops = wanted == nil ? .none : .ready(SampleFleet.stops(now: now))

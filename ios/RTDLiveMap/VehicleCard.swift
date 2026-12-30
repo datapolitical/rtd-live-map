@@ -29,6 +29,7 @@ struct VehicleCard: View {
     let pickStop: (Int) -> Void
     let backToBus: () -> Void
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.rides) private var rides
 
     private var destination: String {
         if !item.destination.isEmpty { return item.destination }
@@ -70,6 +71,7 @@ struct VehicleCard: View {
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let rides { RideActionsRow(hub: rides, item: item, route: route) }
         }
     }
 

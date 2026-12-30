@@ -1,0 +1,193 @@
+import SwiftUI
+import UIKit
+
+// The whole rides layer, added to the map screen with one modifier: a small button, the banners, the sheet,
+// and the link a Live Activity opens. Nothing here changes how the map or the vehicle card work.
+struct RidesLayer: ViewModifier {
+    @ObservedObject var hub: RidesHub
+    let model: LiveModel
+    @Binding var command: MapCommand?
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.rides, hub)
+            .overlay(alignment: .topTrailing) {
+                Button { hub.present(nil) } label: {
+                    Image(systemName: "list.bullet.rectangle").font(.headline)
+                        .frame(width: 46, height: 46)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .accessibilityLabel("Rides and trip settings")
+                .padding(.top, 64).padding(.trailing, 14)
+            }
+            .overlay(alignment: .top) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let suggestion = hub.suggestion { SuggestionBanner(hub: hub, suggestion: suggestion) }
+                    if let banner = hub.banner { TripBannerView(hub: hub, banner: banner) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 14).padding(.trailing, 68).padding(.top, 64)
+            }
+            .task { hub.attach(model: model, command: { value in command = value }) }
+            .onChange(of: phase, initial: true) { _, next in hub.setActive(next == .active) }
+            .onOpenURL { hub.open($0) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                hub.protectedDataAvailable()
+            }
+            .sheet(isPresented: $hub.showRides) { RidesRoot(hub: hub, model: model) }
+            .confirmationDialog("Keep this ride on your iPhone?", isPresented: $hub.askKeep, titleVisibility: .visible) {
+                Button("Keep my rides on this iPhone") { hub.answerKeep(true) }
+                Button("Not now", role: .cancel) { hub.answerKeep(false) }
+            } message: {
+                Text("Rides stay on this iPhone only. You can see, change and delete them under Rides. Nothing is sent anywhere.")
+            }
+    }
+}
+
+private func badgeRoute(_ trip: LearnedTrip) -> Route {
+    Route(label: trip.routeLabel, name: "", isRail: false, colorKey: trip.colorKey)
+}
+
+struct SuggestionBanner: View {
+    @ObservedObject var hub: RidesHub
+    let suggestion: RideSuggestion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Are you on \(suggestion.label)?").font(.subheadline.weight(.semibold))
+            Text("Your iPhone has moved along with it for a couple of minutes. Nothing is saved unless you say yes.")
+                .font(.footnote).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button("Yes, I'm on it") { hub.confirmSuggestion() }.buttonStyle(.borderedProminent)
+                Button("Not now") { hub.dismissSuggestion() }.buttonStyle(.bordered)
+            }
+            .frame(minHeight: 44)
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+struct TripBannerView: View {
+    @ObservedObject var hub: RidesHub
+    let banner: TripBanner
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch banner {
+            case .open(let candidate, let next):
+                header(candidate, title: "Your usual \(Denver.clock(minutes: candidate.trip.minuteOfDay))")
+                Text(candidate.why).font(.footnote).foregroundStyle(.secondary)
+                if let next { Text(next).font(.footnote.weight(.semibold)) }
+                HStack(spacing: 8) {
+                    Button("Not today") { hub.notToday(candidate) }.buttonStyle(.bordered)
+                    Button("Choose another trip") { hub.present(.trips) }.buttonStyle(.bordered)
+                    Menu {
+                        Button("Stop suggesting this trip", role: .destructive) { hub.stopSuggesting(candidate) }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("More")
+                }
+                .font(.footnote)
+                .frame(minHeight: 44)
+            case .offer(let first, let second):
+                HStack {
+                    Text("Are you taking one of these?").font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 0)
+                    Button { hub.closeBanner() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                        .accessibilityLabel("Close")
+                }
+                option(first)
+                option(second)
+                Button("Choose another trip") { hub.present(.trips) }.buttonStyle(.bordered).font(.footnote)
+                    .frame(minHeight: 44)
+            }
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func header(_ candidate: Candidate, title: String) -> some View {
+        HStack(spacing: 10) {
+            RouteBadge(route: badgeRoute(candidate.trip))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(candidate.trip.stopName).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button { hub.closeBanner() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .accessibilityLabel("Close")
+        }
+    }
+
+    private func option(_ candidate: Candidate) -> some View {
+        HStack(spacing: 10) {
+            RouteBadge(route: badgeRoute(candidate.trip))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(Denver.clock(minutes: candidate.trip.minuteOfDay)) · \(candidate.trip.stopName)")
+                    .font(.footnote.weight(.semibold)).lineLimit(2)
+                Text(candidate.why).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            }
+            Spacer(minLength: 0)
+            Button("Open") { hub.openTrip(candidate) }.buttonStyle(.bordered).font(.footnote)
+            Menu {
+                Button("Not today") { hub.notToday(candidate) }
+                Button("Stop suggesting this trip", role: .destructive) { hub.stopSuggesting(candidate) }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("More")
+        }
+    }
+}
+
+// The two buttons on the vehicle's card, and the rider's past rides on that vehicle.
+struct RideActionsRow: View {
+    @ObservedObject var hub: RidesHub
+    let item: Vehicle
+    let route: Route
+
+    private var following: Bool {
+        hub.activities.followed.map { $0.vehicleId == item.id } ?? false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            HStack(spacing: 10) {
+                Button { hub.markOnBus(item, route: route) } label: {
+                    Label(route.isRail ? "I'm on this train" : "I'm on this bus", systemImage: "person.fill.checkmark")
+                        .lineLimit(2).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                Button {
+                    if following { hub.stopFollowing() } else { hub.follow(item, route: route) }
+                } label: {
+                    Label(following ? "Stop following" : "Follow on Lock Screen",
+                          systemImage: following ? "xmark.circle" : "lock.iphone")
+                        .lineLimit(2).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+            }
+            .font(.subheadline)
+            if let notice = hub.notice {
+                Text(notice).font(.footnote).foregroundStyle(.secondary)
+            }
+            pastRides
+        }
+    }
+
+    @ViewBuilder private var pastRides: some View {
+        let past = hub.settings.keepRides ? hub.ridesOn(item.id) : []
+        if let last = past.last {
+            Button { hub.present(.day(Denver.key(last.boardedAt))) } label: {
+                Text("You have ridden \(item.id) \(past.count == 1 ? "once" : "\(past.count) times"), last on \(DayTitle.text(forKey: Denver.key(last.boardedAt)))")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    .frame(minHeight: 32, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}

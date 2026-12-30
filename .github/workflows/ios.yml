@@ -37,7 +37,7 @@ jobs:
 
   # A device build can run even when the simulator pool is busy. Signing stays local.
   iphone-package:
-    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'ios/live-map' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'ios/live-map' || github.head_ref == 'ios/my-rides') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
@@ -57,12 +57,25 @@ jobs:
           xcrun lipo "$app/RTDLiveMap" -verify_arch arm64
           test ! -e "$app/embedded.mobileprovision"
 
+          # The Live Activity extension must be inside the app, under the app's own bundle id, with the right
+          # extension point and no provisioning profile of its own.
+          appex="$app/PlugIns/RTDLiveMapWidgets.appex"
+          test -d "$appex"
+          app_id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+          appex_id=$(plutil -extract CFBundleIdentifier raw "$appex/Info.plist")
+          case "$appex_id" in "$app_id".*) ;; *) echo "extension id $appex_id is not under $app_id"; exit 1;; esac
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$appex/Info.plist")" = com.apple.widgetkit-extension
+          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          test "$(plutil -extract CFBundleVersion raw "$appex/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$app/Info.plist")"
+          test ! -e "$appex/embedded.mobileprovision"
+
           cd "$work"
           mkdir Payload
           ditto "$app" Payload/RTDLiveMap.app
           ipa=RTDLiveMap-unsigned.ipa
           /usr/bin/zip -qry "$ipa" Payload
           unzip -tq "$ipa"
+          unzip -l "$ipa" | grep -q "Payload/RTDLiveMap.app/PlugIns/RTDLiveMapWidgets.appex/Info.plist"
           shasum -a 256 "$ipa" >> "$GITHUB_STEP_SUMMARY"
           echo "ipa=$work/$ipa" >> "$GITHUB_OUTPUT"
 
