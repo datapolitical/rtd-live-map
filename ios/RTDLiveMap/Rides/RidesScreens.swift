@@ -40,6 +40,7 @@ struct RidesRoot: View {
                 case .trips: TripsScreen(hub: hub)
                 case .settings: RidesSettingsScreen(hub: hub)
                 case .diagnostics: DiagnosticsScreen(hub: hub, model: model)
+                case .importFile: ImportScreen(hub: hub)
                 }
             }
         }
@@ -163,28 +164,21 @@ struct DayScreen: View {
 struct RideRow: View {
     let ride: Ride
 
+    // A ride brought in from a MyRide file can lack a vehicle, a direction, a destination or a stop. Every line below
+    // reads well without them (see Ride.badgeLabel, stopWords and detailWords).
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            RouteBadge(route: Route(label: ride.routeLabel.isEmpty ? "?" : ride.routeLabel, name: "", isRail: false, colorKey: ride.colorKey),
+            RouteBadge(route: Route(label: ride.badgeLabel, name: "", isRail: ride.isTrainTap, colorKey: ride.colorKey),
                        guess: ride.routeGuessed)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Denver.clock(ride.boardedAt) + (ride.destination.isEmpty ? "" : " · " + ride.destination))
                     .font(.headline).lineLimit(2)
-                Text(stopLine).font(.subheadline).foregroundStyle(.secondary)
-                Text("Vehicle \(ride.vehicle)" + (ride.direction.isEmpty ? "" : " · " + ride.direction))
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text(ride.stopWords).font(.subheadline).foregroundStyle(.secondary)
+                Text(ride.detailWords).font(.footnote).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-    }
-
-    private var stopLine: String {
-        guard let stop = ride.boardingStop else { return "Boarding stop not worked out" }
-        var text = "Boarded at " + stop.name
-        if stop.inferred { text += " (worked out from the bus's position)" }
-        if let leaving = ride.leavingStop { text += " · left at " + leaving.name + (leaving.inferred ? " (worked out)" : "") }
-        return text
     }
 }
 
@@ -243,11 +237,7 @@ struct EditRideScreen: View {
         }
     }
 
-    private var originText: String {
-        guard let ride else { return "" }
-        let how = ride.origin == .suggestionConfirmed ? "after the app asked" : "by you"
-        return "Vehicle \(ride.vehicle) · marked \(how)"
-    }
+    private var originText: String { ride?.originWords ?? "" }
 
     private func save() {
         guard var edited = ride else { return }

@@ -4,7 +4,7 @@ import Combine
 import CoreLocation
 
 enum RidesPage: Hashable {
-    case calendar, stats, settings, diagnostics, trips
+    case calendar, stats, settings, diagnostics, trips, importFile
     case day(String)
     case edit(UUID)
 }
@@ -53,6 +53,8 @@ final class RidesHub: ObservableObject {
     @Published private(set) var suggestion: RideSuggestion?
     @Published private(set) var notice: String?
     @Published var askKeep = false
+    @Published var importState = ImportState.idle       // the MyRide file the rider is looking at (RidesImportScreens)
+    var stopList: () async -> StopsFile? = { nil }      // the app's stop list, for naming the stops in a MyRide file
 
     let store: RideStore
     let activities = RideActivities()

@@ -7,6 +7,7 @@ import UIKit
 struct RidesLayer: ViewModifier {
     @ObservedObject var hub: RidesHub
     let model: LiveModel
+    let site: SiteData      // the app's stop list, for naming the stops in a MyRide file
     let pick: (String) -> Void
     @Binding var command: MapCommand?
     @Environment(\.scenePhase) private var phase
@@ -14,12 +15,19 @@ struct RidesLayer: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.rides, hub)
-            .task { hub.attach(model: model, command: { value in command = value }, pick: pick) }
+            .task {
+                hub.stopList = { await site.loadStops() }
+                hub.attach(model: model, command: { value in command = value }, pick: pick)
+            }
             .onChange(of: phase, initial: true) { _, next in
                 hub.setActive(next == .active)
                 if next == .background { hub.appWentToBackground() }
             }
-            .onOpenURL { hub.open($0) }
+            .onOpenURL { url in
+                // A file sent to this app from another app's share sheet (a MyRide ride list) is read on this iPhone;
+                // any other link is one a Live Activity opens.
+                if url.isFileURL { hub.receiveFile(url, fromAnotherApp: true) } else { hub.open(url) }
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 hub.protectedDataAvailable()
             }

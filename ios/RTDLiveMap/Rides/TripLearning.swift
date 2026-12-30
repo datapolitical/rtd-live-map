@@ -53,7 +53,9 @@ enum TripLearning {
     static func learn(from rides: [Ride], now: Date, calendar: ServiceCalendar = ServiceCalendar()) -> [LearnedTrip] {
         struct Sample { let day: String; let minute: Int; let date: Date; let ride: Ride }
         var groups = [String: [Sample]]()
-        for ride in rides where ride.resolved && ride.boardedAt <= now {
+        // Rides brought in from a MyRide file are history: they never teach the app a usual trip (and so never
+        // reach the alerts or the prediction, which read only learned trips).
+        for ride in rides where ride.origin != .imported && ride.resolved && ride.boardedAt <= now {
             guard let stop = ride.boardingStop else { continue }
             let service = calendar.serviceDay(on: ride.boardedAt)
             let key = "\(ride.route)|\(ride.direction)|\(stop.key)|\(service.rawValue)"

@@ -230,6 +230,14 @@
 			isa = PBXBuildFile;
 			fileRef = 1FEFA8412594781963073FBE;
 		};
+		4A32247CEB96D103F1093FAF /* MyRideImport.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = B4783462904A7DD8AF360B00;
+		};
+		62ED9E1EAF7A00DE207A510B /* RidesImportScreens.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 434A3A59FEB25FBCC1D53FCF;
+		};
 		3DB55F1E2E8EF5943ADD9C3C /* StopInference.swift in app */ = {
 			isa = PBXBuildFile;
 			fileRef = E97D6D3FDD7758A4E975E989;
@@ -265,6 +273,10 @@
 		B8F2FDABD4433EA74DFF6180 /* RideLogicTests.swift in tests */ = {
 			isa = PBXBuildFile;
 			fileRef = E3B38EE27F96E77B33FE4E29;
+		};
+		C5A21A78CBA6CA419B45A064 /* MyRideImportTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = E9E9F4D113A9A8DEEA095F33;
 		};
 		B1FDA6B17E464D974723AE26 /* RideMatcherTests.swift in tests */ = {
 			isa = PBXBuildFile;
@@ -720,6 +732,18 @@
 			path = RidesSettingsScreens.swift;
 			sourceTree = "<group>";
 		};
+		B4783462904A7DD8AF360B00 /* MyRideImport.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MyRideImport.swift;
+			sourceTree = "<group>";
+		};
+		434A3A59FEB25FBCC1D53FCF /* RidesImportScreens.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RidesImportScreens.swift;
+			sourceTree = "<group>";
+		};
 		E97D6D3FDD7758A4E975E989 /* StopInference.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -772,6 +796,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = RideLogicTests.swift;
+			sourceTree = "<group>";
+		};
+		E9E9F4D113A9A8DEEA095F33 /* MyRideImportTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MyRideImportTests.swift;
 			sourceTree = "<group>";
 		};
 		D06963CCE132A26AE00DBBBD /* RideMatcherTests.swift */ = {
@@ -930,6 +960,7 @@
 				57CAA3480FF4C154091F76E8,
 				6D1F34267B987EED134636B1,
 				E3B38EE27F96E77B33FE4E29,
+				E9E9F4D113A9A8DEEA095F33,
 				D06963CCE132A26AE00DBBBD,
 				206F27CEAC9F2EFD28B7775B,
 				CC2CB6C2B08BCF28608B4530,
@@ -985,6 +1016,8 @@
 				4CE6B4BADF4A779EAF66CAAC,
 				345575588A51F7CB72AE64F9,
 				1FEFA8412594781963073FBE,
+				B4783462904A7DD8AF360B00,
+				434A3A59FEB25FBCC1D53FCF,
 				E97D6D3FDD7758A4E975E989,
 				B7CA1FCFBE41F92C1103DE40,
 				06DBB576BCE0122F528B530D,
@@ -1197,6 +1230,8 @@
 				92BF80C10665DB2E6445D64C,
 				9F5F4F1ADE48C0E4AF4C8546,
 				02EAB9B4F52CB59B767C1A80,
+				4A32247CEB96D103F1093FAF,
+				62ED9E1EAF7A00DE207A510B,
 				3DB55F1E2E8EF5943ADD9C3C,
 				798DD19542B34A88B7EBBE83,
 				661BD8E7A75833352343979B,
@@ -1218,6 +1253,7 @@
 				DC2CAF7402806F695F34D06C,
 				A44ABE4DF73F5AA039047F04,
 				B8F2FDABD4433EA74DFF6180,
+				C5A21A78CBA6CA419B45A064,
 				B1FDA6B17E464D974723AE26,
 				11576AB9AF815DC85F243441,
 				7494702EBDE9A20EE88ABD5D,

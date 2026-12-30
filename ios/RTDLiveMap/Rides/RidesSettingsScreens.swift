@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 
 // MARK: Usual trips
@@ -75,6 +76,8 @@ struct RidesSettingsScreen: View {
     @ObservedObject var hub: RidesHub
     @State private var notifications = UNAuthorizationStatus.notDetermined
     @State private var confirmErase = false
+    @State private var choosing = false
+    @State private var confirmRemove = false
 
     private func clockBinding(_ keyPath: WritableKeyPath<AlertSettings, Int>) -> Binding<Date> {
         Binding(get: { Denver.date(on: Date(), minuteOfDay: hub.settings[keyPath: keyPath]) },
@@ -94,6 +97,16 @@ struct RidesSettingsScreen: View {
                 Text("Rides")
             } footer: {
                 Text("Off until you turn it on. Rides are stored only on this iPhone, with the strongest file protection iOS offers, and left out of backups. They are never sent anywhere.")
+            }
+
+            Section {
+                Button("Import MyRide rides") { choosing = true }
+                Button("Remove imported rides", role: .destructive) { confirmRemove = true }
+                    .disabled(hub.store.book.importedCount == 0)
+            } header: {
+                Text("MyRide rides")
+            } footer: {
+                Text(ImportWords.settingsFooter(imported: hub.store.book.importedCount))
             }
 
             Section {
@@ -138,6 +151,18 @@ struct RidesSettingsScreen: View {
         .confirmationDialog("Delete everything the app kept about your rides?", isPresented: $confirmErase, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { hub.eraseEverything() }
             Button("Cancel", role: .cancel) {}
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.commaSeparatedText, .plainText, .data]) { result in
+            switch result {
+            case .success(let url): hub.receiveFile(url, fromAnotherApp: false)
+            case .failure: hub.importFailed()
+            }
+        }
+        .confirmationDialog("Remove the imported rides?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove \(ImportWords.rides(hub.store.book.importedCount))", role: .destructive) { hub.removeImported() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Only rides that came from a MyRide file are removed. Rides you recorded in this app stay. This cannot be undone.")
         }
     }
 
