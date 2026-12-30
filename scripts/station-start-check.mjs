@@ -80,5 +80,5 @@ for (const [width, scheme] of [[375, "dark"], [402, "dark"], [402, "light"], [43
   await context.close();
 }
 await browser.close();
-if (failed) process.exit(1);
-console.log("station-start-check: ok");
+console.log(failed ? "station-start-check: FAILED" : "station-start-check: ok");
+process.exit(failed ? 1 : 0); // the scripted socket would otherwise keep the process alive
