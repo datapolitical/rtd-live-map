@@ -127,7 +127,7 @@ struct VehicleCard: View {
                     .frame(minHeight: 44)
                 }
                 // Side by side where they fit (a wide phone gets one line, the smallest two), so the card stays short.
-                FlowLayout(spacing: 16) {
+                FlowLayout(spacing: 16, rowSpacing: 0) {
                     if picked != nil {
                         Button(action: backToBus) {
                             Label("Back to bus", systemImage: "bus").fontWeight(.semibold).frame(minHeight: 44)

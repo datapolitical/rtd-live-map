@@ -224,6 +224,7 @@ private struct GridHeightKey: PreferenceKey {
 // box around a short list is only as tall as its rows.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
+    var rowSpacing: CGFloat?        // between lines; the same as spacing when not given
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         place(subviews, width: proposal.width ?? .infinity).size
@@ -243,7 +244,7 @@ struct FlowLayout: Layout {
             let size = view.sizeThatFits(.unspecified)
             if x > 0, x + size.width > width {
                 x = 0
-                y += rowHeight + spacing
+                y += rowHeight + (rowSpacing ?? spacing)
                 rowHeight = 0
             }
             origins.append(CGPoint(x: x, y: y))
