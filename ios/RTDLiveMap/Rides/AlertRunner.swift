@@ -20,7 +20,7 @@ enum TripCheck {
     struct Match: Equatable {
         var trip: LearnedTrip
         var expected: Date
-        var departure: Departure
+        var departure: TripDeparture
         var observation: StopObservation
     }
 

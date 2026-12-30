@@ -48,7 +48,8 @@ struct StopChoice: AppEntity {
     var routes: String
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(name)", subtitle: routes.isEmpty ? nil : "Routes \(routes)")
+        if routes.isEmpty { return DisplayRepresentation(title: "\(name)") }
+        return DisplayRepresentation(title: "\(name)", subtitle: "Routes \(routes)")
     }
 
     init(_ place: StopPlace) {

@@ -16,15 +16,15 @@ final class AlertDecisionTests: XCTestCase {
 
     private func at(_ hour: Int, _ minute: Int) -> Date { Made.denver(2026, 12, 30, hour, minute) }
 
-    private func departure(_ id: String, scheduled: Date?, predicted: Date?, route: String = "15", canceled: Bool = false) -> Departure {
-        Departure(tripId: id, route: route, scheduled: scheduled, predicted: predicted, canceled: canceled)
+    private func departure(_ id: String, scheduled: Date?, predicted: Date?, route: String = "15", canceled: Bool = false) -> TripDeparture {
+        TripDeparture(tripId: id, route: route, scheduled: scheduled, predicted: predicted, canceled: canceled)
     }
 
-    private func observation(_ departures: [Departure], age: TimeInterval = 20) -> StopObservation {
+    private func observation(_ departures: [TripDeparture], age: TimeInterval = 20) -> StopObservation {
         StopObservation(stopKey: "id:S6", departures: departures, observedAt: now.addingTimeInterval(-age))
     }
 
-    private func input(_ departures: [Departure]?, age: TimeInterval = 20, tracked: String? = nil) -> AlertInput {
+    private func input(_ departures: [TripDeparture]?, age: TimeInterval = 20, tracked: String? = nil) -> AlertInput {
         var settings = AlertSettings()
         settings.notifications = true
         return AlertInput(trip: trip(), expected: expected, trackedTripId: tracked,

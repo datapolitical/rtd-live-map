@@ -16,7 +16,7 @@ struct AlertSettings: Codable, Equatable {
 }
 
 // One trip's departure from the boarding stop, as the live feed and the schedule give it.
-struct Departure: Equatable {
+struct TripDeparture: Equatable {
     var tripId: String
     var route: String
     var scheduled: Date?
@@ -27,7 +27,7 @@ struct Departure: Equatable {
 // What the relay said about one stop, and how old that was.
 struct StopObservation: Equatable {
     var stopKey: String
-    var departures: [Departure]
+    var departures: [TripDeparture]
     var observedAt: Date                // the relay's own clock for this answer
 
     static let freshSeconds: TimeInterval = 120   // the same two minutes the map uses for an old position
@@ -73,7 +73,7 @@ struct AlertInput {
 
 struct AlertResult: Equatable {
     var decision: AlertDecision
-    var matched: Departure?             // the departure taken to be the rider's, so the caller can remember its trip
+    var matched: TripDeparture?             // the departure taken to be the rider's, so the caller can remember its trip
 }
 
 enum AlertEngine {
@@ -91,7 +91,7 @@ enum AlertEngine {
     }
 
     static func decide(_ input: AlertInput) -> AlertResult {
-        func hold(_ reason: HoldReason, _ matched: Departure? = nil) -> AlertResult {
+        func hold(_ reason: HoldReason, _ matched: TripDeparture? = nil) -> AlertResult {
             AlertResult(decision: .hold(reason), matched: matched)
         }
         let settings = input.settings
@@ -105,7 +105,7 @@ enum AlertEngine {
         guard observation.isFresh(at: input.now) else { return hold(.staleData) }
 
         let departures = observation.departures
-        var matched: Departure?
+        var matched: TripDeparture?
         if let tracked = input.trackedTripId { matched = departures.first { $0.tripId == tracked } }
         if matched == nil { matched = match(departures, trip: input.trip, expected: input.expected) }
         guard let found = matched else { return hold(.noMatchingDeparture) }
@@ -145,8 +145,8 @@ enum AlertEngine {
     }
 
     // The departure on the trip's route closest to the usual time, in the window where it could be the one.
-    static func match(_ departures: [Departure], trip: LearnedTrip, expected: Date) -> Departure? {
-        var best: (Departure, Double)?
+    static func match(_ departures: [TripDeparture], trip: LearnedTrip, expected: Date) -> TripDeparture? {
+        var best: (TripDeparture, Double)?
         for departure in departures where departure.route == trip.route && !departure.canceled {
             let hasSchedule = departure.scheduled != nil
             guard let reference = departure.scheduled ?? departure.predicted else { continue }
@@ -158,14 +158,14 @@ enum AlertEngine {
         return best?.0
     }
 
-    private static func nextBest(_ departures: [Departure], after gone: Departure, trip: LearnedTrip, now: Date) -> Departure? {
+    private static func nextBest(_ departures: [TripDeparture], after gone: TripDeparture, trip: LearnedTrip, now: Date) -> TripDeparture? {
         departures.filter {
             $0.route == trip.route && $0.tripId != gone.tripId && !$0.canceled && ($0.predicted ?? .distantPast) > now
         }.min { ($0.predicted ?? .distantFuture) < ($1.predicted ?? .distantFuture) }
     }
 
-    private static func alternative(_ departures: [Departure], than found: Departure, predicted: Date,
-                                    trip: LearnedTrip, now: Date) -> Departure? {
+    private static func alternative(_ departures: [TripDeparture], than found: TripDeparture, predicted: Date,
+                                    trip: LearnedTrip, now: Date) -> TripDeparture? {
         departures.filter { other in
             guard other.route == trip.route, other.tripId != found.tripId, !other.canceled,
                   let time = other.predicted else { return false }

@@ -39,15 +39,15 @@ enum CardFeed {
     // The answer for one place that may have several stop ids. The observation is only as new as the older of the
     // relay's answer and RTD's own feed, so an old feed makes the whole observation stale.
     static func observation(stopKey: String, stopIds: [String], answer: Answer) -> StopObservation {
-        var departures = [Departure]()
+        var departures = [TripDeparture]()
         for id in stopIds {
             guard let stop = answer.stops[id] else { continue }
             for time in stop.times {
-                departures.append(Departure(tripId: time.trip, route: time.route, scheduled: nil,
+                departures.append(TripDeparture(tripId: time.trip, route: time.route, scheduled: nil,
                                             predicted: Date(timeIntervalSince1970: time.seconds), canceled: false))
             }
             for trip in stop.skipped where !departures.contains(where: { $0.tripId == trip }) {
-                departures.append(Departure(tripId: trip, route: "", scheduled: nil, predicted: nil, canceled: true))
+                departures.append(TripDeparture(tripId: trip, route: "", scheduled: nil, predicted: nil, canceled: true))
             }
         }
         let observed = min(answer.at, answer.feed ?? answer.at)

@@ -156,7 +156,7 @@ final class TripCheckTests: XCTestCase {
     private func observation(late minutes: Double, at: Date? = nil) -> StopObservation {
         let expected = Denver.date(on: now, minuteOfDay: usual)
         return StopObservation(stopKey: "id:S6", departures: [
-            Departure(tripId: "T9", route: "15", scheduled: expected, predicted: expected.addingTimeInterval(minutes * 60), canceled: false)
+            TripDeparture(tripId: "T9", route: "15", scheduled: expected, predicted: expected.addingTimeInterval(minutes * 60), canceled: false)
         ], observedAt: at ?? now.addingTimeInterval(-20))
     }
 
