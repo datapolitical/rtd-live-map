@@ -29,6 +29,7 @@ private struct HubBox: View {
     @ObservedObject var browse: BrowseModel
     @ObservedObject var live: LiveModel
     let section: StripSection
+    @State private var gridHeight: CGFloat = 0
 
     private var hub: Hub { section.hub }
     private var count: Int { section.vehicles.count }
@@ -79,12 +80,15 @@ private struct HubBox: View {
             .accessibilityLabel("\(hub.name), \(count) vehicles")
             .accessibilityHint(section.open ? "Fold the vehicles back" : "Show every vehicle here")
             if section.open {
-                // Only as tall as the badges need; a long list scrolls.
-                ViewThatFits(in: .vertical) {
+                // Only as tall as the badges need (measured, then capped); a long list scrolls.
+                ScrollView {
                     vehicleGrid
-                    ScrollView { vehicleGrid }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(GeometryReader { Color.clear.preference(key: GridHeightKey.self, value: $0.size.height) })
                 }
-                .frame(maxHeight: 150)
+                .onPreferenceChange(GridHeightKey.self) { gridHeight = $0 }
+                .frame(height: min(max(gridHeight, 44), 150))
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 4)
@@ -209,6 +213,11 @@ struct DepartureCard: View {
             }
         }
     }
+}
+
+private struct GridHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 // Left to right, onto a new line when the next one does not fit. Unlike a lazy grid it reports the height it needs, so a
