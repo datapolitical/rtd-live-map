@@ -96,8 +96,9 @@ struct RideLockScreenView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(info.destination.isEmpty ? "Route \(info.routeLabel)" : info.destination)
                         .font(.headline).lineLimit(1)
-                    Text(RideInfo.subtitle(info, state)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                    Text(RideInfo.subtitle(info, state)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 RideCountdown(display: display, now: now)
