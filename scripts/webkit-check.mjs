@@ -23,7 +23,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { webkit } from "playwright";
 import { decideNoData, fetchControl } from "./live-control.mjs";
-import { lineStops, openRows, useFixedFeed } from "./test-feed.mjs";
+import { lineStops, openBoxes, openRows, useFixedFeed } from "./test-feed.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) {
@@ -71,6 +71,11 @@ async function spacingCheck(width) {
     await page.goto(url, { waitUntil: "commit" });
     await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
     await page.evaluate(() => window.__leafletMap.setView([39.7455, -104.9925], 15, { animate: false }));
+    // The page opens on the slim line of names; a tap on each opens its box.
+    await page.waitForFunction(() => document.querySelectorAll(".map-hub-fold").length === 2, null, { timeout: 10_000 }).catch(() => {});
+    const onLoad = await stationLine(page);
+    if (onLoad.folds.length !== 2 || !slim(onLoad)) fail(`on load the stations are not one slim line of two buttons ${JSON.stringify(onLoad)}`);
+    await openBoxes(page);
     await page.waitForFunction(() => document.querySelector(".map-hub-slot-union") && document.querySelector(".map-hub-slot-civic"), null, { timeout: 10_000 }).catch(() => {});
     await page.waitForTimeout(600);
     spacing = await page.evaluate(() => {
