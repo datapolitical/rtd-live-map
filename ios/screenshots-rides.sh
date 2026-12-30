@@ -49,9 +49,13 @@ for mode in light dark; do
   # Bringing in a ride list: what the file holds before anything is added, and a day of imported rides.
   shoot 5b-import-preview "$mode" 4 -SampleScreen import
   shoot 5c-import-day "$mode" 4 -SampleScreen importday
-  # The Import rides section in Rides settings (with rides imported), and the file format sheet.
+  # The Import ride history section in Rides settings (with rides imported), and the file format sheet.
   shoot 5d-import-settings "$mode" 4 -SampleScreen importsettings
   shoot 5e-import-format "$mode" 4 -SampleScreen importformat
+  # The same section at a large text size, to see the label and the info button still fit.
+  xcrun simctl ui "$udid" content_size accessibility-large
+  shoot 5f-import-settings-large "$mode" 4 -SampleScreen importsettings
+  xcrun simctl ui "$udid" content_size large
   # The map opening on a likely trip, and a vehicle's card with its ride row.
   shoot 6-predicted-trip "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides
   shoot 7-vehicle-card "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides -SampleSelect 6142 -SampleCardOpen

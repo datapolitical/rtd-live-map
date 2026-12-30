@@ -104,6 +104,7 @@ struct RidesSettingsScreen: View {
                 HStack(spacing: 0) {
                     Button { choosing = true } label: {
                         Text(ImportWords.sectionTitle)
+                            .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }

@@ -861,6 +861,9 @@ final class GenericRideFileTests: XCTestCase {
             XCTAssertFalse(everything.contains(optional), optional)
         }
         XCTAssertEqual(ImportWords.infoButtonLabel, "File format")
+        XCTAssertEqual(ImportWords.sectionTitle, "Import ride history")
+        XCTAssertTrue(ImportWords.idle.contains("\u{201C}Import ride history\u{201D}"))
+        XCTAssertEqual(ImportWords.removeTitle, "Remove imported rides")
     }
 
     func testNoWordOnAnyImportScreenNamesAToolOrAWebPage() throws {

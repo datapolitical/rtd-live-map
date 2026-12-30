@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The screens for bringing in a ride list from a file, and what the hub does for them. The file comes from the system
-// file picker (Rides settings, "Import rides") or from another app's share sheet. It is read on this iPhone and nowhere
+// file picker (Rides settings, "Import ride history") or from another app's share sheet. It is read on this iPhone and nowhere
 // else: this code makes no request. Nothing is added until the rider has seen what is in the file
 // and tapped Add.
 

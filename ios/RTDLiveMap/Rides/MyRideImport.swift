@@ -465,10 +465,10 @@ enum ImportWords {
     }
 
     // The rest of the words on the import screens, kept here so the tests can read every one.
-    static let sectionTitle = "Import rides"
+    static let sectionTitle = "Import ride history"
     static let removeTitle = "Remove imported rides"
     static let infoButtonLabel = "File format"
-    static let idle = "No file is open. In Rides settings, tap \u{201C}Import rides\u{201D} and choose the file."
+    static let idle = "No file is open. In Rides settings, tap \u{201C}Import ride history\u{201D} and choose the file."
     static let reading = "Reading the file on this iPhone"
     static let readingFooter = "Nothing is sent anywhere."
     static let problemFooter = "The file is read on this iPhone and sent nowhere."
