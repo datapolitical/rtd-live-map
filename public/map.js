@@ -1227,7 +1227,13 @@ function scrollStopRowIntoView(seq) {
 // alone when the stop is already in plain view.
 const STOP_FOCUS_MIN_ZOOM = 15;
 let stopFlight = null; // the zoom of the flight to a stop that is under way
-map.on("moveend", () => { stopFlight = null; });
+map.on("moveend", () => {
+  stopFlight = null;
+  // A label moves only on "zoom" (or "viewreset"), and a flight fires "zoom" only for frames drawn at another zoom. One that
+  // lands in a single jump (the page was too busy to draw it, so it is already over at its first frame) fires none: the picked
+  // stop's dot arrives, its name stays where the stop was and ends up behind the card. Put it back with the stop.
+  tripStopLayer.eachLayer((layer) => layer.getTooltip?.()?.update());
+});
 function focusStopOnMap(stop) {
   if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
   const size = map.getSize();

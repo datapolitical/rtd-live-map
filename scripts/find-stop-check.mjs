@@ -186,11 +186,11 @@ async function fromBus(scheme, width) {
   await page.evaluate(() => { window.__leafletMap.on("movestart", () => { window.__moving = true; }).on("moveend", () => { window.__moving = false; }); });
   const pick = async (n) => { await row(n).tap(); await page.waitForFunction((n) => document.querySelector(".vehicle-card-stop-selected")?.dataset.stopSeq === String(n), n); };
   const arrived = () => page.waitForFunction(() => !window.__moving).catch(() => fail(tag("the map did not finish moving to the picked stop")));
-  const inView = async (what) => {
+  const inView = async (what, name = station.name) => {
     const label = await page.evaluate((name) => {
       const tip = [...document.querySelectorAll(".leaflet-tooltip")].find((t) => t.textContent.startsWith(name))?.getBoundingClientRect();
       return tip ? { top: tip.top, bottom: tip.bottom, card: document.getElementById("vehicle-card").getBoundingClientRect().top } : null;
-    }, station.name);
+    }, name);
     if (!label || label.top < 0 || label.bottom > label.card) fail(tag(`${what}: the picked stop is not in view above the card: ${JSON.stringify(label)}`));
   };
   await pick(3);
@@ -211,6 +211,20 @@ async function fromBus(scheme, width) {
   await pick(2);
   await arrived();
   await inView("picked again on the way to another");
+  // A page too busy to draw the flight gets to the stop in one jump: the stop's name has to go with it.
+  const stalled = async (n) => {
+    await page.evaluate((n) => {
+      document.querySelector(`#vehicle-card [data-stop-seq="${n}"]`).click();
+      for (const end = performance.now() + 900; performance.now() < end;); // the flight is 0.6 s: it is over before the next frame
+    }, n);
+    await page.waitForFunction((n) => document.querySelector(".vehicle-card-stop-selected")?.dataset.stopSeq === String(n), n);
+  };
+  await stalled(3);
+  await arrived();
+  await inView("picked on a page too busy to draw the flight", "The end");
+  await stalled(2);
+  await arrived();
+  await inView("picked again on a page too busy to draw the flight");
   await shot("4-bus-stop");
   await button.tap();
   await page.waitForFunction(() => document.querySelectorAll("#stop-card .dep-row").length > 0);
