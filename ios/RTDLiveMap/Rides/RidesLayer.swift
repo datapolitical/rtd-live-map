@@ -30,15 +30,15 @@ struct RidesLayer: ViewModifier {
     }
 }
 
-// The button that opens the rides screens, sized like the settings button beside it.
+// The button that opens the rides screens, drawn like the locate button beside it.
 struct RidesButton: View {
     @ObservedObject var hub: RidesHub
 
     var body: some View {
         Button { hub.present(nil) } label: {
             Image(systemName: "list.bullet.rectangle").font(.headline)
-                .frame(width: 48, height: 48)
-                .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                .frame(width: 46, height: 46)
+                .background(.regularMaterial, in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Rides and trip settings")

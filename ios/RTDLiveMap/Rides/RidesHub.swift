@@ -116,6 +116,12 @@ final class RidesHub: ObservableObject {
             self?.scheduleLoad()
         }
         if let followed = activities.followed, !followed.vehicleId.isEmpty { model.pinnedVehicle = followed.vehicleId }
+        // A store that is already loaded (the sample rides) has nothing to wait for.
+        if store.isReady {
+            relearn()
+            predicted = false
+            predictIfNeeded()
+        }
     }
 
     func setActive(_ on: Bool) {

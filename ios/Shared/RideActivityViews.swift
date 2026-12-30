@@ -57,12 +57,16 @@ struct RideCountdown: View {
             if let target = display.target, target > now {
                 Text(timerInterval: now...target, pauseTime: nil, countsDown: true, showsHours: false)
                     .monospacedDigit()
+                    .font(size)
+                    .lineLimit(1)
             } else {
-                Text(display.headline).minimumScaleFactor(0.6)
+                // Words ("Scheduled 2:10 AM", "Last known 2:02 AM", "Canceled") may take two lines.
+                Text(display.headline)
+                    .font(.title3.weight(.bold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
             }
         }
-        .font(size)
-        .lineLimit(1)
         .multilineTextAlignment(.trailing)
         .foregroundStyle(tint(display.tone))
     }
@@ -93,10 +97,11 @@ struct RideLockScreenView: View {
                     Text(info.destination.isEmpty ? "Route \(info.routeLabel)" : info.destination)
                         .font(.headline).lineLimit(1)
                     Text(RideInfo.subtitle(info, state)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 Spacer(minLength: 8)
                 RideCountdown(display: display, now: now)
-                    .frame(maxWidth: 140, alignment: .trailing)
+                    .frame(maxWidth: 130, alignment: .trailing)
             }
             HStack(spacing: 6) {
                 Text(display.status).font(.subheadline.weight(.semibold))

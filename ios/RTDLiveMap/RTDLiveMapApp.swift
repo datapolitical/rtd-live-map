@@ -155,6 +155,7 @@ struct MapScreen: View {
                     HStack(alignment: .top) {
                         FeedStatus(model: model)
                         Spacer(minLength: 4)
+                        RidesButton(hub: rides)
                         Button {
                             rides.touched()
                             locator.locate()
@@ -280,7 +281,6 @@ struct MapScreen: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Settings")
-                    RidesButton(hub: rides)
                 }
             }
         }

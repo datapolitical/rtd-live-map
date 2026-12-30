@@ -315,6 +315,31 @@ struct StatsScreen: View {
                 LabeledContent("Routes", value: "\(stats.routes.count)")
                 LabeledContent("Vehicles", value: "\(stats.vehicles.count)")
             }
+            if !stats.places.isEmpty {
+                Section {
+                    Map(initialPosition: .automatic) {
+                        ForEach(stats.places) { place in
+                            Annotation(place.exact ? place.name : "Near here", coordinate:
+                                        CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude)) {
+                                Circle()
+                                    .fill(place.exact ? Color.blue : Color.gray)
+                                    .frame(width: CGFloat(10 + min(place.count, 8) * 2), height: CGFloat(10 + min(place.count, 8) * 2))
+                                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                            }
+                        }
+                    }
+                    .id(range)
+                    .frame(height: 260)
+                    .listRowInsets(EdgeInsets())
+                    ForEach(stats.places.prefix(5)) { place in
+                        LabeledContent(place.name, value: "\(place.count)")
+                    }
+                } header: {
+                    Text("Where you boarded")
+                } footer: {
+                    Text("Grey markers are where the vehicle was, because the stop could not be told apart from its neighbours.")
+                }
+            }
             if !stats.routes.isEmpty {
                 Section("Routes") {
                     ForEach(stats.routes) { tally in
@@ -329,30 +354,6 @@ struct StatsScreen: View {
             if !stats.vehicles.isEmpty {
                 Section("Vehicles") {
                     Text(stats.vehicles.joined(separator: ", ")).font(.footnote)
-                }
-            }
-            if !stats.places.isEmpty {
-                Section {
-                    Map(initialPosition: .automatic) {
-                        ForEach(stats.places) { place in
-                            Annotation(place.exact ? place.name : "Near here", coordinate:
-                                        CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude)) {
-                                Circle()
-                                    .fill(place.exact ? Color.blue : Color.gray)
-                                    .frame(width: CGFloat(10 + min(place.count, 8) * 2), height: CGFloat(10 + min(place.count, 8) * 2))
-                                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
-                            }
-                        }
-                    }
-                    .frame(height: 260)
-                    .listRowInsets(EdgeInsets())
-                    ForEach(stats.places.prefix(5)) { place in
-                        LabeledContent(place.name, value: "\(place.count)")
-                    }
-                } header: {
-                    Text("Where you boarded")
-                } footer: {
-                    Text("Grey markers are where the vehicle was, because the stop could not be told apart from its neighbours.")
                 }
             }
         }
