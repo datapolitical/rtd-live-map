@@ -192,14 +192,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node --test test/ios-contract.test.mjs test/ios-rules.test.mjs
+      # The run number is the build number, so the app's version line ("0.1.0 (412)") says which build is on the phone.
       - name: Build the unsigned app for a physical iPhone
         id: iphone
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           work=$(mktemp -d "$RUNNER_TEMP/iphone.XXXXXXXX")
           xcodebuild -project ios/RTDLiveMap.xcodeproj -scheme RTDLiveMap \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" build
 
           app="$work/build/Build/Products/Release-iphoneos/RTDLiveMap.app"
           test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
@@ -219,6 +223,7 @@ jobs:
           case "$appex_id" in "$app_id".*) ;; *) echo "extension id $appex_id is not under $app_id"; exit 1;; esac
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$appex/Info.plist")" = com.apple.widgetkit-extension
           test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$BUILD_NUMBER"
           test "$(plutil -extract CFBundleVersion raw "$appex/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$app/Info.plist")"
           test ! -e "$appex/embedded.mobileprovision"
           # The stop widget carries its own stop list and route colours.
