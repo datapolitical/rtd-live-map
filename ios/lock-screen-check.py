@@ -152,6 +152,13 @@ if names:
         except Exception:
             report += f", raw counts {raw_counts(data)}"
         note(report)
+        # The system measures the card in another process. A live card whose layout came out with an infinite size is
+        # drawn blank; plain-text cards and fixed cards have none.
+        live = re.match(r"archive-(dark|light)-(short|long|late)-|archive-tick-0-", name)
+        if live:
+            infinite = raw_counts(data)["inf64"]
+            verdict(infinite == 0, f"the system's drawn copy of {name.split('-w=')[0]} has no infinite size",
+                    f"{infinite} infinite values (a ticking text under a fixed-width row)")
         if name.startswith("archive-dark-short") or name.startswith("archive-final-1-"):
             note("   readable text in it: " + " | ".join(strings(data)))
 else:

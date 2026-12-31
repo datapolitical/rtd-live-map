@@ -51,15 +51,15 @@ final class LockScreenUITests: XCTestCase {
         add(attachment)
     }
 
-    // iOS asks once, on the Lock Screen, whether the app may show Live Activities. Say yes.
+    // iOS asks on the Lock Screen whether the app may keep showing Live Activities ("Allow", or "Do you want to continue
+    // to allow ...?" with "Always Allow"). Say yes, so the question is not on top of the card in the screenshots.
     private func allowIfAsked() {
-        for element in [springboard.buttons["Allow"], springboard.staticTexts["Allow"]] where element.exists {
-            note("the Lock Screen asked to allow Live Activities: allowing")
-            save("prompt")
-            element.tap()
-            sleep(2)
-            return
-        }
+        let answers = springboard.buttons.matching(NSPredicate(format: "label IN {'Always Allow', 'Allow'}"))
+        guard answers.count > 0 else { return }
+        note("the Lock Screen asked about Live Activities: answering \(answers.element(boundBy: 0).label)")
+        save("prompt")
+        answers.element(boundBy: 0).tap()
+        sleep(2)
     }
 
     // The system keeps a drawn copy of each Live Activity (an "activity archive"; its file name carries the card's size).

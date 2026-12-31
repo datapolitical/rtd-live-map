@@ -91,10 +91,8 @@ else
   echo "FAIL the screenshot reader did not build"
 fi
 
-# Result bundles are folders of many files with names an upload may refuse; keep them as one archive each.
-for bundle in "$out"/layout.xcresult "$out"/ui.xcresult; do
-  [[ -d "$bundle" ]] && tar -czf "$bundle.tar.gz" -C "$out" "$(basename "$bundle")" 2>/dev/null && rm -rf "$bundle"
-done
+# The result bundles hold the same screenshots again and weigh over a hundred megabytes: not kept.
+rm -rf "$out/layout.xcresult" "$out/ui.xcresult"
 
 echo "== summary: layout tests $layout_status, lock screen tests $ui_status, screenshot check $check_status"
 if [[ $layout_status -ne 0 || $ui_status -ne 0 || $check_status -ne 0 ]]; then exit 1; fi
