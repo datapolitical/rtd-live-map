@@ -6,7 +6,7 @@ FOLDER holds the Lock Screen screenshots (dark-short.png ...), ocr.jsonl (the wo
 and, when the system kept any, copies of the activity archives it wrote (archive-*). "cards" checks that each state of the
 card draws; "connection" checks each state of the connection card; "minutes" checks the countdown after the screen was
 off, from the pictures; "silent" checks that a connection card whose answers stop is marked "Not updated" by the app's own
-code (the probe never sends the card itself); "dead-connection" and "dead-ride" print what each card says after the app that
+code (the probe never sends the card itself); "dead-connection" and "dead-ride" check what each card says after the app that
 started it was closed (the card was not touched again); "all" does the first four. Prints one line
 per check:
   PASS name / FAIL name: why / NOTE what was seen.
@@ -179,34 +179,49 @@ if mode in ("silent", "all"):
 # ---- what each card says after the app that started it was closed ------------------------------------------------------
 # testDeadAppConnection / testDeadAppRide: the card is started with a stale date 130 seconds ahead, the app is terminated, the
 # screen goes off and the Lock Screen is photographed at about 1, 3, 5 and 8 minutes after the card started. Nothing sends
-# the card again. This reports what each picture says; steps.log has when each was taken.
-def dead_report(prefix, current, old, gone):
-    present = False
+# the card again. What iOS did on the simulator (Xcode 26.6, iOS 26.5): both cards were still as the app drew them at the
+# first picture (before the stale date) and were drawn again as old (the connection card "Not updated, As of ..."; the ride
+# card "Not updated", "Last known" and the clock time) by the 3 minute picture, 58 and 92 seconds after the stale date, and
+# stayed so. So a card whose app is gone does not keep saying "You should make it" or counting minutes: it goes old on its own
+# a minute or two after its stale date. The first picture and the last two are checked; the 3 minute picture is printed only,
+# because iOS draws a stale card again when it chooses to, not at the stale date (it had not 12 and 18 seconds after).
+def dead_report(prefix, card, current, old):
+    shown = {}
     for seconds in (0, 60, 180, 300, 480):
         name = f"{prefix}-{seconds}"
         lines = words(name)
         if lines is None:
             note(f"{name}: no picture or no words read from it")
             continue
-        text = " | ".join(lines)
-        if has(lines, gone):
-            kind = "OLD (not updated or a clock time)" if has(lines, old) else ("CURRENT (still counting as if true)" if has(lines, current) else "the card is there")
-        else:
-            kind = "NO CARD ON THE SCREEN"
-        if seconds == 0:
-            present = has(lines, gone)
-        note(f"RESULT {name}: {kind}: {text}")
-    verdict(present, f"{prefix}: the card was on the Lock Screen before the app was closed",
-            "no picture of the card before the app was terminated, so nothing after it means anything")
-    for line in open(os.path.join(folder, "steps.log")) if os.path.exists(os.path.join(folder, "steps.log")) else []:
-        if re.search(r"dead picture|was terminated", line):
-            note("steps: " + line.strip())
+        shown[seconds] = lines
+        kind = "NO CARD ON THE SCREEN"
+        if has(lines, card):
+            kind = "OLD (said so by itself)" if has(lines, old) and not has(lines, current) else \
+                   ("CURRENT (still as if true)" if has(lines, current) else "the card is there")
+        note(f"RESULT {name}: {kind}: " + " | ".join(lines))
+    first = shown.get(0)
+    verdict(first is not None and has(first, card) and has(first, current),
+            f"{prefix}: the card was on the Lock Screen, current, before the app was closed",
+            "no picture of the current card before the app was terminated, so nothing after it means anything")
+    for seconds in (300, 480):
+        lines = shown.get(seconds)
+        verdict(lines is not None and has(lines, card) and has(lines, old) and not has(lines, current),
+                f"{prefix}: {seconds} s after the card started (the app was closed) the card says it is old",
+                "the card is missing, or it still says what it said when it was current: "
+                + (" | ".join(lines) if lines is not None else "no picture"))
+    steps_path = os.path.join(folder, "steps.log")
+    if os.path.exists(steps_path):
+        for line in open(steps_path):
+            if re.search(r"dead picture|was terminated", line):
+                note("steps: " + line.strip())
 
 
 if mode == "dead-connection":
-    dead_report("deadconn", r"should make it|will be close", r"not updated|as of \d", r"colfax|make it|be close|not updated|leaves")
+    dead_report("deadconn", r"colfax|make it|be close|not updated|leaves",
+                r"should make it|will be close|miss it|to spare|leaves in", r"not updated")
 if mode == "dead-ride":
-    dead_report("deadride", r"\b\d{1,3}\s*min", r"last known|not updated|expected|scheduled|passed", r"union|california|min|last known|not updated")
+    dead_report("deadride", r"union|california|last known|not updated",
+                r"\b\d{1,3}\s*min\b(?!\s*ago)|on time|stops? away", r"last known|not updated")
 
 
 # ---- the minutes after the screen was off ----------------------------------------------------------------------------

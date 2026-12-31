@@ -16,7 +16,7 @@
 #   dead-connection, dead-ride
 #            what the connection card and the followed ride's card say after the app that started them was closed (the
 #            card started with a stale date 130 seconds ahead, nothing sends it again), photographed at about 1, 3, 5 and
-#            8 minutes; prints what each says and does not decide anything
+#            8 minutes; the card must still be current at the first picture and must say it is old at 5 and 8 minutes
 #   all      cards, connection, minutes and silent (the default)
 # They are separate jobs in CI because some of them spend most of their time waiting for the screen to be off.
 # Nothing here reads a real ride: the rides are made up in RTDLiveMap/Rides/DebugLockCard.swift.

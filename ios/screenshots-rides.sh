@@ -80,6 +80,9 @@ for mode in light dark; do
   xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
   shoot 9h-connection-plenty-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection plenty -SampleTallPanel
   shoot 9i-connection-doubt-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection doubt -SampleTallPanel
+  # The same two scrolled to the foot of the panel (-SampleScrollToEnd), where the "Next 20" button is.
+  shoot 9m-connection-plenty-largest-foot "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection plenty -SampleTallPanel -SampleScrollToEnd
+  shoot 9n-connection-doubt-largest-foot "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection doubt -SampleTallPanel -SampleScrollToEnd
   xcrun simctl ui "$udid" content_size large
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
