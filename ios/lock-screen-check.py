@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Reads what ios/lock-screen.sh collected and says whether the Live Activity drew on the Lock Screen.
 
-Usage: lock-screen-check.py FOLDER [cards|connection|minutes|all]
+Usage: lock-screen-check.py FOLDER [cards|connection|minutes|silent|dead-connection|dead-ride|all]
 FOLDER holds the Lock Screen screenshots (dark-short.png ...), ocr.jsonl (the words in each, from lock-screen-ocr.swift)
 and, when the system kept any, copies of the activity archives it wrote (archive-*). "cards" checks that each state of the
 card draws; "connection" checks each state of the connection card; "minutes" checks the countdown after the screen was
-off, from the pictures; "all" does all three. Prints one line
+off, from the pictures; "silent" checks that a connection card whose answers stop is marked "Not updated" by the app's own
+code (the probe never sends the card itself); "dead-connection" and "dead-ride" print what each card says after the app that
+started it was closed (the card was not touched again); "all" does the first four. Prints one line
 per check:
   PASS name / FAIL name: why / NOTE what was seen.
 Exits 1 when any check fails.
@@ -102,8 +104,6 @@ CONNECTION = {
                 ("the other bus", r"\bleaves\b")], r"not updated|will be close|miss it|has left"),
     "doubt": ([("the answer", r"will be close"), ("time to spare", r"no time to spare"), ("the stop", r"colfax"),
                ("the other bus", r"\bleaves\b")], r"not updated|should make it|miss it|has left"),
-    "notupdated": ([("the answer", r"not updated"), ("when", r"as of \d"), ("the stop", r"colfax"),
-                    ("the other bus", r"\bleaves\b")], r"should make it|will be close|miss it|to spare|leaves in|has left"),
     "left": ([("the answer", r"24 has left")], r"not updated|should make it|will be close|to spare|leaves in|colfax"),
     "there": ([("the answer", r"you.{0,2}re there"), ("the wait", r"leaves in [4-7] min")],
               r"not updated|should make it|will be close|to spare|has left"),
@@ -124,6 +124,89 @@ if mode in ("connection", "all"):
                     ("the card is missing " + ", ".join(missing) if missing else "") +
                     (" (nothing of the card is on the screen)" if missing and len(missing) == len(wanted) else "") +
                     ("; it says what this state must not: " + " | ".join(wrong) if wrong else ""))
+
+
+# ---- "Not updated", said by the app ----------------------------------------------------------------------------------
+# testConnectionNotUpdatedDark/Light (see LockScreenUITests.swift): the probe app follows a made-up pair with the app's own
+# code and a feed that answers for 30 seconds and then never comes back. The first picture is the card while it is true, the
+# second one is taken about 205 seconds after the card started. Nothing but the app's code sends the card in between, and the
+# probe writes to ticks.log what the card the system holds says, and whether the app's own code was the one that sent it.
+SILENT = {
+    "before": ([("the answer", r"should make it"), ("time to spare", r"\b6 min to spare"), ("the stop", r"colfax"),
+                ("the other bus", r"\bleaves\b")], r"not updated|will be close|miss it|has left"),
+    "after": ([("the answer", r"not updated"), ("when", r"as of \d"), ("the stop", r"colfax"),
+               ("the other bus", r"\bleaves\b")], r"should make it|will be close|miss it|to spare|leaves in|has left"),
+}
+
+if mode in ("silent", "all"):
+    for appearance in ("dark", "light"):
+        for which, (wanted, unwanted) in SILENT.items():
+            name = f"{appearance}-connection-silent-{which}"
+            lines = words(name)
+            if lines is None:
+                verdict(False, f"lock screen {name}", "no screenshot or no words read from it")
+                continue
+            note(f"{name}: " + " | ".join(lines))
+            missing = [label for label, pattern in wanted if not has(lines, pattern)]
+            wrong = [text for text in lines if re.search(unwanted, text, re.I)]
+            verdict(not missing and not wrong, f"lock screen {name}",
+                    ("the card is missing " + ", ".join(missing) if missing else "") +
+                    (" (nothing of the card is on the screen)" if missing and len(missing) == len(wanted) else "") +
+                    ("; it says what this state must not: " + " | ".join(wrong) if wrong else ""))
+    said = []
+    hung = 0
+    ticks_path = os.path.join(folder, "ticks.log")
+    if os.path.exists(ticks_path):
+        for line in open(ticks_path):
+            line = line.strip()
+            if "the request never comes back" in line:
+                hung += 1
+            found = re.search(r"the card says Not updated, (-?\d+) s after the last answer, sent by the app: (yes|no)", line)
+            if found:
+                said.append((int(found.group(1)), found.group(2)))
+            if re.search(r"connection-silent|feed:|app hidden|app in front|the card is ", line):
+                note("probe: " + line)
+    verdict(hung > 0, "the probe's feed stopped answering",
+            "the feed was never asked after its 30 seconds of answers, so the case was not tested")
+    verdict(len(said) >= 2, "the app said Not updated in both runs (dark and light)", f"only {len(said)} run(s) say so in ticks.log")
+    for seconds, by_app in said:
+        verdict(by_app == "yes", f"Not updated ({seconds} s after the last answer) was sent by the app's own code",
+                "the card says so but the app's code did not send it (diagnostics has no such line)")
+        verdict(120 <= seconds <= 150, f"Not updated came within 30 s of the last answer turning two minutes old ({seconds} s)",
+                "it came too soon or too late")
+
+
+# ---- what each card says after the app that started it was closed ------------------------------------------------------
+# testDeadAppConnection / testDeadAppRide: the card is started with a stale date 130 seconds ahead, the app is terminated, the
+# screen goes off and the Lock Screen is photographed at about 1, 3, 5 and 8 minutes after the card started. Nothing sends
+# the card again. This reports what each picture says; steps.log has when each was taken.
+def dead_report(prefix, current, old, gone):
+    present = False
+    for seconds in (0, 60, 180, 300, 480):
+        name = f"{prefix}-{seconds}"
+        lines = words(name)
+        if lines is None:
+            note(f"{name}: no picture or no words read from it")
+            continue
+        text = " | ".join(lines)
+        if has(lines, gone):
+            kind = "OLD (not updated or a clock time)" if has(lines, old) else ("CURRENT (still counting as if true)" if has(lines, current) else "the card is there")
+        else:
+            kind = "NO CARD ON THE SCREEN"
+        if seconds == 0:
+            present = has(lines, gone)
+        note(f"RESULT {name}: {kind}: {text}")
+    verdict(present, f"{prefix}: the card was on the Lock Screen before the app was closed",
+            "no picture of the card before the app was terminated, so nothing after it means anything")
+    for line in open(os.path.join(folder, "steps.log")) if os.path.exists(os.path.join(folder, "steps.log")) else []:
+        if re.search(r"dead picture|was terminated", line):
+            note("steps: " + line.strip())
+
+
+if mode == "dead-connection":
+    dead_report("deadconn", r"should make it|will be close", r"not updated|as of \d", r"colfax|make it|be close|not updated|leaves")
+if mode == "dead-ride":
+    dead_report("deadride", r"\b\d{1,3}\s*min", r"last known|not updated|expected|scheduled|passed", r"union|california|min|last known|not updated")
 
 
 # ---- the minutes after the screen was off ----------------------------------------------------------------------------

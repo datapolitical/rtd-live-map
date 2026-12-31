@@ -431,6 +431,142 @@ final class ConnectionActivityTests: XCTestCase {
         XCTAssertEqual(ConnectionCardText.make(info: info(made), state: state, isStale: false, now: date).word, "Not updated")
     }
 
+    // MARK: "Not updated", sent by the app itself
+    // iOS is meant to redraw a card when its stale date comes, and on the simulator it did not. So while the app runs it says
+    // "Not updated" itself: once, when the last answer is more than two minutes old, and the normal card comes back with the
+    // next fresh answer.
+
+    private func shown(_ actions: [ConnectionCardAction]) -> ConnectionActivityState? {
+        guard actions.count == 1, case .update(let state) = actions[0] else { return nil }
+        return state
+    }
+
+    func testWhenNothingAnswersTheCardIsSentOnceAsNotUpdatedWhenTheLastAnswerIsMoreThanTwoMinutesOld() throws {
+        let made = pair()
+        var plan = ConnectionCardPlan()
+        let first = coming(made)
+        XCTAssertEqual(plan.step(key: info(made).key, state: first, at: date), [.start(first)])
+        XCTAssertEqual(plan.silent(at: date.addingTimeInterval(60)), [], "a minute without an answer: the card is still true")
+        XCTAssertEqual(plan.silent(at: date.addingTimeInterval(120)), [], "exactly two minutes is still within the limit")
+        let sent = try XCTUnwrap(shown(plan.silent(at: date.addingTimeInterval(121))), "more than two minutes: one update")
+        XCTAssertTrue(sent.notUpdated)
+        XCTAssertEqual(sent.reportedAt, date, "as of the last answer, which is when the times were true")
+        XCTAssertEqual(sent.arrive, first.arrive, "the last known times stay")
+        XCTAssertEqual(sent.leave, first.leave)
+        XCTAssertNil(sent.staleDate, "nothing left to go old")
+        XCTAssertEqual(plan.silent(at: date.addingTimeInterval(130)), [], "it is said once")
+        XCTAssertEqual(plan.silent(at: date.addingTimeInterval(900)), [], "and not again")
+        let card = ConnectionCardText.make(info: info(made), state: sent, isStale: false, now: date.addingTimeInterval(121))
+        XCTAssertEqual(card.word, "Not updated")
+    }
+
+    func testTheAppOpenWithNoAnswerSaysItThroughTheSameStep() {
+        let made = pair()
+        var plan = ConnectionCardPlan()
+        _ = plan.step(key: info(made).key, state: coming(made), at: date)
+        // The app's own card has no answer to give (the model is waiting): `state` is nil while a card is up.
+        let waiting = ConnectionNow(state: .waiting, who: nil, arrive: made.arrive, leave: made.leave, spare: 0, wait: nil)
+        XCTAssertNil(ConnectionActivityPolicy.state(now: waiting, pair: made, answeredAt: date, cardUp: true, at: date.addingTimeInterval(125)))
+        XCTAssertEqual(plan.step(key: info(made).key, state: nil, at: date.addingTimeInterval(100)), [])
+        let sent = shown(plan.step(key: info(made).key, state: nil, at: date.addingTimeInterval(125)))
+        XCTAssertEqual(sent?.notUpdated, true)
+        XCTAssertEqual(sent?.reportedAt, date)
+        XCTAssertEqual(plan.step(key: info(made).key, state: nil, at: date.addingTimeInterval(127)), [], "the app looks every two seconds: once")
+        XCTAssertEqual(plan.up, info(made).key, "the card stays up")
+    }
+
+    func testNothingIsSaidWhenThereIsNoCardOrTheOtherBusHasGoneOrTheCardAlreadySaysSo() {
+        let made = pair()
+        var empty = ConnectionCardPlan()
+        XCTAssertEqual(empty.silent(at: date.addingTimeInterval(900)), [], "no card up")
+        XCTAssertEqual(empty.step(key: info(made).key, state: nil, at: date.addingTimeInterval(900)), [])
+        let long = date.addingTimeInterval(-900)
+        var gone = coming(made)
+        gone.state = .left
+        XCTAssertNil(ConnectionActivityPolicy.notUpdated(card: gone, answeredAt: long, now: date), "the other bus having left does not age")
+        XCTAssertNil(ConnectionActivityPolicy.notUpdated(card: nil, answeredAt: long, now: date))
+        XCTAssertNil(ConnectionActivityPolicy.notUpdated(card: ConnectionActivityPolicy.handedOff(coming(made)), answeredAt: long, now: date))
+        XCTAssertNotNil(ConnectionActivityPolicy.notUpdated(card: coming(made, reported: t0 - 900), answeredAt: nil, now: date), "an old report alone is enough")
+    }
+
+    func testAnOldAnswerOrAFailedRequestAfterAGoodOneEndsInNotUpdatedAsOfTheGoodOne() throws {
+        let made = pair()
+        var plan = ConnectionCardPlan()
+        _ = plan.step(key: info(made).key, state: coming(made), at: date)
+        // One look at 2 minutes 5 seconds, answered with something the relay itself calls old: nothing true to say.
+        let later = date.addingTimeInterval(125)
+        let old = answer(at: t0 - 10, ["b": [("100", t0 + 300, "15")], "902": [("200", t0 + 600, "24")]])
+        XCTAssertEqual(ConnectionActivityPolicy.afterPoll(pair: made, answer: old, now: later), .wait)
+        let sent = try XCTUnwrap(shown(plan.silent(at: later)))
+        XCTAssertTrue(sent.notUpdated)
+        XCTAssertEqual(sent.reportedAt, date, "as of the last good answer, not of the old one")
+        // The same for a request that failed, or never answered.
+        var other = ConnectionCardPlan()
+        _ = other.step(key: info(made).key, state: coming(made), at: date)
+        XCTAssertEqual(ConnectionActivityPolicy.afterPoll(pair: made, answer: nil, now: later), .wait)
+        XCTAssertEqual(other.silent(at: date.addingTimeInterval(100)), [], "not yet two minutes")
+        XCTAssertNotNil(shown(other.silent(at: later)))
+        XCTAssertEqual(other.silent(at: later.addingTimeInterval(30)), [], "failing again says nothing more")
+    }
+
+    func testAFreshAnswerAfterNotUpdatedPutsTheNormalCardBackAndTheClockStartsAgain() throws {
+        let made = pair()
+        var plan = ConnectionCardPlan()
+        _ = plan.step(key: info(made).key, state: coming(made), at: date)
+        _ = plan.silent(at: date.addingTimeInterval(130))
+        // A fresh answer found while locked, with the same times: it is still a change, because the card said "Not updated".
+        let freshAt = date.addingTimeInterval(200)
+        let fresh = coming(made, reported: t0 + 200)
+        let back = try XCTUnwrap(shown(plan.heard(fresh, at: freshAt)))
+        XCTAssertFalse(back.notUpdated)
+        XCTAssertEqual(back.reportedAt, freshAt)
+        XCTAssertEqual(back.staleDate, freshAt.addingTimeInterval(120))
+        XCTAssertEqual(plan.silent(at: date.addingTimeInterval(310)), [], "two minutes of new answer: nothing yet")
+        let again = try XCTUnwrap(shown(plan.silent(at: date.addingTimeInterval(321))))
+        XCTAssertTrue(again.notUpdated, "then, with the answers stopped again, it says so again")
+        XCTAssertEqual(again.reportedAt, freshAt, "as of the new last answer")
+        // The same through the app's own step (the app open).
+        var open = ConnectionCardPlan()
+        _ = open.step(key: info(made).key, state: coming(made), at: date)
+        _ = open.step(key: info(made).key, state: nil, at: date.addingTimeInterval(130))
+        let step = try XCTUnwrap(shown(open.step(key: info(made).key, state: fresh, at: freshAt)))
+        XCTAssertFalse(step.notUpdated)
+    }
+
+    func testAnAnswerThatIsNotWorthSendingStillCountsAsTheLastAnswer() throws {
+        let made = pair()
+        var plan = ConnectionCardPlan()
+        _ = plan.step(key: info(made).key, state: coming(made), at: date)
+        // The same times 30 seconds later: not sent again, but the relay did answer then.
+        XCTAssertEqual(plan.heard(coming(made, reported: t0 + 30), at: date.addingTimeInterval(30)), [])
+        XCTAssertEqual(plan.answeredAt, date.addingTimeInterval(30))
+        XCTAssertEqual(plan.silent(at: date.addingTimeInterval(121)), [], "the last answer is only 91 seconds old")
+        let sent = try XCTUnwrap(shown(plan.silent(at: date.addingTimeInterval(151))))
+        XCTAssertEqual(sent.reportedAt, date.addingTimeInterval(30), "as of the answer that was really the last")
+    }
+
+    func testTheAppLooksOftenEnoughThatNotUpdatedIsSaidWithinHalfAMinuteOfTheAnswerGoingOld() {
+        let beat = ConnectionBackground.beatSeconds
+        XCTAssertLessThanOrEqual(beat, 15)
+        XCTAssertLessThan(ConnectionBackground.lookLimit, 30, "a request that hangs is given up before it can hold this up")
+        // Whatever the network does (nothing, an old answer, a failure, a request that never ends), the app looks at the clock
+        // every `beat` seconds and never waits for a request: the first look after two minutes says it.
+        for offset in stride(from: 0.0, to: beat, by: 1) {
+            var plan = ConnectionCardPlan()
+            let made = pair()
+            _ = plan.step(key: info(made).key, state: coming(made), at: date)
+            var said: Double?
+            var second = offset
+            while second <= 400, said == nil {
+                if !plan.silent(at: date.addingTimeInterval(second)).isEmpty { said = second }
+                second += beat
+            }
+            guard let said else { return XCTFail("never said") }
+            XCTAssertGreaterThan(said, 120)
+            XCTAssertLessThanOrEqual(said, 120 + beat, "within one look of the answer going old")
+        }
+    }
+
     func testTheOtherBusHavingGoneEndsTheCardWithTheLastUpdate() {
         let made = pair(arrive: t0 + 300, leave: t0 - 200)
         let result = ConnectionActivityPolicy.afterPoll(pair: made, answer: answer(at: t0, ["b": [("100", t0 + 300, "15")], "902": []]), now: date)

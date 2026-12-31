@@ -5,20 +5,28 @@
 # inside the app, which can look right when the Lock Screen does not; this is the check that looks at the Lock Screen.
 #   cards    dark and light; a short and a long destination; late, "Last known", "Scheduled" and a card the app handed to
 #            iOS (a clock time, no minutes); the Dynamic Island
-#   connection  the card of "Will I make my connection?": plenty of time, in doubt, not updated, the other bus has left and
+#   connection  the card of "Will I make my connection?": plenty of time, in doubt, the other bus has left and
 #            "You're there"; dark and light
 #   minutes  the screen is turned off for 45 and 150 seconds at a time (and once after the app sent an update), woken,
 #            photographed, and the minutes in the picture are compared with the clock. The minutes are plain text: the
 #            probe app sends the card again whenever its minute changes, as the app does while it follows in the background
-#   all      all three (the default)
-# They are separate jobs in CI because the last one spends most of its time waiting for the screen to be off.
+#   silent   the connection card of a made-up pair that the app follows with its own code, with a relay feed that stops
+#            answering: the screen goes off and, about three and a half minutes after the card started, the card must say
+#            "Not updated" because the app's own code sent it (the probe never sends the card); dark and light
+#   dead-connection, dead-ride
+#            what the connection card and the followed ride's card say after the app that started them was closed (the
+#            card started with a stale date 130 seconds ahead, nothing sends it again), photographed at about 1, 3, 5 and
+#            8 minutes; prints what each says and does not decide anything
+#   all      cards, connection, minutes and silent (the default)
+# They are separate jobs in CI because some of them spend most of their time waiting for the screen to be off.
 # Nothing here reads a real ride: the rides are made up in RTDLiveMap/Rides/DebugLockCard.swift.
-# Usage: ios/lock-screen.sh OUTPUT_FOLDER [cards|connection|minutes|all]
+# Usage: ios/lock-screen.sh OUTPUT_FOLDER [cards|connection|minutes|silent|dead-connection|dead-ride|all]
 set -uo pipefail
 cd "$(dirname "$0")"
 out="${1:?Give a folder for the screenshots and the report}"
 mode="${2:-all}"
-case "$mode" in cards|connection|minutes|all) ;; *) echo "mode must be cards, connection, minutes or all"; exit 2;; esac
+case "$mode" in cards|connection|minutes|silent|dead-connection|dead-ride|all) ;;
+  *) echo "mode must be cards, connection, minutes, silent, dead-connection, dead-ride or all"; exit 2;; esac
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 export PREFER_NAME="${PREFER_NAME:-iPhone 17 Pro}"
@@ -81,6 +89,16 @@ if [[ "$mode" == connection || "$mode" == all ]]; then
 fi
 if [[ "$mode" == minutes || "$mode" == all ]]; then
   only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testMinutesAfterScreenOff)
+fi
+if [[ "$mode" == silent || "$mode" == all ]]; then
+  only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testConnectionNotUpdatedDark
+         -only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testConnectionNotUpdatedLight)
+fi
+if [[ "$mode" == dead-connection ]]; then
+  only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testDeadAppConnection)
+fi
+if [[ "$mode" == dead-ride ]]; then
+  only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testDeadAppRide)
 fi
 touch "$work/marker"
 sleep 1

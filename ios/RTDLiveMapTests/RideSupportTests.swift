@@ -306,9 +306,62 @@ final class RideCardTextTests: XCTestCase {
         XCTAssertFalse(aged.big.contains("min"))
         // Age is only mentioned when the data is old.
         XCTAssertFalse(RideCardText.make(info: info, state: live(485), isStale: false, now: now).status.contains("ago"))
-        // Two minutes after the report, but never before the stop's own time: a card nobody updates is drawn again once, then.
+        // A card with minutes is old two minutes after the report, whatever the stop's own time is: the minutes are plain text.
         XCTAssertEqual(live(40).staleDate, now.addingTimeInterval(-9 + 120))
-        XCTAssertEqual(live(485).staleDate, now.addingTimeInterval(485 + 1))
+        XCTAssertEqual(live(485).staleDate, now.addingTimeInterval(-9 + 120))
+        XCTAssertEqual(live(3000).staleDate, now.addingTimeInterval(-9 + 120), "not the stop's time, however far off")
+    }
+
+    // The stale date follows what the card shows. Minutes: two minutes after the report. A clock time (handed to iOS, only the
+    // timetable) may keep the later date, never before the stop's time, so its one draw after that says "Passed".
+    func testTheStaleDateIsTwoMinutesAfterTheReportOnlyForACardThatShowsMinutes() throws {
+        let fresh = live(485)
+        XCTAssertTrue(fresh.showsMinutes)
+        XCTAssertEqual(fresh.staleDate, fresh.reportedAt?.addingTimeInterval(120))
+        let freshStale = try XCTUnwrap(fresh.staleDate)
+        let freshStop = try XCTUnwrap(fresh.predicted)
+        XCTAssertLessThan(freshStale, freshStop, "before the stop's time")
+        // The card the app ended itself shows a clock time: the later date.
+        var handed = live(485)
+        handed.handedOff = true
+        XCTAssertFalse(handed.showsMinutes)
+        XCTAssertEqual(handed.staleDate, now.addingTimeInterval(486))
+        // A late vehicle whose time is soon: still two minutes after the report, and the later date is the same one.
+        XCTAssertEqual(live(40).staleDate, now.addingTimeInterval(111))
+        XCTAssertEqual(live(40).passedDate, now.addingTimeInterval(111))
+        // Only the timetable, or no prediction at all: not minutes.
+        let timetable = RideActivityState(scheduled: now.addingTimeInterval(600), predicted: nil, reportedAt: now.addingTimeInterval(-9),
+                                          basis: .scheduleOnly, stopName: "16th & California", role: .picked)
+        XCTAssertFalse(timetable.showsMinutes)
+        XCTAssertEqual(timetable.staleDate, now.addingTimeInterval(601))
+        // The last update is never old.
+        var arrived = live(485)
+        arrived.arrivedAt = now
+        XCTAssertNil(arrived.staleDate)
+        XCTAssertNil(arrived.passedDate)
+    }
+
+    // A card put up again at `now` is never given a stale date that has already passed (such a card is not drawn at all).
+    func testACardPutUpAgainGetsADateThatIsStillAhead() {
+        let fresh = live(485, reported: -30)
+        XCTAssertEqual(fresh.staleDate(after: now), now.addingTimeInterval(90), "its report is still new")
+        let old = live(485, reported: -400)
+        XCTAssertEqual(old.staleDate, now.addingTimeInterval(-280), "the two minutes went by long ago")
+        XCTAssertEqual(old.staleDate(after: now), now.addingTimeInterval(486), "it shows a clock time: the later date")
+        let gone = live(-1800, reported: -2000)
+        XCTAssertNil(gone.staleDate(after: now), "nothing ahead at all")
+    }
+
+    // Both ways the app finds out a card is old agree with the stale date: at the stale date the report is exactly two minutes
+    // old and not yet old; a second later the app's own check calls it old.
+    func testTheAppsOwnCheckAgreesWithTheStaleDate() throws {
+        let state = live(485)
+        let stale = try XCTUnwrap(state.staleDate)
+        XCTAssertFalse(RideActivityFeed.looksOld(state, now: stale))
+        XCTAssertTrue(RideActivityFeed.looksOld(state, now: stale.addingTimeInterval(1)))
+        XCTAssertEqual(RideCardText.make(info: info, state: state, isStale: false, now: stale.addingTimeInterval(1)).small, "Last known")
+        XCTAssertTrue(RideCardText.make(info: info, state: state, isStale: false, now: stale).current, "two minutes old is still current")
+        XCTAssertFalse(RideCardText.make(info: info, state: state, isStale: false, now: stale.addingTimeInterval(1)).current)
     }
 
     // A card the app ended itself (handed to iOS to remove) is never drawn again before its stale date, so minutes would

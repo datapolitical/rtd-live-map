@@ -302,6 +302,15 @@ struct MapScreen: View {
         .environment(\.connection, connection)
     }
 
+    // How much of the room the connection panel may take before it scrolls. The sample pictures at the largest text size can ask
+    // for more (`-SampleTallPanel`) so that the buttons at the foot of the panel ("Next 20") are in the picture; the app never does.
+    private var connectionPanelShare: CGFloat {
+        #if DEBUG
+        if SampleSite.flag("-SampleTallPanel") { return 0.9 }
+        #endif
+        return 0.55
+    }
+
     // The connection card is what the panel shows only when nothing else has taken its place.
     private var connectionPanel: Bool {
         connection.showsCard && model.selection == nil && browse.stop == nil && browse.departurePick == nil && browse.filter == nil
@@ -336,7 +345,7 @@ struct MapScreen: View {
             } else if browse.filter != nil {
                 RouteBar(browse: browse, live: model)
             } else if connection.showsCard {
-                ConnectionCard(model: connection, maxHeight: roomHeight * 0.55)
+                ConnectionCard(model: connection, maxHeight: roomHeight * connectionPanelShare)
             }
             RidesBanners(hub: rides)
             if let notice = browse.notice {

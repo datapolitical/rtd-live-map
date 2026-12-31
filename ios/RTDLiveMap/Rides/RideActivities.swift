@@ -33,8 +33,8 @@ enum AutomaticCards {
 // The Live Activity the rider started, if any. One at a time. The app updates it while it can run. When nothing keeps
 // the app running (the phone is locked and background following is off) the app ends the card first, with a removal time
 // for iOS to keep (`handOff`), and starts a new one when the rider comes back (`resumeIfHandedOff`). A card nobody can
-// update says so by its own stale date. Updates arrive only from the app here; a later push path could call `push(_:)`
-// the same way.
+// update says so by its own stale date, and while the app runs it sends the old card itself (`flagOld`). Updates arrive
+// only from the app here; a later push path could call `push(_:)` the same way.
 @MainActor
 final class RideActivities: ObservableObject {
     struct Followed: Equatable {
@@ -262,8 +262,9 @@ final class RideActivities: ObservableObject {
         Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
     }
 
-    // The light feed gave nothing new and the card's last report is already old. Its stale date may be much later (the
-    // stop's time), so the app makes it stale now: the card then says "Last known" instead of counting down on old data.
+    // The light feed gave nothing new and the card's last report is already old. Its stale date (two minutes after the report)
+    // has gone by, and iOS does not always draw a card again by itself when that happens, so the app sends the card again,
+    // marked old: it is drawn again then and says "Last known" instead of minutes that are no longer true.
     func flagOld(now: Date = Date()) {
         guard let activity, handoff == nil, let state = lastState, !flaggedOld,
               RideActivityFeed.looksOld(state, now: now) else { return }
@@ -380,7 +381,7 @@ final class RideActivities: ObservableObject {
         }
         guard enabled else { finishHandoff(old.id); return }
         do {
-            let stale = state.staleDate.flatMap { $0 > now ? $0 : nil }
+            let stale = state.staleDate(after: now)
             let made = try Activity.request(attributes: old.attributes, content: ActivityContent(state: state, staleDate: stale),
                                             pushType: nil)
             self.handoff = nil

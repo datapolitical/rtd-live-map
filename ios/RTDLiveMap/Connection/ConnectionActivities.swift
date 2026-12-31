@@ -47,6 +47,7 @@ final class ConnectionActivities: ConnectionCards {
     private let handCardUp: () -> Bool
     private let endVehicleCard: () -> Void
     private let allowed: () -> Bool
+    private let diagnostics: Diagnostics
     private var background: ConnectionBackground?
     var note: ((String?) -> Void)?
 
@@ -54,16 +55,22 @@ final class ConnectionActivities: ConnectionCards {
     var enabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
     // `vehicleCardUp`: any followed card is up (starting this one ends it). `handCardUp`: one the rider started by hand is up,
-    // which is the only kind that replaces this card (the same as `vehicleCardUp` when not given).
+    // which is the only kind that replaces this card (the same as `vehicleCardUp` when not given). `allowed` and `feed` are
+    // the location permission and the relay's light feed; the Lock Screen check gives its own to follow made-up buses with a
+    // feed that stops answering, so the card it draws is the one this code makes.
     init(location: RiderLocation, diagnostics: Diagnostics, defaults: UserDefaults = .standard,
-         vehicleCardUp: @escaping () -> Bool, handCardUp: (() -> Bool)? = nil, endVehicleCard: @escaping () -> Void) {
+         vehicleCardUp: @escaping () -> Bool, handCardUp: (() -> Bool)? = nil, endVehicleCard: @escaping () -> Void,
+         allowed: (() -> Bool)? = nil,
+         feed: @escaping ([String]) async -> CardFeed.Answer? = { await CardFeedClient.answer(stopIds: $0) }) {
         self.defaults = defaults
         self.memory = ConnectionCardMemory.load(defaults)
         self.vehicleCardUp = vehicleCardUp
         self.handCardUp = handCardUp ?? vehicleCardUp
         self.endVehicleCard = endVehicleCard
-        self.allowed = { location.allowed }
-        self.background = ConnectionBackground(cards: self, location: location, diagnostics: diagnostics)
+        let permission = allowed ?? { location.allowed }
+        self.allowed = permission
+        self.diagnostics = diagnostics
+        self.background = ConnectionBackground(cards: self, location: location, diagnostics: diagnostics, allowed: permission, feed: feed)
         plan.dismissed = memory.dismissed
         plan.finished = memory.finished
         location.objectWillChange.sink { [weak self] _ in
@@ -127,6 +134,7 @@ final class ConnectionActivities: ConnectionCards {
             guard let activity else { return }
             lastState = state
             lastSentAt = Date()
+            if state.notUpdated { diagnostics.noteFollow("connection card: Not updated sent by the app") }
             Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
         case .end:
             endNow()
@@ -202,11 +210,14 @@ final class ConnectionActivities: ConnectionCards {
     // A fresh answer found while the phone is locked.
     func pushFromBackground(pair next: ConnectionPair, state: ConnectionActivityState) {
         pair = next
-        let now = Date()
-        guard let activity, ConnectionCardPlan.worthSending(lastState, state, sentAt: lastSentAt, at: now) else { return }
-        lastState = state
-        lastSentAt = now
-        Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
+        for action in plan.heard(state, at: Date()) { perform(action, info: lastInfo) }
+    }
+
+    // Nothing true to say while the phone is locked (no answer, an old one, the request failed or is still out): once the last
+    // answer is more than two minutes old the card is sent again saying "Not updated". iOS is meant to do that itself when the
+    // stale date comes, but it does not always draw the card again then, so the app does not rely on it.
+    func quietFromBackground(now: Date = Date()) {
+        for action in plan.silent(at: now) { perform(action, info: lastInfo) }
     }
 
     // The app can no longer update the card (nothing keeps it running, location went off, the two hours are up): it ends the

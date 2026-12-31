@@ -18,17 +18,20 @@ struct ConnectionCardPlan: Equatable {
     private(set) var up: String?                  // the pair whose card is on the Lock Screen
     private(set) var last: ConnectionActivityState?
     private(set) var sentAt: Date?                // when `last` was sent: the moment the card was drawn with it
+    private(set) var answeredAt: Date?            // when the relay last answered about this pair, whether or not the card was sent again
     var dismissed: String?                        // the rider swiped this pair's card away: not started again
     var finished: String?                         // this pair's card ended because the other bus left
 
     // Where the pair stands now: what to do with the card. `key` is nil when nothing is followed; `state` is nil while there
-    // is no answer to give (the card then ages into "Not updated" by its own stale date).
+    // is no answer to give. Then, when the last answer is more than two minutes old, the card is sent once more saying
+    // "Not updated": iOS does not always draw a card again when its stale date passes, so the app says it itself.
     mutating func step(key: String?, state: ConnectionActivityState?, at now: Date = Date()) -> [ConnectionCardAction] {
         guard let key else {
             let had = up != nil
             up = nil
             last = nil
             sentAt = nil
+            answeredAt = nil
             dismissed = nil
             finished = nil
             return had ? [.end] : []
@@ -39,15 +42,18 @@ struct ConnectionCardPlan: Equatable {
             up = nil
             last = nil
             sentAt = nil
+            answeredAt = nil
         }
         if let dismissed, dismissed != key { self.dismissed = nil }
         if let finished, finished != key { self.finished = nil }
-        guard let state else { return actions }
+        guard let state else { return actions + silent(at: now) }
+        answered(state.reportedAt)
         if up == key {
             if state.state == .left {
                 up = nil
                 last = nil
                 sentAt = nil
+                answeredAt = nil
                 finished = key
                 actions.append(.endLeft(state))
             } else if Self.worthSending(last, state, sentAt: sentAt, at: now) {
@@ -68,12 +74,39 @@ struct ConnectionCardPlan: Equatable {
         return actions
     }
 
+    // The relay answered about this pair at `date`. Only the newest is kept.
+    mutating func answered(_ date: Date?) {
+        guard let date else { return }
+        if let before = answeredAt, before >= date { return }
+        answeredAt = date
+    }
+
+    // A fresh answer found while the phone is locked: send it when it is worth sending (the same rules as the app's own look).
+    mutating func heard(_ state: ConnectionActivityState, at now: Date = Date()) -> [ConnectionCardAction] {
+        answered(state.reportedAt)
+        guard up != nil, Self.worthSending(last, state, sentAt: sentAt, at: now) else { return [] }
+        last = state
+        sentAt = now
+        return [.update(state)]
+    }
+
+    // Nothing true to say: no answer, or no answer in time. When the last answer is more than two minutes old and the card does
+    // not say so yet, it is sent once as "Not updated". A fresh answer after that puts the normal card back (it is a change,
+    // so `worthSending` sends it at once).
+    mutating func silent(at now: Date = Date()) -> [ConnectionCardAction] {
+        guard up != nil, let shown = ConnectionActivityPolicy.notUpdated(card: last, answeredAt: answeredAt, now: now) else { return [] }
+        last = shown
+        sentAt = now
+        return [.update(shown)]
+    }
+
     // The rider swiped the card away: following goes on in the app and the card is not started again for this pair.
     mutating func swiped() {
         if let up { dismissed = up }
         up = nil
         last = nil
         sentAt = nil
+        answeredAt = nil
     }
 
     // The app ended the card itself for iOS to remove: the pair is still followed, and a card comes back when the app does.
@@ -81,6 +114,7 @@ struct ConnectionCardPlan: Equatable {
         up = nil
         last = nil
         sentAt = nil
+        answeredAt = nil
     }
 
     // The other bus has left and the card was ended for it.
@@ -89,6 +123,7 @@ struct ConnectionCardPlan: Equatable {
         up = nil
         last = nil
         sentAt = nil
+        answeredAt = nil
     }
 
     // The card could not start: not tried again for this pair.
@@ -97,6 +132,7 @@ struct ConnectionCardPlan: Equatable {
         up = nil
         last = nil
         sentAt = nil
+        answeredAt = nil
     }
 
     // A card found on a relaunch is the one for this pair.
@@ -104,6 +140,7 @@ struct ConnectionCardPlan: Equatable {
         up = key
         last = state
         sentAt = nil      // when it was drawn is not known
+        answeredAt = state.reportedAt
     }
 
     // A change in the answer is sent at once; the same answer again only when its report is a good deal newer, so the
@@ -205,6 +242,21 @@ enum ConnectionActivityPolicy {
         return ConnectionAdoption(keep: nil, end: all, dismiss: swiped)
     }
 
+    // MARK: Nothing true to say
+
+    // What to send when the last answer is more than two minutes old and the card does not say so yet: the same times as the card
+    // has, "Not updated", as of the last answer. nil when there is nothing to send: no card, the other bus has left (a fact that
+    // does not age), the card already says so, or the last answer is still new. `answeredAt` is when the relay last answered
+    // (a newer answer than the one the card was drawn with, when the card was not sent again).
+    static func notUpdated(card: ConnectionActivityState?, answeredAt: Date?, now: Date) -> ConnectionActivityState? {
+        guard let card, !card.notUpdated, card.state != .left else { return nil }
+        let answered = [answeredAt, card.reportedAt].compactMap { $0 }.max()
+        if let answered, now.timeIntervalSince(answered) <= ConnectionActivityState.freshSeconds { return nil }
+        var shown = handedOff(card)
+        shown.reportedAt = answered
+        return shown
+    }
+
     // MARK: When the app can no longer update the card
 
     // The card's last content, saying so: "Not updated" with the last known times, not the last answer.
@@ -238,11 +290,11 @@ enum ConnectionActivityPolicy {
     enum Poll: Equatable {
         case push(ConnectionPair, ConnectionActivityState)   // a fresh answer: show it (with the pair's times as they are now)
         case left(ConnectionActivityState)                   // the other bus has gone
-        case wait                                            // no answer, or an old one: nothing true to say; the stale date does the rest
+        case wait                                            // no answer, or an old one: nothing true to say (see `silent`)
     }
 
     static func afterPoll(pair: ConnectionPair, answer: CardFeed.Answer?, now: Date) -> Poll {
-        // An answer more than two minutes old says nothing new: the card ages into "Not updated" by its own stale date.
+        // An answer more than two minutes old says nothing new: the card is marked "Not updated" once the last good answer is as old.
         guard let answer, now.timeIntervalSince1970 - answer.at <= ConnectionActivityState.freshSeconds else { return .wait }
         let message = message(from: answer, receivedAt: now)
         let ms = now.timeIntervalSince1970 * 1000

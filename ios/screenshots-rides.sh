@@ -75,10 +75,11 @@ for mode in light dark; do
   shoot 9j-connection-lock "$mode" 4 -SampleScreen connectionlock
   shoot 9k-connection-lock-more "$mode" 4 -SampleScreen connectionlock2
   shoot 9l-connection-island "$mode" 4 -SampleScreen connectionisland
-  # The followed card at the largest text size the accessibility settings offer.
+  # The followed card at the largest text size the accessibility settings offer. The panel scrolls there; the sample lets it
+  # take more of the screen (-SampleTallPanel) so that the buttons at its foot ("Next 20") are in the picture.
   xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
-  shoot 9h-connection-plenty-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection plenty
-  shoot 9i-connection-doubt-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection doubt
+  shoot 9h-connection-plenty-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection plenty -SampleTallPanel
+  shoot 9i-connection-doubt-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection doubt -SampleTallPanel
   xcrun simctl ui "$udid" content_size large
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true

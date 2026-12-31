@@ -25,7 +25,9 @@ extension CardFeedClient {
                 group.addTask {
                     while !Task.isCancelled {
                         let data: Data
-                        switch try await socket.receive() {
+                        // A socket that was ended (by the time limit below, or by a failure) answers nothing.
+                        guard let message = try? await socket.receive() else { return nil }
+                        switch message {
                         case .data(let bytes): data = bytes
                         case .string(let text): data = Data(text.utf8)
                         @unknown default: return nil
@@ -36,7 +38,10 @@ extension CardFeedClient {
                     return nil
                 }
                 group.addTask {
-                    try await Task.sleep(for: .seconds(timeout))
+                    // Ends the socket when the time is up, or when the whole look is given up: `receive()` does not stop for
+                    // either by itself, and the group waits for it, so a request that hangs would hold the look for ever.
+                    try? await Task.sleep(for: .seconds(timeout))
+                    socket.cancel(with: .goingAway, reason: nil)
                     return nil
                 }
                 let first = try await group.next() ?? nil
@@ -55,23 +60,39 @@ extension CardFeedClient {
 // when either time is within ten minutes, otherwise every minute. The phone's position is never part of a request. When
 // location is not allowed, or the two hours run out, nothing keeps the app running: the card is ended with "Not updated"
 // for iOS to remove, and comes back as a new one when the app is opened again.
+//
+// The app looks at the clock every ten seconds, and a request never holds that up: it runs on its own and is given up after
+// twenty. So when the answers stop (no reply, an old reply, a failed request, a request that never ends) the card is marked
+// "Not updated" within about ten seconds of its last answer being two minutes old. iOS is meant to do that itself when the
+// card's stale date comes but does not always draw the card again then, so the app does not rely on it.
 @MainActor
 final class ConnectionBackground {
     private let cards: ConnectionActivities
     private let location: RiderLocation
     private let diagnostics: Diagnostics
+    private let allowed: () -> Bool
+    private let feed: ([String]) async -> CardFeed.Answer?
     private(set) var startedAt: Date?
     private var foreground = true
-    private var poller: Task<Void, Never>?
+    private var beat: Task<Void, Never>?
     private var limit: Task<Void, Never>?
+    private var look: Task<Void, Never>?          // the request that is out, if any
+    private var lookBegan: Date?
+    private var lookId = 0                         // which request is the current one; a given-up request answers to nobody
+    private var nextLook = Date.distantPast
     static let owner = "connection"
+    static let beatSeconds: TimeInterval = 10      // how often the app looks at the clock (and so how late "Not updated" can be)
+    static let lookLimit: TimeInterval = 20        // a request still out after this long is given up
 
     var isRunning: Bool { startedAt != nil }
 
-    init(cards: ConnectionActivities, location: RiderLocation, diagnostics: Diagnostics) {
+    init(cards: ConnectionActivities, location: RiderLocation, diagnostics: Diagnostics, allowed: @escaping () -> Bool,
+         feed: @escaping ([String]) async -> CardFeed.Answer?) {
         self.cards = cards
         self.location = location
         self.diagnostics = diagnostics
+        self.allowed = allowed
+        self.feed = feed
     }
 
     // Whenever what it depends on may have changed: the pair, the card, the location permission, the app going away or back.
@@ -80,18 +101,19 @@ final class ConnectionBackground {
         let following = cards.hasCard
         if let startedAt {
             if let reason = FollowPolicy.stopReason(followingVehicle: following, end: nil, startedAt: startedAt, now: Date(),
-                                                    allowed: location.allowed) {
+                                                    allowed: allowed()) {
                 stop(reason)
             }
             return
         }
-        if FollowPolicy.shouldStart(followingVehicle: following, running: false, allowed: location.allowed, foreground: foreground) {
+        if FollowPolicy.shouldStart(followingVehicle: following, running: false, allowed: allowed(), foreground: foreground) {
             start()
         }
     }
 
     private func start() {
         startedAt = Date()
+        nextLook = Date.distantPast
         location.startBackground(owner: Self.owner)
         diagnostics.noteFollow("connection: coarse location on, light feed while locked")
         limit = Task { [weak self] in
@@ -99,19 +121,20 @@ final class ConnectionBackground {
             guard !Task.isCancelled, let self else { return }
             self.sync(foreground: self.foreground)
         }
-        poller = Task { [weak self] in
+        beat = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let wait = await self.pollOnce()
-                try? await Task.sleep(for: .seconds(wait))
+                self.tick()
+                try? await Task.sleep(for: .seconds(Self.beatSeconds))
             }
         }
     }
 
     private func stop(_ reason: FollowPolicy.Reason) {
-        poller?.cancel()
+        beat?.cancel()
         limit?.cancel()
-        poller = nil
+        giveUpLook()
+        beat = nil
         limit = nil
         startedAt = nil
         location.stopBackground(owner: Self.owner)
@@ -122,14 +145,39 @@ final class ConnectionBackground {
         }
     }
 
-    // One look at the two stops, only while the app is hidden. Returns the wait.
-    private func pollOnce() async -> TimeInterval {
+    private func giveUpLook() {
+        lookId += 1
+        look?.cancel()
+        look = nil
+        lookBegan = nil
+    }
+
+    // Every ten seconds, only while the app is hidden: start a look when it is time (and none is out), give up one that has
+    // been out too long, and say "Not updated" when the last answer has got old. Nothing here waits for the network.
+    func tick(now: Date = Date()) {
         sync(foreground: foreground)
-        guard startedAt != nil else { return 60 }
-        guard !foreground, let pair = cards.pair else { return 30 }
-        let wait = ConnectionActivityPolicy.pollInterval(pair: pair, now: Date())
-        let answer = await CardFeedClient.answer(stopIds: [pair.at.stopId, pair.to.stopId])
-        guard !foreground, cards.pair?.mine.trip == pair.mine.trip, cards.pair?.theirs.trip == pair.theirs.trip else { return wait }
+        guard startedAt != nil, !foreground, let pair = cards.pair else { return }
+        if let began = lookBegan, now.timeIntervalSince(began) > Self.lookLimit { giveUpLook() }
+        if look == nil, now >= nextLook {
+            nextLook = now.addingTimeInterval(ConnectionActivityPolicy.pollInterval(pair: pair, now: now))
+            lookBegan = now
+            lookId += 1
+            let id = lookId
+            look = Task { [weak self] in
+                guard let self else { return }
+                await self.lookOnce(pair, id: id)
+            }
+        }
+        cards.quietFromBackground(now: now)
+    }
+
+    // One look at the two stops.
+    private func lookOnce(_ pair: ConnectionPair, id: Int) async {
+        let answer = await feed([pair.at.stopId, pair.to.stopId])
+        guard id == lookId else { return }
+        look = nil
+        lookBegan = nil
+        guard startedAt != nil, !foreground, cards.pair?.mine.trip == pair.mine.trip, cards.pair?.theirs.trip == pair.theirs.trip else { return }
         let now = Date()
         switch ConnectionActivityPolicy.afterPoll(pair: pair, answer: answer, now: now) {
         case .push(let next, let state):
@@ -138,8 +186,7 @@ final class ConnectionBackground {
         case .left(let state):
             cards.finishLeft(state)
         case .wait:
-            break
+            cards.quietFromBackground(now: now)
         }
-        return wait
     }
 }
