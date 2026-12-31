@@ -6,7 +6,7 @@
 import { ROUTE_COLOURS } from "./routes.mjs";
 import { OLD_DATA_S } from "./live-status.mjs";
 import { stopRowHtml } from "./stops.mjs";
-import { DEFAULT_COLOUR, displayRouteId, hubEscape, inferredRouteOf, isRail, routeColours, routeLongName } from "./display.mjs";
+import { DEFAULT_COLOUR, displayRouteId, hubEscape, inferredRouteOf, isRail, routeColours, routeLongName, vehicleNumber } from "./display.mjs";
 
 export const MAX_ROWS = 6; // results shown at once
 export const MIN_BUS_ROWS = 2; // kept for buses when both kinds match, so a route never crowds them out
@@ -116,10 +116,14 @@ export function searchRoutes(catalog, query) {
 
 // --- Buses ------------------------------------------------------------------------
 
-/** A vehicle's fleet number; "" for the long AVL ids (a GUID with dashes) some feeds name vehicles by. */
+/**
+ * A vehicle's fleet number: a bus's id as it is, a train's number cut from its id ("31~0k3ax", "20261230_101E_31": display.mjs,
+ * vehicleNumber); "" for the long AVL ids (a GUID with dashes) some feeds name vehicles by. The row keeps the raw id: it is what
+ * picks the vehicle.
+ */
 export function fleetNumber(vehicle) {
-  const id = String(vehicle?.id ?? "");
-  return /^[A-Za-z0-9]{1,8}$/.test(id) ? id : "";
+  const number = vehicleNumber(vehicle?.id);
+  return /^[A-Za-z0-9]{1,8}$/.test(number) ? number : "";
 }
 
 /** Vehicles whose fleet number is the typed digits or starts with them (two digits or more), exact first. */
