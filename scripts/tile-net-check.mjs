@@ -219,11 +219,12 @@ await scenario("tile-zoom-lost-in-a-move", false, async (c) => {
   // gives the layer its zoom back, never fires. This is what a throw between Leaflet's two reset events does to the layer.
   const state = await c.page.evaluate((lookup) => {
     const m = window.__leafletMap || window.__earlyMap; const throwing = () => { throw new Error("a handler that throws"); };
+    const layer = eval(lookup); // found before the reset: afterwards it has no zoom, and the lookup asks for one
+    if (!layer) return { tileZoom: "layer not found by the check" };
     m.on("moveend", throwing);
     try { m.setView([39.7502, -104.9762], 15, { animate: false }); } catch (e) { /* the throw reaches here */ }
     m.off("moveend", throwing);
-    const layer = eval(lookup);
-    return { tileZoom: layer ? layer._tileZoom : "layer not found by the check" };
+    return { tileZoom: layer._tileZoom };
   }, layerOf).catch((e) => ({ error: String(e) }));
   if (state.error) { c.problems.push(`the check could not set the state: ${state.error.split("\n")[0]}`); return; }
   if (state.tileZoom !== undefined) { c.problems.push(`the layer still had its zoom (${state.tileZoom}) right after the failed reset, so nothing was tested`); return; }
