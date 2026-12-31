@@ -154,6 +154,7 @@ struct FindSheet: View {
     // MARK: Nothing typed: the saved stops
 
     @ViewBuilder private var savedSection: some View {
+        ConnectionSearchRow()
         if browse.saved.stops.isEmpty {
             Text("Type a route, a stop name or number, or a bus number. Stops you star are kept here.")
                 .font(.subheadline).foregroundStyle(.secondary)

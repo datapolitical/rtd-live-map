@@ -64,6 +64,7 @@ struct VehicleCard: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
+                ConnectionButton(item: item, rail: route.isRail)
                 Button(action: recenter) {
                     Image(systemName: "scope").font(.title3).frame(width: 44, height: 44)
                 }.accessibilityLabel("Center on vehicle")
