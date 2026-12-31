@@ -115,7 +115,7 @@ private struct HubBox: View {
                         .scaleEffect(0.9)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(vehicle.line.isEmpty ? "No route" : "Route \(routeFor(vehicle.line, live).label)"), vehicle \(vehicle.id)")
+                .accessibilityLabel("\(vehicle.line.isEmpty ? "No route" : "Route \(routeFor(vehicle.line, live).label)"), vehicle \(vehicle.number)")
             }
         }
     }

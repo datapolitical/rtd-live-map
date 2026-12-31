@@ -20,6 +20,17 @@ struct Vehicle: Identifiable, Codable, Equatable {
     // Column 19: which known garage a parked vehicle is at ("Platte" and others).
     var garageName: String = ""
 
+    // The relay names a train "number~tag" so that trains on different lines sharing a number do not replace each
+    // other (public/relay.mjs shows the part before the "~"). The whole id stays the key for every lookup (the
+    // fleet, the selection, following, links); a rider only ever reads or hears this number. A bus id has no "~".
+    var number: String { Self.plainNumber(id) }
+
+    // The same cut for the places that hold only an id string (a saved ride, a link, a sighting).
+    static func plainNumber(_ id: String) -> String {
+        guard let cut = id.firstIndex(of: "~") else { return id }
+        return String(id[..<cut])
+    }
+
     var line: String { route.isEmpty ? guessedRoute : route }
     var isGuess: Bool { route.isEmpty && !guessedRoute.isEmpty }
     var tripToRequest: String? { route.isEmpty || trip.isEmpty ? nil : trip }

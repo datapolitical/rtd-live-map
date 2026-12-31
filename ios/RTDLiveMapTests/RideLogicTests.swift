@@ -72,6 +72,30 @@ final class RideBookTests: XCTestCase {
         XCTAssertEqual(book.add(Made.ride(vehicle: "6142", at: Made.denver(2026, 12, 29, 17, 40))), .added)
     }
 
+    func testARideSavedWithATagMatchesTheSameTrainWithoutIt() {
+        var book = RideBook()
+        // Saved before the app cut a train's id to its number: the saved text stays as it is.
+        let old = Made.ride(route: "A", vehicle: "7001~x9", at: Made.denver(2026, 12, 29, 8, 10))
+        XCTAssertEqual(book.add(old), .added)
+        XCTAssertEqual(book.rides.first?.vehicle, "7001~x9")
+        XCTAssertEqual(old.vehicleNumber, "7001")
+        // Looked up by the relay's id or by the plain number: both find it.
+        XCTAssertEqual(book.ridesOnVehicle("7001~x9").map(\.id), [old.id])
+        XCTAssertEqual(book.ridesOnVehicle("7001").map(\.id), [old.id])
+        XCTAssertTrue(book.ridesOnVehicle("7002").isEmpty)
+        // A ride saved the new way, ten minutes later, is the same ride; the evening run is a second one.
+        XCTAssertEqual(book.add(Made.ride(route: "A", vehicle: "7001", at: Made.denver(2026, 12, 29, 8, 20))), .duplicate(old.id))
+        XCTAssertEqual(book.add(Made.ride(route: "A", vehicle: "7001", at: Made.denver(2026, 12, 29, 17, 40))), .added)
+        XCTAssertEqual(book.ridesOnVehicle("7001~x9").count, 2)
+        // A MyRide row with the plain number is already here too.
+        let imported = [Made.ride(route: "A", vehicle: "7001", at: Made.denver(2026, 12, 29, 8, 10), origin: .imported)]
+        XCTAssertEqual(book.split(imported: imported).already, 1)
+        // What the rider reads and the vehicle count use the plain number.
+        XCTAssertEqual(old.detailWords, "Vehicle 7001 · Eastbound")
+        XCTAssertEqual(old.originWords, "Vehicle 7001 · marked by you")
+        XCTAssertEqual(RideStats.make(from: book.rides).vehicles, ["7001"])
+    }
+
     func testEditDeleteAndDeleteAll() {
         var book = RideBook()
         var ride = Made.ride(at: Made.denver(2026, 12, 29, 8, 10))

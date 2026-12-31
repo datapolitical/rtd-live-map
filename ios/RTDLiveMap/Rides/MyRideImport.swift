@@ -509,7 +509,7 @@ extension Ride {
         } else if vehicle.isEmpty {
             parts.append("Vehicle not known")
         } else {
-            parts.append("Vehicle \(vehicle)")
+            parts.append("Vehicle \(vehicleNumber)")
         }
         if !direction.isEmpty { parts.append(direction) }
         if origin == .imported { parts.append("imported") }
@@ -521,11 +521,11 @@ extension Ride {
         switch origin {
         case .imported:
             if isTrainTap { return "Train tap · imported · the file does not say which line" }
-            return (vehicle.isEmpty ? "Vehicle not known" : "Vehicle \(vehicle)") + " · imported"
+            return (vehicle.isEmpty ? "Vehicle not known" : "Vehicle \(vehicleNumber)") + " · imported"
         case .suggestionConfirmed:
-            return "Vehicle \(vehicle) · marked after the app asked"
+            return "Vehicle \(vehicleNumber) · marked after the app asked"
         case .tapped:
-            return "Vehicle \(vehicle) · marked by you"
+            return "Vehicle \(vehicleNumber) · marked by you"
         }
     }
 }

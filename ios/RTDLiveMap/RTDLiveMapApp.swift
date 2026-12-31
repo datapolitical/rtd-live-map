@@ -289,7 +289,7 @@ struct MapScreen: View {
                                 maxHeight: roomHeight * 0.55)
                 } else {
                     HStack {
-                        Text("Vehicle \(id) is no longer on the map.").font(.subheadline)
+                        Text("Vehicle \(Vehicle.plainNumber(id)) is no longer on the map.").font(.subheadline)
                         Spacer()
                         CloseButton { model.select(nil) }
                     }

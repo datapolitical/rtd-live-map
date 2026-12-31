@@ -676,14 +676,14 @@ struct TransitMap: UIViewRepresentable {
             var text: String
             switch look.kind {
             case .dot where !look.guessed:
-                text = "No route reported, vehicle \(item.id)"
+                text = "No route reported, vehicle \(item.number)"
             case .dot:
-                text = "Likely route FreeRide, vehicle \(item.id)"
+                text = "Likely route FreeRide, vehicle \(item.number)"
             case .freeRide(let end):
                 let toward = end == .union ? ", toward Union Station" : (end == .civic ? ", toward Civic Center" : "")
-                text = "\(look.guessed ? "Likely route" : "Route") FreeRide\(toward), vehicle \(item.id)"
+                text = "\(look.guessed ? "Likely route" : "Route") FreeRide\(toward), vehicle \(item.number)"
             case .badge:
-                text = "\(look.guessed ? "Likely route" : "Route") \(pin.route.label), \(item.destination), vehicle \(item.id)"
+                text = "\(look.guessed ? "Likely route" : "Route") \(pin.route.label), \(item.destination), vehicle \(item.number)"
             }
             if let direction = look.direction {
                 text += ", heading \(direction)"

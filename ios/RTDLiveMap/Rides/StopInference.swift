@@ -26,7 +26,7 @@ enum RideRecording {
         let stop = rows.flatMap { StopInference.nearest(to: place, among: $0) }
         let row = stop.flatMap { found in rows?.first { $0.stop == found.name && $0.stopId == (found.id ?? "") } }
         return Ride(boardedAt: now, route: vehicle.line, routeLabel: route.label, colorKey: route.colorKey,
-                    vehicle: vehicle.id, trip: vehicle.trip.isEmpty ? nil : vehicle.trip,
+                    vehicle: vehicle.number, trip: vehicle.trip.isEmpty ? nil : vehicle.trip,
                     direction: vehicle.directionName, destination: vehicle.destination,
                     boardingStop: stop, leavingStop: nil, place: place,
                     scheduledAt: row?.scheduled.map { Date(timeIntervalSince1970: $0) },

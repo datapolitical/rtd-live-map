@@ -60,7 +60,7 @@ struct VehicleCard: View {
                 RouteBadge(route: route, guess: item.isGuess)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(destination).font(.headline).lineLimit(2)
-                    Text((item.isGuess ? "Likely route · " : "") + (route.isRail ? "Train " : "Vehicle ") + item.id)
+                    Text((item.isGuess ? "Likely route · " : "") + (route.isRail ? "Train " : "Vehicle ") + item.number)
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)

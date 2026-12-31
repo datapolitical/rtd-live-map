@@ -358,7 +358,7 @@ final class RidesHub: ObservableObject {
         }
     }
 
-    func ridesOn(_ vehicle: String) -> [Ride] { store.book.rides.filter { $0.vehicle == vehicle } }
+    func ridesOn(_ vehicle: String) -> [Ride] { store.book.ridesOnVehicle(vehicle) }
 
     // MARK: Suggestions (the phone moving along with one vehicle)
 
@@ -384,10 +384,10 @@ final class RidesHub: ObservableObject {
         switch RideMatcher.evaluate(samples, now: now) {
         case .suggest(let id, let since):
             guard suggestion?.vehicleId != id, (quieted[id] ?? .distantPast) < Date(),
-                  !store.book.rides.contains(where: { $0.vehicle == id && abs($0.boardedAt.timeIntervalSinceNow) < RideBook.duplicateWindow }),
+                  !store.book.ridesOnVehicle(id).contains(where: { abs($0.boardedAt.timeIntervalSinceNow) < RideBook.duplicateWindow }),
                   let vehicle = fleet.vehicles[id] else { return }
             let route = fleet.route(vehicle.line)
-            suggestion = RideSuggestion(vehicleId: id, label: (route.isRail ? "Train " : "Route ") + route.label + " (vehicle \(id))",
+            suggestion = RideSuggestion(vehicleId: id, label: (route.isRail ? "Train " : "Route ") + route.label + " (vehicle \(Vehicle.plainNumber(id)))",
                                         since: Date(timeIntervalSince1970: since))
             suggestedAt = Date()
         case .ambiguous, .none:
@@ -707,7 +707,7 @@ final class RidesHub: ObservableObject {
             try? await Task.sleep(for: .seconds(20))
             guard let self, let left = self.pendingLink, left == target else { return }
             self.pendingLink = nil
-            self.say(target.vehicle.isEmpty ? nil : "Vehicle \(target.vehicle) is not on the map right now")
+            self.say(target.vehicle.isEmpty ? nil : "Vehicle \(Vehicle.plainNumber(target.vehicle)) is not on the map right now")
         }
     }
 

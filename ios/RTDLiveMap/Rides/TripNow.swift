@@ -98,10 +98,10 @@ struct TripNowText: Equatable {
 
     static func vehicleLine(_ sighting: VehicleSighting, at date: Date) -> String {
         let noun = sighting.isRail ? "Train" : "Bus"
-        guard let reported = sighting.reportedAt else { return "\(noun) \(sighting.id): report time unknown" }
+        guard let reported = sighting.reportedAt else { return "\(noun) \(Vehicle.plainNumber(sighting.id)): report time unknown" }
         let age = max(0, Int(date.timeIntervalSince(reported)))
         let word = age > Int(RideActivityState.freshSeconds) ? "last reported" : "reported"
-        return "\(noun) \(sighting.id) \(word) \(RideActivityDisplay.elapsed(age)) ago"
+        return "\(noun) \(Vehicle.plainNumber(sighting.id)) \(word) \(RideActivityDisplay.elapsed(age)) ago"
     }
 
     static func alsoLine(_ also: TripNow.Also) -> String {

@@ -242,7 +242,7 @@ struct RideActionsRow: View {
         let past = hub.settings.keepRides ? hub.ridesOn(item.id) : []
         if let last = past.last {
             Button { hub.present(.day(Denver.key(last.boardedAt))) } label: {
-                Text("You have ridden \(item.id) \(past.count == 1 ? "once" : "\(past.count) times"), last on \(DayTitle.text(forKey: Denver.key(last.boardedAt)))")
+                Text("You have ridden \(item.number) \(past.count == 1 ? "once" : "\(past.count) times"), last on \(DayTitle.text(forKey: Denver.key(last.boardedAt)))")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                     .frame(minHeight: 32, alignment: .leading)
             }

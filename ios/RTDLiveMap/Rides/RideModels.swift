@@ -65,6 +65,10 @@ struct Ride: Codable, Identifiable, Equatable {
     var scanId: String?               // the MyRide scan id (or one made from the row): a file is never added twice
     var trainTap: Bool?               // a tap on a station platform: the file does not say which line or vehicle
 
+    // The vehicle as a rider reads it and as rides are compared. A ride saved before the app cut a train's id to its
+    // plain number may hold "number~tag"; the saved text is left as it is and read through this.
+    var vehicleNumber: String { Vehicle.plainNumber(vehicle) }
+
     var resolved: Bool { boardingStop != nil && !route.isEmpty && !routeGuessed }
     var isTrainTap: Bool { trainTap == true }
 }
@@ -86,7 +90,7 @@ struct RideBook: Codable, Equatable {
     mutating func add(_ ride: Ride) -> AddResult {
         // A ride with no vehicle (a train tap) is never "the same vehicle" as another one.
         if !ride.vehicle.isEmpty, let same = rides.first(where: {
-            $0.vehicle == ride.vehicle && abs($0.boardedAt.timeIntervalSince(ride.boardedAt)) < Self.duplicateWindow
+            $0.vehicleNumber == ride.vehicleNumber && abs($0.boardedAt.timeIntervalSince(ride.boardedAt)) < Self.duplicateWindow
         }) { return .duplicate(same.id) }
         rides.append(ride)
         sort()
@@ -102,6 +106,13 @@ struct RideBook: Codable, Equatable {
     mutating func remove(_ id: UUID) { rides.removeAll { $0.id == id } }
     mutating func removeAll() { rides = [] }
 
+    // The rides on one vehicle, given by its relay id or its plain number: a ride saved with a train's "number~tag"
+    // and one saved with the number alone are the same vehicle.
+    func ridesOnVehicle(_ vehicle: String) -> [Ride] {
+        let number = Vehicle.plainNumber(vehicle)
+        return rides.filter { $0.vehicleNumber == number }
+    }
+
     // Imported rides that are not here yet, and how many are. A ride is already here when its scan id is (so the
     // same file twice, or a newer file that overlaps an older one, adds only what is new), or when it is on the
     // same vehicle within a minute of a ride recorded in the app. Rides with no vehicle never meet that second rule.
@@ -115,7 +126,7 @@ struct RideBook: Codable, Equatable {
             } else if !ride.vehicle.isEmpty, rides.contains(where: {
                 // Rides that came from a file are told apart by their scan ids, not by time.
                 ($0.origin != .imported || $0.scanId == nil)
-                    && $0.vehicle == ride.vehicle && abs($0.boardedAt.timeIntervalSince(ride.boardedAt)) < 60
+                    && $0.vehicleNumber == ride.vehicleNumber && abs($0.boardedAt.timeIntervalSince(ride.boardedAt)) < 60
             }) {
                 already += 1
             } else {
@@ -199,7 +210,7 @@ struct RideStats: Equatable {
                 byRoute[ride.route] = (ride.routeLabel, ride.colorKey, (old?.count ?? 0) + 1)
             }
             // A train tap has no vehicle: the station it names is never counted as one.
-            if !ride.vehicle.isEmpty { vehicles.insert(ride.vehicle) }
+            if !ride.vehicle.isEmpty { vehicles.insert(ride.vehicleNumber) }
             if let stop = ride.boardingStop, let point = stop.point {
                 let old = byPlace[stop.key]
                 byPlace[stop.key] = (stop.name, point, (old?.count ?? 0) + 1, true)

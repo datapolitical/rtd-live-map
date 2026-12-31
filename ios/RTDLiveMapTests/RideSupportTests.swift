@@ -59,6 +59,17 @@ final class StopInferenceTests: XCTestCase {
         XCTAssertTrue(ride.routeGuessed)
         XCTAssertFalse(ride.resolved)
     }
+
+    func testARideRecordedFromATaggedTrainStoresThePlainNumber() {
+        let train = Vehicle(id: "7001~x9", route: "A", trip: "T4", longitude: -104.9901, latitude: 39.7404, reported: 990,
+                            occupancy: nil, destination: "Made-up terminal", guessedRoute: "", atGarage: false, delay: nil,
+                            uncertain: false, directionName: "Westbound", freeRideTarget: "")
+        let ride = RideRecording.make(vehicle: train, route: Route(label: "A", name: "Made-up line", isRail: true, colorKey: "A"),
+                                      rows: nil, now: Date(timeIntervalSince1970: 1_000))
+        XCTAssertEqual(ride.vehicle, "7001")
+        XCTAssertFalse(ride.detailWords.contains("~"))
+        XCTAssertFalse(ride.originWords.contains("~"))
+    }
 }
 
 final class RideActivityFeedTests: XCTestCase {
