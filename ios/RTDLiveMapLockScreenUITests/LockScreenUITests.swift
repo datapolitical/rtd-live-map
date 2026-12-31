@@ -66,9 +66,13 @@ final class LockScreenUITests: XCTestCase {
     private func allowIfAsked() {
         let answers = springboard.buttons.matching(NSPredicate(format: "label IN {'Always Allow', 'Allow'}"))
         guard answers.count > 0 else { return }
-        note("the Lock Screen asked about Live Activities: answering \(answers.element(boundBy: 0).label)")
+        let button = answers.element(boundBy: 0)
+        note("the Lock Screen asked about Live Activities: answering \(button.label)")
         save("prompt")
-        answers.element(boundBy: 0).tap()
+        // The button is on the screen, but while the card slides up the accessibility tree can say it has no hit point
+        // ("Not hittable", seen once). So the tap goes to the middle of where the button is.
+        let frame = button.frame
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         sleep(2)
     }
 
