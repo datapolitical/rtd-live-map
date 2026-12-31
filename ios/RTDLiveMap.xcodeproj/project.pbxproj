@@ -6,6 +6,46 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		42D3C949E954ABCB45FE57DE /* ConnectionActivityTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 26118B097B80F901F39E6F0A;
+		};
+		478AF47A1106864B4707BBDC /* ConnectionLiveActivity.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = 4ACE885907AA4D9580838229;
+		};
+		FD725E4D87BEF081D8B8B4C8 /* ConnectionActivityViews.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = 2C1302D3957691F6456752E2;
+		};
+		0E6D7F0303A2C7AEF0544D02 /* ConnectionActivityViews.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 2C1302D3957691F6456752E2;
+		};
+		F362723D698871D3921746BA /* ConnectionShared.swift in widget */ = {
+			isa = PBXBuildFile;
+			fileRef = 6747D61A4E315876EE331D7F;
+		};
+		5A8C25143E6BFB99FDAC9A26 /* ConnectionShared.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 6747D61A4E315876EE331D7F;
+		};
+		EB871C3FC903C23B8E4FCD34 /* ConnectionGallery.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 9553577A5ACC1C4A0EDD858B;
+		};
+		9234C8E215D2FA78D0E6264F /* ConnectionBackground.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = DF2D9CEBB8B9349351C14F85;
+		};
+		1BB1528A4CAB76CB7A9D90F6 /* ConnectionActivities.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 461D6BA3348153BCC514CBCE;
+		};
+		BBCF9ABB672AB4E5FD557DBA /* ConnectionCardPlan.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 9F8184A45FEA8075B8ADFD9D;
+		};
 		D922C2BE0774DD93F87D58D5 /* ConnectionModelTests.swift in tests */ = {
 			isa = PBXBuildFile;
 			fileRef = DCBCF25D9AC0C0ECE0479DE0;
@@ -409,6 +449,54 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		26118B097B80F901F39E6F0A /* ConnectionActivityTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionActivityTests.swift;
+			sourceTree = "<group>";
+		};
+		4ACE885907AA4D9580838229 /* ConnectionLiveActivity.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionLiveActivity.swift;
+			sourceTree = "<group>";
+		};
+		2C1302D3957691F6456752E2 /* ConnectionActivityViews.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionActivityViews.swift;
+			sourceTree = "<group>";
+		};
+		6747D61A4E315876EE331D7F /* ConnectionShared.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionShared.swift;
+			sourceTree = "<group>";
+		};
+		9553577A5ACC1C4A0EDD858B /* ConnectionGallery.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionGallery.swift;
+			sourceTree = "<group>";
+		};
+		DF2D9CEBB8B9349351C14F85 /* ConnectionBackground.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionBackground.swift;
+			sourceTree = "<group>";
+		};
+		461D6BA3348153BCC514CBCE /* ConnectionActivities.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionActivities.swift;
+			sourceTree = "<group>";
+		};
+		9F8184A45FEA8075B8ADFD9D /* ConnectionCardPlan.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionCardPlan.swift;
+			sourceTree = "<group>";
+		};
 		DCBCF25D9AC0C0ECE0479DE0 /* ConnectionModelTests.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -989,6 +1077,10 @@
 				39CF870C859FC5C44D5F6EC8,
 				7D3DEBFD950296C3AA2D72F8,
 				3BBD28DD144F2100E7BF191E,
+				9F8184A45FEA8075B8ADFD9D,
+				461D6BA3348153BCC514CBCE,
+				DF2D9CEBB8B9349351C14F85,
+				9553577A5ACC1C4A0EDD858B,
 			);
 			path = Connection;
 			sourceTree = "<group>";
@@ -1052,6 +1144,7 @@
 				E4625941648731074E50C49A,
 				0C851DAA131F38BE2A40ABED,
 				DCBCF25D9AC0C0ECE0479DE0,
+				26118B097B80F901F39E6F0A,
 			);
 			path = RTDLiveMapTests;
 			sourceTree = "<group>";
@@ -1118,6 +1211,8 @@
 				F800FE64EDBE8B0B448FE218,
 				D82859C4E7B91755B711B590,
 				FAF01E7F40A5CCBD325C239D,
+				6747D61A4E315876EE331D7F,
+				2C1302D3957691F6456752E2,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -1129,6 +1224,7 @@
 				183B3046CCA85B2C1ED3DE2B,
 				651D6819E0A9E4B214851662,
 				962BA3F0FBF14A1F724866F4,
+				4ACE885907AA4D9580838229,
 			);
 			path = RTDLiveMapWidgets;
 			sourceTree = "<group>";
@@ -1331,6 +1427,12 @@
 				4295EA2824FF44C18DCAF916,
 				1B47EBCFF8D7F3719530A67D,
 				93BF27DCB212EE990A34BAC6,
+				BBCF9ABB672AB4E5FD557DBA,
+				1BB1528A4CAB76CB7A9D90F6,
+				9234C8E215D2FA78D0E6264F,
+				EB871C3FC903C23B8E4FCD34,
+				5A8C25143E6BFB99FDAC9A26,
+				0E6D7F0303A2C7AEF0544D02,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1352,6 +1454,7 @@
 				3FB65325684BF4DF34AB49A4,
 				5128B0B2554556D1633B1561,
 				D922C2BE0774DD93F87D58D5,
+				42D3C949E954ABCB45FE57DE,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1365,6 +1468,9 @@
 				92AEAFCDBA428C6CECA17424,
 				BE0F4A6B60D73C8C4D9A936B,
 				410B33B0258344B8B76731C1,
+				F362723D698871D3921746BA,
+				FD725E4D87BEF081D8B8B4C8,
+				478AF47A1106864B4707BBDC,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

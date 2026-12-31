@@ -72,6 +72,9 @@ for mode in light dark; do
   shoot 9e-connection-doubt "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection doubt
   shoot 9f-connection-there "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection there
   shoot 9g-connection-left "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection left
+  shoot 9j-connection-lock "$mode" 4 -SampleScreen connectionlock
+  shoot 9k-connection-lock-more "$mode" 4 -SampleScreen connectionlock2
+  shoot 9l-connection-island "$mode" 4 -SampleScreen connectionisland
   # The followed card at the largest text size the accessibility settings offer.
   xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
   shoot 9h-connection-plenty-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection plenty

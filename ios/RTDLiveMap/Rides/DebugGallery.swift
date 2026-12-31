@@ -144,7 +144,7 @@ extension RidesHub {
     }
 }
 
-// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|calendar|day|stats|alerts|tripalerts|tripalertsempty|import|importday|importsettings|importformat`.
+// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|connectionlock|connectionlock2|connectionisland|calendar|day|stats|alerts|tripalerts|tripalertsempty|import|importday|importsettings|importformat`.
 struct RidesGallery: View {
     static var requested: String? { UserDefaults.standard.string(forKey: "SampleScreen") }
 
@@ -157,6 +157,9 @@ struct RidesGallery: View {
         case "liveactivity2": LiveActivityGallery(page: 2)
         case "liveactivity3": LiveActivityGallery(page: 3)
         case "liveactivity4": LiveActivityGallery(page: 4)
+        case "connectionlock": ConnectionActivityGallery(page: 1)
+        case "connectionlock2": ConnectionActivityGallery(page: 2)
+        case "connectionisland": ConnectionActivityGallery(page: 3)
         case "calendar": NavigationStack { CalendarScreen(hub: hub) }
         case "day": NavigationStack { DayScreen(hub: hub, key: Denver.key(Denver.addDays(Date(), -2))) }
         case "stats": NavigationStack { StatsScreen(hub: hub) }
