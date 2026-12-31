@@ -125,23 +125,24 @@ final class LockScreenUITests: XCTestCase {
         return app
     }
 
-    // What the Lock Screen's accessibility tree says the card's minutes are, e.g. "9 minutes" (nil while the card is not there).
-    private func bigText() -> String? {
-        let found = springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ min(ute)?s?|now")).firstMatch
-        return found.exists ? found.label : nil
-    }
-
     // True while the card (the real one, or the timer candidates) is on the Lock Screen.
     private func cardIsUp() -> Bool {
         let pattern = ".*(Union Station|[0-9]+ min|timerInterval).*"
         return springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch.exists
     }
 
-    // The words the accessibility tree gives for the card, to set beside what the picture shows.
+    // The words the accessibility tree gives for the card, to set beside what the picture shows. Read from one snapshot of the
+    // tree: the card's texts change by themselves, and asking for them one at a time can find an element gone.
     private func cardWords() -> String {
-        let pattern = ".*([0-9]+ min|[0-9]:[0-9][0-9]|Union Station|from now|long ago|short words|timerInterval|timer style).*"
-        let found = springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).allElementsBoundByIndex
-        return found.map { $0.label }.joined(separator: " | ")
+        guard let tree = try? springboard.snapshot() else { return "(no snapshot of the Lock Screen)" }
+        var labels: [String] = []
+        func walk(_ item: XCUIElementSnapshot) {
+            if item.elementType == .staticText, !item.label.isEmpty { labels.append(item.label) }
+            for child in item.children { walk(child) }
+        }
+        walk(tree)
+        let pattern = "[0-9]+ min|[0-9]:[0-9][0-9]|Union Station|from now|long ago|short words|timerInterval|timer style"
+        return labels.filter { $0.range(of: pattern, options: .regularExpression) != nil }.joined(separator: " | ")
     }
 
     // Waits for the card to be on the Lock Screen (answering the Live Activities question if it comes first).
