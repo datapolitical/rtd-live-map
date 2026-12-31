@@ -18,24 +18,28 @@ mark() { echo "{\"ev\":\"phase\",\"name\":\"$1\",\"at\":\"$(date -u +%T)\"}" >> 
 
 run_variant() {
   name="$1"; early="$2"; LOG="$out/$name.log"; : > "$LOG"
-  node scripts/sim-repro-server.mjs dist 8123 "$LOG" $early > "$out/$name-server.txt" 2>&1 &
+  PORT=$((8120 + RANDOM % 70)); node scripts/sim-repro-server.mjs dist $PORT "$LOG" $early > "$out/$name-server.txt" 2>&1 &
   srv=$!; sleep 2
+  xcrun simctl terminate "$UDID" com.apple.mobilesafari > /dev/null 2>&1; sleep 1
+  xcrun simctl privacy "$UDID" grant location com.apple.mobilesafari > /dev/null 2>&1 || true
   ui dark
   mark open
-  xcrun simctl openurl "$UDID" "http://127.0.0.1:8123/?run=$name-$RANDOM"
+  xcrun simctl openurl "$UDID" "http://127.0.0.1:$PORT/?run=$name-$RANDOM"
   sleep 30; shot "$name-1-open"
   mark A-away-and-flip-3-times-tiles-fine
   away; for i in 1 2 3; do ui light; sleep 1; ui dark; sleep 1; done; sleep 15
   back; sleep 12; shot "$name-2-back-after-flips"
   mark B-away-requests-hang-flip-and-back
-  curl -s "http://127.0.0.1:8123/__hang?on=1" > /dev/null
+  curl -s "http://127.0.0.1:$PORT/__hang?on=1&n=5" > /dev/null
   away; ui light; sleep 2; ui dark; sleep 2; ui light; sleep 2; ui dark; sleep 15
   back; sleep 4; shot "$name-3-back-while-hanging"
-  curl -s "http://127.0.0.1:8123/__hang?on=0" > /dev/null
+  curl -s "http://127.0.0.1:$PORT/__hang?on=0" > /dev/null
   sleep 30; shot "$name-4-requests-allowed-again"
   mark C-away-end-in-light
   away; ui light; sleep 15; back; sleep 12; shot "$name-5-light"
   ui dark; sleep 15; shot "$name-6-dark-again-in-front"
+  mark D-away-for-3-minutes-tiles-fine
+  away; sleep 180; back; sleep 15; shot "$name-7-after-3-minutes"
   mark done
   kill $srv 2>/dev/null; wait $srv 2>/dev/null
   echo "--- $name: log summary"; node -e '

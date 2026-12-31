@@ -44,7 +44,7 @@ async function scenario(name, hangAtStart, body) {
   const context = await browser.newContext({ viewport: { width: 375, height: 800 }, deviceScaleFactor: 2, colorScheme: "dark", serviceWorkers: "block" });
   const page = await context.newPage();
   // hang: which tile requests are held open for ever (never answered, never failed). requests: every tile request, in order.
-  const state = { hang: hangAtStart ? () => true : () => false, requests: [], held: [] };
+  const state = { hang: typeof hangAtStart === "function" ? hangAtStart : hangAtStart ? () => true : () => false, requests: [], held: [] };
   await page.route(/\/tiles\/img\//, (route) => {
     const url = route.request().url();
     state.requests.push(url);
@@ -81,7 +81,7 @@ async function scenario(name, hangAtStart, body) {
   });
   const removedGood = () => page.evaluate(() => window.__goodRemoved);
   try {
-    await page.goto(base + "/", { waitUntil: "load" });
+    await page.goto(base + "/", { waitUntil: "commit" }); // not "load": that waits for the tiles, and some scenarios never answer them
     await page.waitForFunction(() => window.__leafletMap || window.__earlyMap, null, { timeout: 30_000 });
     await page.evaluate(([c, z]) => { window.__noReload = true; (window.__leafletMap || window.__earlyMap).setView(c, z, { animate: false }); }, [CENTER, ZOOM]);
     const before0 = await view();
@@ -185,9 +185,8 @@ await scenario("layer-lost", false, async (c) => {
   if (!second) c.problems.push(`the painted layer was taken out and did not come back within ${WAIT_MS / 1000} s`);
 });
 
-await scenario("one-tile-hangs-for-ever", false, async (c) => {
-  const isTarget = (url) => { const m = TILE.exec(url); return !!m && +m[2] === TX && +m[3] === TY; };
-  c.state.hang = isTarget;
+const isTarget = (url) => { const m = TILE.exec(url); return !!m && +m[2] === TX && +m[3] === TY; };
+await scenario("one-tile-hangs-for-ever", isTarget, async (c) => {
   const ready = await c.until(async () => { const ok = (await c.showing()).filter((t) => !isTarget(t.src)); return ok.length >= 4 ? ok : null; }, 40_000);
   if (!ready) { c.problems.push("the page did not show good tiles around the held one, so nothing was tested"); return; }
   const good = await c.keepWatch();

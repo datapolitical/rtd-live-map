@@ -356,7 +356,13 @@ window.__rtdTiles = function (L, map) {
     }
     return c;
   }
+  // Leaflet takes a tile element out of the page but leaves its request running; a request that never answers would keep holding
+  // its connection (a phone allows few at once), so a tile that is replaced has its request ended first (no event comes of it).
+  function cancelLoading(tile) {
+    try { var el = tile && tile.el; if (el && el.tagName === "IMG" && !el.complete && el.getAttribute("src")) el.removeAttribute("src"); } catch (_) { /* nothing to end */ }
+  }
   function rebuild() {
+    try { Object.keys(layer._tiles || {}).forEach(function (k) { cancelLoading(layer._tiles[k]); }); } catch (_) { /* a layer in a strange state */ }
     try { map.removeLayer(layer); } catch (_) { /* it was not on the map */ }
     born = {}; perTile = {}; failedTiles = {}; failedCount = 0; retried = {};
     readers[""] = null; readers["-17"] = null;
@@ -405,7 +411,7 @@ window.__rtdTiles = function (L, map) {
         return;
       }
       if (+key.split(":")[2] >= 16) zoom16 = true;
-      layer._removeTile(key); removed++; watch.replaced++;
+      layer._removeTile(key); cancelLoading(tile); removed++; watch.replaced++;
       did.push("replaced " + key + " (" + kind + ")");
     });
     if (zoom16) { readers[""] = null; readers["-17"] = null; }
