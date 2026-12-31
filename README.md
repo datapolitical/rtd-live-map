@@ -156,6 +156,29 @@ nothing of them. They are kept on that phone only (`localStorage`), never sent a
 - A trip that ends at the stop, lets nobody board there, is canceled, or is not in the file is left out.
 - `test/stops.test.mjs` and `scripts/find-stop-check.mjs` (the `find-stop` CI job) check it.
 
+## Will I make my connection?
+
+Say which bus you are on and which one you want to catch, and one card follows both and says whether you will make it.
+
+- **Which bus you are on**: the ⇄ button in that bus's bar (in words in its opened card), or the line in the search while nothing is typed. From
+  the search the only bus beside you is taken for yours ("Not your bus?" asks instead); with several you pick one, or tap yours on the map. The
+  bus's own trip says which way it is going.
+- **Which one you want**: the card lists what you can catch at the stops you have left, with the minutes to spare: first the routes that cross
+  yours, in the order you get to them, then those along the same street. Pick one, narrow the list with a route's badge, or tap the other bus on the map.
+- **From then on the map shows those two buses and the stop, and nothing else.** The card has the answer, when you get there and when the other
+  one leaves, updated about every ten seconds. The map keeps both in view as they move; moved by hand it stays put until "Show both". Once you are
+  there only the other bus is left, and when that one has gone, or the card is closed, the whole map is back.
+- **Opened again** (another app, a locked phone, a closed page) it goes straight back to the two buses with new times. It is kept on that phone
+  only, until ten minutes after the other bus has left.
+
+Every time comes from the relay. The minutes to spare are the other bus's time, less yours, less the walk (a straight line at walking pace,
+with a third added for the streets). Three minutes or more reads "You should make it", one or more "You'll probably make it", about none
+"It will be close", and less "You'll probably miss it". Those bands are a rule of thumb, not a measured chance. There is no answer while the
+data is old, RTD gives no time for one of the two, or either skips the stop.
+
+- `public/connection.mjs` has the logic and the words (`verdictOf` has the bands), `public/connection-ui.mjs` the page's side. They are fetched on the first use.
+- `test/connection.test.mjs` and `scripts/connection-check.mjs` (the `connection` CI job) check it.
+
 ## The schedule files
 
 `public/near-stops.json` (which stops the arrival minutes are chosen from), `public/station-trips.json` and `public/stops.json`

@@ -14,6 +14,8 @@ import { savedStopsHtml } from "./saved-stops.mjs";
 const FIT_PAD_TOP_LEFT = [24, 24];
 const FIT_PAD_BOTTOM_RIGHT = [64, 98];
 const FIT_MAX_ZOOM = 14; // a single bus must not zoom in to street level
+// Under the saved stops while nothing is typed (connection-ui.mjs does the rest).
+const CONNECT_ROW = '<button type="button" class="map-find-connect" data-find="connect">On a bus? Will I make my connection? ›</button>';
 
 export function createFindUi(host) {
   const { map, L } = host;
@@ -63,7 +65,7 @@ export function createFindUi(host) {
     const query = input.value.trim();
     let html = "";
     if (query) html = resultsHtml(find(query), { live: live(), loading: stopsLoading });
-    else html = `${stopsFailed ? '<p class="map-find-none">Couldn\'t load that stop right now</p>' : ""}${savedStopsHtml(host.savedStops.list(), stops)}`;
+    else html = `${stopsFailed ? '<p class="map-find-none">Couldn\'t load that stop right now</p>' : ""}${savedStopsHtml(host.savedStops.list(), stops)}${CONNECT_ROW}`;
     if (html === listHtml) return; // an unchanged list is left alone, so a tap on a row is never swallowed by a redraw
     listHtml = html;
     list.innerHTML = html;
@@ -105,6 +107,7 @@ export function createFindUi(host) {
   function pick(type, id) {
     if (type === "route") pickRoute(id);
     else if (type === "stop") pickStop(id);
+    else if (type === "connect") { putAway(); host.startConnection(); }
     else if (type === "gone") {
       host.savedStops.remove(id);
       renderResults();
@@ -116,6 +119,7 @@ export function createFindUi(host) {
   // --- A route ---------------------------------------------------------------------
 
   function pickRoute(routeId) {
+    if (host.takeRoute(routeId)) { putAway(); return; } // the connection's card asked which one they want
     const filter = routeFilterFor(buildCatalog(host.routeNames(), host.vehicles().filter(counted)), routeId);
     const routeVehicles = filter ? host.vehicles().filter((v) => counted(v) && filter.ids.has(displayRouteId(v))) : [];
     if (!filter || !routeVehicles.length) return; // the row said none out: nothing to show

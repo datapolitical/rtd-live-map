@@ -289,11 +289,11 @@ async function saved(scheme, width) {
   const rows = () => page.evaluate(() => [...document.querySelectorAll("#map-find-results .map-find-row")].map((r) => ({ id: r.dataset.stop, kind: r.dataset.find, text: r.innerText.replace(/\s+/g, " "), star: Boolean(r.querySelector(".map-find-star")), h: Math.round(r.getBoundingClientRect().height) })));
   const height = () => page.evaluate(() => Math.round(document.getElementById("map-find-panel").getBoundingClientRect().height));
   const pressed = () => page.locator("#stop-card-star").getAttribute("aria-pressed");
-  // with none saved the search is what it always was: an empty box, nothing fetched
+  // with none saved the search is a box with one quiet line under it (the way to a connection, connection-check.mjs), and nothing fetched
   await search();
   if ((await rows()).length || asked) fail(tag(`an empty box with nothing saved: ${JSON.stringify(await rows())}, stop file fetched ${asked} times`));
   const plain = await height();
-  if (plain > 70) fail(tag(`the empty panel is ${plain}px tall`));
+  if (plain > 118) fail(tag(`the empty panel is ${plain}px tall`));
   await type(page, other.id);
   await page.locator(`[data-stop="${other.id}"]`).tap();
   await page.waitForFunction(() => !document.getElementById("stop-card").hidden);
