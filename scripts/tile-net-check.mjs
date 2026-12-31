@@ -12,7 +12,9 @@
 //   5. layer-lost: the tile images, then the whole painted layer, are taken out of the page behind Leaflet's back. They must come back.
 //   6. one-tile-hangs-for-ever: one tile's request never answers, however often it is asked: it is replaced a few times and then left
 //      alone (no endless loop), and the good tiles around it are never taken out.
-//   7. healthy-page-left-alone: with every tile good, the safety net looks again and again and changes nothing (no tile taken out,
+//   7. tile-zoom-lost-in-a-move, zoom-animation-never-ended: the layer itself goes wrong (a handler threw during a reset so the layer lost its zoom; a zoom animation never ended)
+//      and the map is dragged to a new area: streets must appear there.
+//   8. healthy-page-left-alone: with every tile good, the safety net looks again and again and changes nothing (no tile taken out,
 //      no new tile request), and its report for the debug text names the counts.
 // Usage: PREVIEW_URL=https://... [EARLY_MAP_FILE=path] node scripts/tile-net-check.mjs [outDir]
 // EARLY_MAP_FILE runs the same page with another copy of early-map.js (CI uses main's, to show that this check fails without the fix).
@@ -34,12 +36,12 @@ const TY = Math.floor(((1 - Math.asinh(Math.tan((CENTER[0] * Math.PI) / 180)) / 
 const TILE = /\/tiles\/img\/[0-9a-f]+\/(dark|light)\/15\/(\d+)\/(\d+)\.webp/;
 const WAIT_MS = 30_000;
 // The safety net's times, shortened for the check (the page's own are 8 s fair time and a look every 15 s).
-const WATCH = { fair: 2500, every: 2000, quick: 1000, settle: 500 };
+const WATCH = { fair: 2500, every: 2000, quick: 1000, settle: 500, stuck: 3000 };
 
 const browser = await webkit.launch();
 let failed = false, scriptSwapped = 0;
 
-async function scenario(name, hangAtStart, body) {
+async function scenario(name, hangAtStart, body, { moves = false } = {}) {
   const problems = [];
   const context = await browser.newContext({ viewport: { width: 375, height: 800 }, deviceScaleFactor: 2, colorScheme: "dark", serviceWorkers: "block" });
   const page = await context.newPage();
@@ -87,7 +89,7 @@ async function scenario(name, hangAtStart, body) {
     const before0 = await view();
     await body({ page, state, problems, tiles, showing, notShowing, allShowing, until, view, shot, keepWatch, removedGood });
     const after0 = await view();
-    if (Math.abs(before0.lat - after0.lat) > 1e-9 || Math.abs(before0.lng - after0.lng) > 1e-9 || before0.zoom !== after0.zoom) problems.push("the map moved");
+    if (!moves && (Math.abs(before0.lat - after0.lat) > 1e-9 || Math.abs(before0.lng - after0.lng) > 1e-9 || before0.zoom !== after0.zoom)) problems.push("the map moved");
     if (!(await page.evaluate(() => window.__noReload === true))) problems.push("the page was reloaded");
   } catch (error) {
     problems.push(`stopped: ${String(error.message || error).split("\n")[0]}`);
@@ -110,11 +112,14 @@ const healthy = async (c) => {
   return !!ok;
 };
 
-await scenario("requests-hang-at-open", true, async (c) => {
+// Five tiles of zoom 15 never answer (not all of them: a browser allows six connections to one host, and a check that held more would
+// block its own repair). The requests that were held stay dead for ever.
+const heldAtOpen = new Set();
+await scenario("requests-hang-at-open", (url) => { if (!/\/15\//.test(url) || /[?&]r=/.test(url)) return false; if (heldAtOpen.size < 5 || heldAtOpen.has(url)) { heldAtOpen.add(url); return true; } return false; }, async (c) => {
   await c.page.waitForTimeout(5000);
   const stuck = await c.tiles();
   if (!stuck.length) { c.problems.push("no tile was asked for, so nothing was tested"); return; }
-  if (stuck.some((t) => t.drawn)) c.problems.push("a tile showed while every request was held");
+  if (stuck.filter((t) => !t.drawn).length < 3) c.problems.push("fewer than 3 tiles were waiting on a held request, so nothing was tested");
   await c.shot("held");
   c.state.hang = () => false; // the network is fine; the requests that were held stay dead; nothing else happens
   const back = await c.until(() => c.allShowing(4));
@@ -205,6 +210,43 @@ await scenario("one-tile-hangs-for-ever", isTarget, async (c) => {
   if (new Set(others).size !== others.length) c.problems.push(`${others.length - new Set(others).size} good tile(s) were asked for again`);
 });
 
+// The layer's own state goes wrong while the page carries on: tiles stop coming for a view that moves (Chris: dragging the map to a new
+// area stayed blank, the vehicle badges kept moving with the map).
+const layerOf = `(() => { const m = window.__leafletMap || window.__earlyMap; let found = null; m.eachLayer((l) => { if (l._tiles && l._tileZoom !== undefined && !found) found = l; }); return found; })()`;
+await scenario("tile-zoom-lost-in-a-move", false, async (c) => {
+  if (!(await healthy(c))) return;
+  await c.page.waitForTimeout(1500);
+  // A handler that throws while the map is reset (setView without animation, to a place a screen away): Leaflet's "viewreset", which
+  // gives the layer its zoom back, never fires. Then the rider drags the map around.
+  const state = await c.page.evaluate((lookup) => {
+    const m = window.__leafletMap || window.__earlyMap; const throwing = () => { throw new Error("a handler that throws"); };
+    m.on("moveend", throwing);
+    try { m.setView([39.7502, -104.9762], 15, { animate: false }); } catch (e) { /* the throw reaches here */ }
+    m.off("moveend", throwing);
+    const layer = eval(lookup);
+    return { tileZoom: layer ? layer._tileZoom : "layer not found by the check" };
+  }, layerOf).catch((e) => ({ error: String(e) }));
+  if (state.error) { c.problems.push(`the check could not set the state: ${state.error.split("\n")[0]}`); return; }
+  await c.page.evaluate(() => { const m = window.__leafletMap || window.__earlyMap; for (const [dx, dy] of [[120, 0], [0, 150], [-90, 40]]) m.panBy([dx, dy], { animate: false }); });
+  await c.page.waitForTimeout(800);
+  await c.shot("dragged");
+  const back = await c.until(() => c.allShowing(4));
+  await c.shot("after");
+  if (!back) c.problems.push(`the map showed no streets for the new area ${WAIT_MS / 1000} s after it was dragged (${(await c.showing()).length} showing, ${(await c.tiles()).length} tile elements)`);
+}, { moves: true });
+
+await scenario("zoom-animation-never-ended", false, async (c) => {
+  if (!(await healthy(c))) return;
+  await c.page.waitForTimeout(1500);
+  // A zoom animation cut off by a suspension: map._animatingZoom stays true, and the layer ignores every later move.
+  await c.page.evaluate(() => { const m = window.__leafletMap || window.__earlyMap; m._animatingZoom = true; for (let i = 0; i < 3; i++) m.panBy([300, 0], { animate: false }); });
+  await c.page.waitForTimeout(800);
+  await c.shot("dragged");
+  const back = await c.until(() => c.allShowing(4));
+  await c.shot("after");
+  if (!back) c.problems.push(`the map showed no streets for the new area ${WAIT_MS / 1000} s after it was dragged with a zoom animation stuck (${(await c.showing()).length} showing, ${(await c.tiles()).length} tile elements)`);
+}, { moves: true });
+
 await scenario("healthy-page-left-alone", false, async (c) => {
   if (!(await healthy(c))) return;
   await c.page.waitForTimeout(1500);
@@ -219,7 +261,7 @@ await scenario("healthy-page-left-alone", false, async (c) => {
   if (watch.acts) c.problems.push(`the safety net acted ${watch.acts} time(s) on a healthy page`);
   if (watch.errors) c.problems.push(`the safety net's own check failed ${watch.errors} time(s): ${watch.lastError}`);
   const text = watch.report.join("\n");
-  for (const need of [/tiles now: expected \d+, present \d+, loaded \d+, broken 0, still loading 0/, /tile layer: zoom 15/, /colour scheme:/, /last hidden/, /tile safety net: \d+ looks/]) if (!need.test(text)) problems_push(c, `the debug report lacks ${need}`);
+  for (const need of [/tiles now: expected \d+, present \d+, loaded \d+, broken 0, still loading 0/, /tile layer: zoom 15/, /colour scheme:/, /last hidden/, /tile safety net: \d+ looks/, /tile layer internals: _tileZoom 15, map zoom animation off, tiles in the layer \d+/, /uncaught errors: 0/]) if (!need.test(text)) problems_push(c, `the debug report lacks ${need}`);
   console.log(text.split("\n").map((l) => `  | ${l}`).join("\n"));
 });
 function problems_push(c, text) { c.problems.push(text); }

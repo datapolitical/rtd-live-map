@@ -12,6 +12,22 @@
 // no spring back at the limits); while it was a mouse wheel or a trackpad it snaps to whole zooms as before,
 // because fractional zoom from a wheel notch lands on blurry tiles. Mode follows the input, so a phone with a
 // trackpad works either way. map.js calls this too in case it had to build the map itself.
+// The last few uncaught errors (time, message, first line of the stack) for the debug text: a handler that throws in the middle of a
+// map move can leave the tile layer dead while everything else carries on.
+(function () {
+  var list = window.__rtdErrors = [];
+  list.total = 0;
+  function note(kind, message, stack) {
+    list.total++;
+    var first = String(stack || "").split("\n").filter(function (l) { return l.trim(); })[0] || "";
+    list.push({ at: Date.now(), kind: kind, message: String(message || "").slice(0, 140), where: first.trim().slice(0, 140) });
+    if (list.length > 5) list.shift();
+  }
+  if (!window.addEventListener) return;
+  window.addEventListener("error", function (e) { note("error", e && e.message, (e && e.error && e.error.stack) || (e && e.filename ? e.filename + ":" + e.lineno + ":" + e.colno : "")); });
+  window.addEventListener("unhandledrejection", function (e) { var r = e && e.reason; note("rejection", (r && r.message) || r, r && r.stack); });
+})();
+
 window.__rtdZoomFeel = function (map) {
   if (!map || map.__zoomFeel) return;
   map.__zoomFeel = true;
@@ -280,9 +296,9 @@ window.__rtdTiles = function (L, map) {
   // a layer that is in the wrong state is rebuilt (3 times in 10 minutes at most). Good tiles are never taken out.
   // The numbers can be set before this script runs: window.RTD_TILE_WATCH = { fair, every, settle, quick } in ms (the checks use that).
   var cfg = window.RTD_TILE_WATCH || {};
-  var FAIR = cfg.fair || 8000, EVERY = cfg.every || 15000, SETTLE = cfg.settle || 1500, QUICK = cfg.quick || 4000;
+  var FAIR = cfg.fair || 8000, EVERY = cfg.every || 15000, SETTLE = cfg.settle || 1500, QUICK = cfg.quick || 4000, STUCK = cfg.stuck || 5000;
   var FADE_FAIR = 1500, MAX_TRIES = 3, MAX_REBUILDS = 3, REBUILD_WINDOW = 600000;
-  var born = {}, perTile = {}, rebuilds = [], scanTimer = 0, settleTimer = 0, quickRun = 0, busySkips = 0, emptyRuns = 0, lastScanAt = 0;
+  var born = {}, perTile = {}, rebuilds = [], scanTimer = 0, settleTimer = 0, quickRun = 0, busySkips = 0, emptyRuns = 0, missingRuns = 0, animSince = 0, lastScanAt = 0;
   // Only a real map is watched (the stub in the unit tests has no size to judge).
   var real = typeof map.getSize === "function" && typeof layer._removeTile === "function" && typeof L.point === "function" && !!L.DomUtil;
   var clearT = typeof clearTimeout === "function" ? clearTimeout : function () {};
@@ -292,7 +308,7 @@ window.__rtdTiles = function (L, map) {
     startedAt: nowMs(), visibleAt: hiddenNow() ? null : nowMs(), hiddenAt: hiddenNow() ? nowMs() : null, visibles: 0, hides: 0, pageshows: 0, pagehides: 0, pagehideAt: null,
     schemeChanges: 0, schemeAt: null, schemeTo: null, schemeHidden: null, lookRedraws: 0,
     started: 0, loaded: 0, errored: 0,
-    scans: 0, acts: 0, replaced: 0, unfaded: 0, rebuilds: 0, resized: 0, asked: 0, gaveUp: 0, errors: 0, lastError: "",
+    scans: 0, acts: 0, replaced: 0, unfaded: 0, rebuilds: 0, resized: 0, unstuck: 0, asked: 0, gaveUp: 0, errors: 0, lastError: "",
     lastScan: null, lastAct: null
   };
   layer.on("tileloadstart", function (e) { var k = e && e.coords ? tileKey(e.coords) : ""; if (k) born[k] = nowMs(); watch.started++; });
@@ -314,6 +330,9 @@ window.__rtdTiles = function (L, map) {
     var c = { expected: 0, present: 0, loaded: 0, broken: 0, loading: 0, hung: 0, transparent: 0, missing: 0, stale: 0, detached: 0, blank: 0, bad: [], good: [], state: [], mapW: 0, mapH: 0, boxW: 0, boxH: 0, tileZoom: layer._tileZoom, wantZoom: null, mapZoom: map.getZoom(), zoomMismatch: false };
     var size = map.getSize(), box = map.getContainer(), host = layer.getContainer && layer.getContainer(), t = nowMs();
     c.mapW = size.x; c.mapH = size.y; c.boxW = box.clientWidth; c.boxH = box.clientHeight;
+    c.anim = !!map._animatingZoom; c.layerTiles = Object.keys(layer._tiles || {}).length;
+    c.tileEls = host && host.querySelectorAll ? host.querySelectorAll(".leaflet-tile").length : 0;
+    if (host && host.isConnected) { var hs = window.getComputedStyle(host), hr = host.getBoundingClientRect(); c.host = { opacity: hs.opacity, visibility: hs.visibility, display: hs.display, w: Math.round(hr.width), h: Math.round(hr.height) }; }
     if (!layer._map || !map.hasLayer(layer)) c.state.push("layer-not-on-map");
     else if (!host || !host.isConnected) c.state.push("layer-container-detached");
     else {
@@ -393,6 +412,8 @@ window.__rtdTiles = function (L, map) {
       if (++emptyRuns > 1) c.state.push("layer-empty");
       else { layer._update(); watch.asked++; return ["asked the layer for its tiles (it had none)"]; }
     } else emptyRuns = 0;
+    // Tiles the view needs that the layer never made, again and again although it was asked: asking does nothing, so rebuild.
+    if (c.missing && !c.state.length) { if (++missingRuns > 1) c.state.push("tiles-not-arriving"); } else if (!c.missing) missingRuns = 0;
     if (c.state.length) {
       rebuilds = rebuilds.filter(function (when) { return t - when < REBUILD_WINDOW; });
       if (rebuilds.length >= MAX_REBUILDS) { if (rebuilds.length === MAX_REBUILDS) { rebuilds.push(t); watch.gaveUp++; } return ["gave up rebuilding the layer (" + c.state.join(" + ") + ")"]; }
@@ -421,6 +442,19 @@ window.__rtdTiles = function (L, map) {
     if (removed || asked) { layer._update(); if (asked) { watch.asked++; did.push("asked for " + asked + " missing"); } }
     return did;
   }
+  // A zoom animation cut off for good (the page was suspended in the middle) leaves map._animatingZoom true: the layer then ignores
+  // every later move (GridLayer._onMoveEnd returns at once) and the map shows no new tile while everything else carries on.
+  function unstick() {
+    var t = nowMs();
+    if (!map._animatingZoom) { animSince = 0; return []; }
+    if (!animSince) { animSince = t; return []; }
+    if (t - animSince < STUCK) return [];
+    animSince = 0; watch.unstuck++;
+    try { if (map._animateToCenter && map._animateToZoom !== undefined) map._onZoomTransitionEnd(); } catch (_) { /* finished by hand below */ }
+    if (map._animatingZoom) { map._animatingZoom = false; try { L.DomUtil.removeClass(map._mapPane, "leaflet-zoom-anim"); } catch (_) { /* no pane */ } }
+    layer._update();
+    return ["ended a zoom animation that had not finished in " + Math.round(STUCK / 1000) + " s"];
+  }
   function schedule(ms) {
     clearT(scanTimer);
     scanTimer = setTimeout(function () { scanTimer = 0; scan("interval"); }, ms);
@@ -430,10 +464,12 @@ window.__rtdTiles = function (L, map) {
     if (hiddenNow()) return; // looks again when the page is visible
     var t = nowMs();
     if (t - lastScanAt < 400) return schedule(1000);
+    var freed = [];
+    try { freed = unstick(); } catch (e) { watch.errors++; watch.lastError = String(e && e.message || e).slice(0, 140); }
     if (moving() && busySkips++ < 3) return schedule(1500);
     busySkips = 0; lastScanAt = t;
     var c, did = [];
-    try { c = census(); did = act(c); } catch (e) {
+    try { c = census(); did = freed.concat(act(c)); } catch (e) {
       watch.errors++; watch.lastError = String(e && e.message || e).slice(0, 140);
       return schedule(EVERY);
     }
@@ -454,6 +490,11 @@ window.__rtdTiles = function (L, map) {
     if (hiddenNow()) { watch.hiddenAt = nowMs(); watch.hides++; clearT(scanTimer); clearT(settleTimer); scanTimer = settleTimer = 0; }
     else onVisible("visible");
   });
+  if (real && map.on) map.on("moveend", function () {
+    if (hiddenNow()) return;
+    clearT(settleTimer);
+    settleTimer = setTimeout(function () { settleTimer = 0; scan("moved"); }, SETTLE + 500);
+  });
   if (window.addEventListener) {
     window.addEventListener("pageshow", function () { watch.pageshows++; if (!hiddenNow()) onVisible("pageshow"); });
     window.addEventListener("pagehide", function () { watch.pagehides++; watch.pagehideAt = nowMs(); });
@@ -467,11 +508,14 @@ window.__rtdTiles = function (L, map) {
       lines.push("tiles now: expected " + c.expected + ", present " + c.present + ", loaded " + c.loaded + ", broken " + c.broken + ", still loading " + c.loading + " (" + c.hung + " past the fair time), transparent " + c.transparent + ", missing " + c.missing + (c.stale || c.detached ? ", wrong look " + c.stale + ", detached " + c.detached : "") + "; " + c.blank + " in view have no tile by design");
       lines.push("tile layer: zoom " + c.tileZoom + " (the view wants " + c.wantZoom + ", map zoom " + c.mapZoom.toFixed(2) + "), map " + c.mapW + "x" + c.mapH + " (box " + c.boxW + "x" + c.boxH + "), state " + (c.state.length ? c.state.join(" + ") : "ok") + ", look " + shown + (look() !== shown ? " (the phone says " + look() + ")" : ""));
     }
+    if (c) lines.push("tile layer internals: _tileZoom " + c.tileZoom + ", map zoom animation " + (c.anim ? "STUCK ON (" + (animSince ? Math.round((t - animSince) / 1000) + " s" : "just seen") + ")" : "off") + ", tiles in the layer " + c.layerTiles + ", tile elements on the page " + c.tileEls + ", layer container " + (c.host ? "opacity " + c.host.opacity + ", visibility " + c.host.visibility + ", display " + c.host.display + ", size " + c.host.w + "x" + c.host.h : "not on the page"));
     lines.push("tile requests: " + watch.started + " started, " + watch.loaded + " loaded, " + watch.errored + " failed by Leaflet's count; resource timing holds " + ((performance.getEntriesByType && performance.getEntriesByType("resource") || []).length) + " entries (it only lists finished requests, and stops at 250 in all)");
     lines.push("colour scheme: " + watch.schemeChanges + " changes, last " + (watch.schemeAt ? "to " + watch.schemeTo + " at " + at(watch.schemeAt) + (watch.schemeHidden ? ", page hidden at the time" : ", page visible") : "never") + "; redrawn for it " + watch.lookRedraws + " times");
     lines.push("page: " + (hiddenNow() ? "hidden" : "visible") + "; last hidden " + at(watch.hiddenAt) + "; last visible " + at(watch.visibleAt) + "; hidden " + watch.hides + " times, pageshow " + watch.pageshows + ", pagehide " + watch.pagehides + (watch.pagehideAt ? ", last pagehide " + at(watch.pagehideAt) : ""));
-    lines.push("tile safety net: " + watch.scans + " looks, " + watch.acts + " times it acted (replaced " + watch.replaced + ", showed " + watch.unfaded + ", rebuilt " + watch.rebuilds + ", measured " + watch.resized + ", asked " + watch.asked + ", gave up " + watch.gaveUp + ")" + (watch.errors ? ", " + watch.errors + " errors, last: " + watch.lastError : ""));
+    lines.push("tile safety net: " + watch.scans + " looks, " + watch.acts + " times it acted (replaced " + watch.replaced + ", showed " + watch.unfaded + ", rebuilt " + watch.rebuilds + ", measured " + watch.resized + ", ended stuck zoom " + watch.unstuck + ", asked " + watch.asked + ", gave up " + watch.gaveUp + ")" + (watch.errors ? ", " + watch.errors + " errors, last: " + watch.lastError : ""));
     lines.push("tile safety net, last look: " + (watch.lastScan ? at(watch.lastScan.at) + " (" + watch.lastScan.why + "): " + watch.lastScan.found : "none yet"));
+    var errs = window.__rtdErrors || [];
+    lines.push("uncaught errors: " + (errs.total || 0) + (errs.length ? "; last: " + errs.map(function (e) { return new Date(e.at).toISOString().slice(11, 19) + "Z " + e.kind + " " + e.message + (e.where ? " @ " + e.where : ""); }).join(" | ") : ""));
     if (watch.lastAct) lines.push("tile safety net, last action: " + at(watch.lastAct.at) + " (" + watch.lastAct.why + "): found " + watch.lastAct.found + "; did " + watch.lastAct.did.join("; "));
     return lines;
   };
