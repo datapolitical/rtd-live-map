@@ -203,7 +203,8 @@ final class ConnectionActivityTests: XCTestCase {
                     }
                     guard let drawn = shownState else { return XCTFail("no card was started") }
                     let card = ConnectionCardText.make(info: info(made), state: drawn, isStale: false, now: shownAt)
-                    let read = card.sub.split(separator: " ").compactMap { Int($0) }.first ?? 0
+                    // "The 24 leaves in 6 min": the number of minutes is the last number (24 is the route).
+                    let read = card.sub.split(separator: " ").compactMap { Int($0) }.last ?? 0
                     let truth = Int(max(0, 400 - Double(tick)) / 60)
                     XCTAssertGreaterThanOrEqual(read, truth, "every \(step) s, second \(tick)")
                     XCTAssertLessThanOrEqual(read - truth, 1, "every \(step) s, second \(tick): the card says \(card.sub)")

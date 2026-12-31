@@ -213,8 +213,8 @@ final class LockScreenUITests: XCTestCase {
 
     func testLight() { looks(at: states, .light, "light") }
 
-    // The card of "Will I make my connection?": plenty of time, in doubt, not updated (the report is old and iOS marks the
-    // card old), the other bus has left, and "You're there".
+    // The card of "Will I make my connection?": plenty of time, in doubt, not updated (its report turns two minutes old a few
+    // seconds after it starts, and iOS marks the card old), the other bus has left, and "You're there".
     private let connectionStates = ["connection-plenty", "connection-doubt", "connection-notupdated", "connection-left", "connection-there"]
 
     func testConnectionDark() { looks(at: connectionStates, .dark, "dark") }

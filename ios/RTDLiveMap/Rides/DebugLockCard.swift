@@ -61,7 +61,8 @@ extension LockCardScenario {
 
     // The pair the connection scenarios follow: made-up buses, 15 and 24, meeting at a made-up corner. Times are relative to
     // `now`. Reports are dated far in the future, so the cards that are meant to be current stay current for the whole
-    // check; the "not updated" one is dated five minutes ago, and its stale date (two minutes after the report) is past.
+    // check; the "not updated" one starts current and is marked old by iOS six seconds later, as a card the app can no longer
+    // update is (asked for with a stale date that had already passed, the card was not drawn at all on the simulator).
     static func makeConnection(_ name: String, now: Date = Date()) -> (ConnectionActivityAttributes, ConnectionActivityState)? {
         func at(_ seconds: Double) -> Double { now.addingTimeInterval(seconds).timeIntervalSince1970 }
         let first = Paint("15")
@@ -76,8 +77,8 @@ extension LockCardScenario {
             state = ConnectionActivityState(state: .coming, arrive: at(240), leave: at(720), reportedAt: fresh)
         case "connection-doubt":        // the 24 leaves 2.5 minutes after it gets there, 2 of them walking: no time to spare
             state = ConnectionActivityState(state: .coming, arrive: at(240), leave: at(390), reportedAt: fresh)
-        case "connection-notupdated":   // the last answer is five minutes old: iOS marks the card old, and it must say so
-            state = ConnectionActivityState(state: .coming, arrive: at(240), leave: at(720), reportedAt: now.addingTimeInterval(-300))
+        case "connection-notupdated":   // the last answer is 114 seconds old: six seconds after the card starts, iOS marks it old
+            state = ConnectionActivityState(state: .coming, arrive: at(240), leave: at(720), reportedAt: now.addingTimeInterval(-114))
         case "connection-left":
             state = ConnectionActivityState(state: .left, arrive: at(-120), leave: at(-60), reportedAt: fresh)
         case "connection-there":        // "You're there": the 24 leaves in 6 minutes (the line is plain text, as old as the update)
@@ -131,14 +132,7 @@ struct LockCardProbe: View {
                                      pushType: nil)
             return "started \(name)"
         } catch {
-            // A stale date that has already passed may be refused; the card still words an old report as "Not updated".
-            guard state.staleDate.map({ $0 < Date() }) == true else { return "failed: \(error.localizedDescription)" }
-            do {
-                _ = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: nil)
-                return "started \(name) without a stale date (\(error.localizedDescription))"
-            } catch {
-                return "failed: \(error.localizedDescription)"
-            }
+            return "failed: \(error.localizedDescription)"
         }
     }
 
