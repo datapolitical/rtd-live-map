@@ -1,0 +1,143 @@
+import XCTest
+
+// Looks at the Live Activity the way iOS draws it on a locked iPhone, which is not how the app's own sample gallery draws
+// it. The app (a Debug build) starts a real Live Activity from made-up data (DebugLockCard.swift); this test locks the
+// simulator, wakes the Lock Screen and saves a screenshot of it. ios/lock-screen.sh then reads the screenshots and
+// the activity archive the system keeps, and fails when the card is blank.
+//
+// Locking uses a private XCUIDevice call. That is fine here: this is test code, it never ships, and the app itself
+// calls nothing private.
+final class LockScreenUITests: XCTestCase {
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    private lazy var folder: String = {
+        let path = ProcessInfo.processInfo.environment["LOCKCARD_OUT"] ?? NSTemporaryDirectory() + "lockcard"
+        try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        return path
+    }()
+
+    override func setUp() {
+        // Keep going after a failed step: the later screenshots are what tell the story.
+        continueAfterFailure = true
+    }
+
+    // MARK: Steps
+
+    private func note(_ line: String) {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let entry = "\(stamp) \(line)\n"
+        let path = folder + "/steps.log"
+        if let handle = FileHandle(forWritingAtPath: path) {
+            handle.seekToEndOfFile()
+            handle.write(Data(entry.utf8))
+            try? handle.close()
+        } else {
+            try? entry.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func save(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let path = folder + "/" + name + ".png"
+        do {
+            try shot.pngRepresentation.write(to: URL(fileURLWithPath: path))
+            note("saved \(name).png")
+        } catch {
+            note("could not save \(name).png: \(error)")
+        }
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    // Starts the app with a made-up ride and waits until it has asked iOS for the Live Activity.
+    @discardableResult
+    private func start(_ scenario: String, _ appearance: XCUIDevice.Appearance) -> XCUIApplication {
+        XCUIDevice.shared.appearance = appearance
+        let app = XCUIApplication()
+        app.launchArguments = ["-LockCardScenario", scenario]
+        app.launch()
+        let status = app.staticTexts["lockcard.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 30), "the check page did not open for \(scenario)")
+        let started = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'started'"), object: status)
+        XCTAssertEqual(XCTWaiter().wait(for: [started], timeout: 30), .completed,
+                       "the Live Activity did not start for \(scenario): \(status.label)")
+        note("\(scenario): \(status.label)")
+        return app
+    }
+
+    // The side button: puts a locked iPhone to sleep, or wakes it to the Lock Screen.
+    private func pressLock() {
+        let selector = NSSelectorFromString("pressLockButton")
+        if XCUIDevice.shared.responds(to: selector) {
+            _ = XCUIDevice.shared.perform(selector)
+        } else {
+            note("this XCUIDevice has no pressLockButton")
+            XCTFail("this XCUIDevice has no pressLockButton")
+        }
+    }
+
+    // A swipe up from the bottom edge opens the Lock Screen onto the app (no passcode on a simulator).
+    private func unlock() {
+        let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+        let to = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        from.press(forDuration: 0.1, thenDragTo: to)
+        sleep(2)
+    }
+
+    // Lock, let the screen sleep, wake it to the Lock Screen, and save what is there.
+    private func lockAndLook(_ name: String, settle: UInt32 = 3) {
+        sleep(3)
+        pressLock()
+        sleep(settle)
+        save(name + "-asleep")
+        pressLock()
+        sleep(3)
+        save(name)
+    }
+
+    // MARK: Checks
+
+    private func looks(at scenarios: [String], _ appearance: XCUIDevice.Appearance, _ label: String) {
+        for scenario in scenarios {
+            start(scenario, appearance)
+            lockAndLook("\(label)-\(scenario)")
+            if scenario == scenarios.first {
+                try? springboard.debugDescription.write(toFile: folder + "/springboard-\(label)-\(scenario).txt", atomically: true,
+                                                        encoding: .utf8)
+            }
+            unlock()
+        }
+    }
+
+    private let states = ["short", "long", "late", "lastknown", "scheduled"]
+
+    func testDark() { looks(at: states, .dark, "dark") }
+
+    func testLight() { looks(at: states, .light, "light") }
+
+    // Nothing updates the card between the two looks: the minutes must go down by themselves.
+    func testCountsDown() {
+        start("short", .dark)
+        lockAndLook("tick-0")
+        pressLock()          // asleep again, as a phone in a pocket is
+        sleep(135)
+        pressLock()
+        sleep(3)
+        save("tick-1")
+        unlock()
+    }
+
+    // The same card in the Dynamic Island: compact, then expanded by a long press.
+    func testIsland() {
+        let app = start("short", .dark)
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        save("island-compact")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).press(forDuration: 1.5)
+        sleep(2)
+        save("island-expanded")
+        withExtendedLifetime(app) {}
+    }
+}

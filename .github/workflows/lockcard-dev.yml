@@ -1,0 +1,28 @@
+name: Lock Screen check (while it is being built)
+
+# Temporary: runs only the Lock Screen check on each push to this branch, so the heavy iPhone jobs do not run for every try.
+# Removed before the pull request is ready; the check itself is the `lock-screen` job in ios.yml.
+on:
+  push:
+    branches:
+      - ios/lock-card
+
+permissions:
+  contents: read
+
+jobs:
+  lock-screen:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lock Screen check
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen"
+      - name: Save the Lock Screen screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen
+          path: ${{ runner.temp }}/lock-screen
+          retention-days: 7
+          if-no-files-found: warn

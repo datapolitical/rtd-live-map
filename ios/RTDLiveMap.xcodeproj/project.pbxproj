@@ -347,6 +347,18 @@
 			isa = PBXBuildFile;
 			fileRef = E4625941648731074E50C49A;
 		};
+		B2D4E6F8A0C2E4F600000002 /* LockScreenUITests.swift in uitests */ = {
+			isa = PBXBuildFile;
+			fileRef = B2D4E6F8A0C2E4F600000001;
+		};
+		B2D4E6F8A0C2E4F600000011 /* DebugLockCard.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = B2D4E6F8A0C2E4F600000010;
+		};
+		B2D4E6F8A0C2E4F600000013 /* LockScreenLayoutTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = B2D4E6F8A0C2E4F600000012;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -363,6 +375,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 72284A6FECFEC924152D7F89;
 			remoteInfo = RTDLiveMapWidgets;
+		};
+		B2D4E6F8A0C2E4F600000009 /* proxy uitests */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702;
+			proxyType = 1;
+			remoteGlobalIDString = F6C9D572992B996E2C9BA459;
+			remoteInfo = RTDLiveMap;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -884,6 +903,31 @@
 			path = GoldInkTests.swift;
 			sourceTree = "<group>";
 		};
+		B2D4E6F8A0C2E4F600000001 /* LockScreenUITests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LockScreenUITests.swift;
+			sourceTree = "<group>";
+		};
+		B2D4E6F8A0C2E4F600000003 /* RTDLiveMapLockScreenUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = RTDLiveMapLockScreenUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		B2D4E6F8A0C2E4F600000010 /* DebugLockCard.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DebugLockCard.swift;
+			sourceTree = "<group>";
+		};
+		B2D4E6F8A0C2E4F600000012 /* LockScreenLayoutTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LockScreenLayoutTests.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -902,6 +946,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		11556E9196A360C6FD96F6CF /* RTDLiveMapWidgets Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B2D4E6F8A0C2E4F600000007 /* RTDLiveMapLockScreenUITests Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -967,6 +1018,7 @@
 				DFA02F4481EAAC6F5A3B4266,
 				2C868CE0385FE605F86A40E9,
 				E4625941648731074E50C49A,
+				B2D4E6F8A0C2E4F600000012,
 			);
 			path = RTDLiveMapTests;
 			sourceTree = "<group>";
@@ -977,6 +1029,7 @@
 				0B9FA3B4A680C16DBAE612E5,
 				ADF9BBBDC1920E2A9AA48C20,
 				63B4DE4C5E6F948540781EC5,
+				B2D4E6F8A0C2E4F600000003,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -986,6 +1039,7 @@
 			children = (
 				EC6C6E21E45C1914C57FD7FF,
 				9044FB9149FE757EABFCD400,
+				B2D4E6F8A0C2E4F600000004,
 				6EEA3CE091669015820EB1F9,
 				4EDC8BFAFC6BD936B849F38C,
 				C64F91A36BC1DFFBFBF7BCE4,
@@ -1022,6 +1076,7 @@
 				B7CA1FCFBE41F92C1103DE40,
 				06DBB576BCE0122F528B530D,
 				27053E2C392F92263C714C14,
+				B2D4E6F8A0C2E4F600000010,
 			);
 			path = Rides;
 			sourceTree = "<group>";
@@ -1046,6 +1101,14 @@
 				962BA3F0FBF14A1F724866F4,
 			);
 			path = RTDLiveMapWidgets;
+			sourceTree = "<group>";
+		};
+		B2D4E6F8A0C2E4F600000004 /* RTDLiveMapLockScreenUITests */ = {
+			isa = PBXGroup;
+			children = (
+				B2D4E6F8A0C2E4F600000001,
+			);
+			path = RTDLiveMapLockScreenUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1105,6 +1168,24 @@
 			productReference = 63B4DE4C5E6F948540781EC5;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B2D4E6F8A0C2E4F600000005 /* target RTDLiveMapLockScreenUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B2D4E6F8A0C2E4F60000000D;
+			buildPhases = (
+				B2D4E6F8A0C2E4F600000006,
+				B2D4E6F8A0C2E4F600000007,
+				B2D4E6F8A0C2E4F600000008,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B2D4E6F8A0C2E4F60000000A,
+			);
+			name = RTDLiveMapLockScreenUITests;
+			productName = RTDLiveMapLockScreenUITests;
+			productReference = B2D4E6F8A0C2E4F600000003;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -1121,6 +1202,10 @@
 						CreatedOnToolsVersion = 16.0;
 					};
 					C08D573B65991537A44BF699 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = F6C9D572992B996E2C9BA459;
+					};
+					B2D4E6F8A0C2E4F600000005 = {
 						CreatedOnToolsVersion = 16.0;
 						TestTargetID = F6C9D572992B996E2C9BA459;
 					};
@@ -1142,6 +1227,7 @@
 				F6C9D572992B996E2C9BA459,
 				C08D573B65991537A44BF699,
 				72284A6FECFEC924152D7F89,
+				B2D4E6F8A0C2E4F600000005,
 			);
 		};
 /* End PBXProject section */
@@ -1171,6 +1257,13 @@
 			files = (
 				6D50B3ECFB54ED13FBD27AF1,
 				DA450C41052101BF25AC8FB4,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B2D4E6F8A0C2E4F600000008 /* RTDLiveMapLockScreenUITests Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1217,6 +1310,7 @@
 				199CDEA8F7541B03A04CD9FD,
 				02AB5A40AC9DDCBA4CA023CA,
 				9B041263AA246690928DC081,
+				B2D4E6F8A0C2E4F600000011,
 				914528A4BE012914E551355A,
 				E67E4D9AB036C8FA84CF41B2,
 				95ABC9B0C91AD7BF7B9354FA,
@@ -1260,6 +1354,7 @@
 				4BE204D3FC7E2CAE03941585,
 				77888ECBEA54904F9C914122,
 				3FB65325684BF4DF34AB49A4,
+				B2D4E6F8A0C2E4F600000013,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1276,6 +1371,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B2D4E6F8A0C2E4F600000006 /* RTDLiveMapLockScreenUITests Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B2D4E6F8A0C2E4F600000002,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1288,6 +1391,11 @@
 			isa = PBXTargetDependency;
 			target = 72284A6FECFEC924152D7F89;
 			targetProxy = D15644BE765E56630028DEF2;
+		};
+		B2D4E6F8A0C2E4F60000000A /* dependency uitests */ = {
+			isa = PBXTargetDependency;
+			target = F6C9D572992B996E2C9BA459;
+			targetProxy = B2D4E6F8A0C2E4F600000009;
 		};
 /* End PBXTargetDependency section */
 
@@ -1444,6 +1552,34 @@
 			};
 			name = Release;
 		};
+		B2D4E6F8A0C2E4F60000000B /* RTDLiveMapLockScreenUITests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chrisfnicholson.RTDLiveMap.lockscreenuitests;
+				TEST_TARGET_NAME = RTDLiveMap;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+			};
+			name = Debug;
+		};
+		B2D4E6F8A0C2E4F60000000C /* RTDLiveMapLockScreenUITests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chrisfnicholson.RTDLiveMap.lockscreenuitests;
+				TEST_TARGET_NAME = RTDLiveMap;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1479,6 +1615,15 @@
 			buildConfigurations = (
 				25BD1C59353AB9A9D5A7BF56,
 				0F8C83647A49F06F82DB8F7A,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B2D4E6F8A0C2E4F60000000D /* config RTDLiveMapLockScreenUITests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B2D4E6F8A0C2E4F60000000B,
+				B2D4E6F8A0C2E4F60000000C,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
