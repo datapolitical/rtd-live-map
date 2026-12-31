@@ -63,6 +63,20 @@ for mode in light dark; do
   shoot 6-predicted-trip "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides
   shoot 7-vehicle-card "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides -SampleSelect 6142 -SampleCardOpen
   shoot 8-vehicle-card-stop "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRides -SampleSelect 6142 -SamplePickStop 10
+  # "Will I make my connection?": the line in the search, which bus you are on, which one to catch, and the card that follows
+  # both in each state (the map shows only the two buses and the stop). The made-up answers are in Connection/ConnectionSamples.swift.
+  shoot 9-connection-search "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleFind " "
+  shoot 9b-connection-mine "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleRider colfax -SampleConnection mine
+  shoot 9c-connection-pick "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection pick
+  shoot 9d-connection-plenty "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection plenty
+  shoot 9e-connection-doubt "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection doubt
+  shoot 9f-connection-there "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection there
+  shoot 9g-connection-left "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection left
+  # The followed card at the largest text size the accessibility settings offer.
+  xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
+  shoot 9h-connection-plenty-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection plenty
+  shoot 9i-connection-doubt-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection doubt
+  xcrun simctl ui "$udid" content_size large
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
 ls -l "$out"
