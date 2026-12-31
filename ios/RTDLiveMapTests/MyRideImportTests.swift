@@ -45,7 +45,7 @@ private enum MadeFile {
     }
 }
 
-private func readMade(_ rows: [String], name: String = "myride-rides-2026-12-30.csv", header: String = MadeFile.header,
+private func readMade(_ rows: [String], name: String = "rides-2026-12-30.csv", header: String = MadeFile.header,
                   stops: ImportStops = MadeFile.stops) throws -> ImportedFile {
     switch MyRideImport.read(text: MadeFile.file(rows, header: header), fileName: name, stops: stops) {
     case .success(let file): return file
@@ -145,7 +145,7 @@ final class MyRideImportTests: XCTestCase {
             .replacingOccurrences(of: "\r\n", with: "\n")
         var bytes: [UInt8] = [0xEF, 0xBB, 0xBF]
         bytes += Array(text.utf8)
-        guard case .success(let file) = MyRideImport.read(Data(bytes), fileName: "myride-rides-2026-12-30.csv", stops: MadeFile.stops) else {
+        guard case .success(let file) = MyRideImport.read(Data(bytes), fileName: "rides-2026-12-30.csv", stops: MadeFile.stops) else {
             return XCTFail("a file with a byte order mark and line feeds should be read")
         }
         XCTAssertEqual(file.rides.count, 1)
@@ -178,12 +178,24 @@ final class MyRideImportTests: XCTestCase {
     }
 
     func testMissingColumnsGiveAPlainMessageAndNothingElse() {
-        let header = "boarded_at,route,latitude,longitude,stop_or_validator,scan_id"        // no vehicle column
+        let header = "boarded_at,vehicle,latitude,longitude,stop_or_validator,scan_id"        // no route column
         let result = MyRideImport.read(text: MadeFile.file(["x,y,z,1,2,3"], header: header), fileName: "a.csv", stops: MadeFile.stops)
-        guard case .failure(let problem) = result else { return XCTFail("a file without a vehicle column should be refused") }
-        XCTAssertEqual(problem, .notRideList(missing: ["vehicle"]))
-        XCTAssertTrue(problem.message.contains("vehicle"))
+        guard case .failure(let problem) = result else { return XCTFail("a file without a route column should be refused") }
+        XCTAssertEqual(problem, .notRideList(missing: ["route"]))
+        XCTAssertTrue(problem.message.contains("route"))
+        XCTAssertTrue(problem.message.hasPrefix("This is not a ride list"))
         XCTAssertTrue(problem.message.hasSuffix("Nothing was added."))
+        XCTAssertTrue(problem.explainsFormat)
+        let noTime = MyRideImport.read(text: MadeFile.file([], header: "route,vehicle"), fileName: "a.csv", stops: .empty)
+        XCTAssertEqual(noTime.failureValue, .notRideList(missing: ["boarded_at"]))
+    }
+
+    func testOnlyTheMessagesAboutTheFileShapePointToTheFormatSheet() {
+        XCTAssertEqual(MyRideImport.neededColumns, ["boarded_at", "route"])
+        XCTAssertTrue(ImportProblem.notRideList(missing: ["route"]).explainsFormat)
+        XCTAssertTrue(ImportProblem.notText.explainsFormat)
+        XCTAssertTrue(ImportProblem.nothingReadable(rows: 3).explainsFormat)
+        for problem in [ImportProblem.empty, .tooBig, .unreadable, .noRows] { XCTAssertFalse(problem.explainsFormat) }
     }
 
     func testEmptyFilesAndFilesWithNoRows() {
@@ -238,11 +250,11 @@ final class MyRideImportTests: XCTestCase {
     }
 
     func testTheNameSaysWhenSomeMonthsCouldNotBeRead() throws {
-        XCTAssertTrue(MyRideImport.isIncomplete("myride-rides-2026-12-30-INCOMPLETE.csv"))
-        XCTAssertTrue(MyRideImport.isIncomplete("myride-rides-2026-12-30-INCOMPLETE 2.csv"))
-        XCTAssertFalse(MyRideImport.isIncomplete("myride-rides-2026-12-30.csv"))
+        XCTAssertTrue(MyRideImport.isIncomplete("rides-2026-12-30-INCOMPLETE.csv"))
+        XCTAssertTrue(MyRideImport.isIncomplete("rides-2026-12-30-INCOMPLETE 2.csv"))
+        XCTAssertFalse(MyRideImport.isIncomplete("rides-2026-12-30.csv"))
         let rows = [MadeFile.row(MadeFile.time(29, 8, 15), scan: "1")]
-        let partial = try readMade(rows, name: "myride-rides-2026-12-30-INCOMPLETE.csv")
+        let partial = try readMade(rows, name: "rides-2026-12-30-INCOMPLETE.csv")
         let whole = try readMade(rows)
         XCTAssertTrue(partial.summary.incomplete)
         XCTAssertFalse(whole.summary.incomplete)
@@ -461,7 +473,7 @@ final class ImportedRidesInTheBookTests: XCTestCase {
                              MadeFile.tap(MadeFile.time(30, 8, 15), validator: "16th Stout", scan: "3")])
         var book = RideBook()
         _ = book.merge(imported: [file.rides[0]])
-        let offer = ImportOffer(fileName: "myride-rides-2026-12-30.csv", file: file, book: book)
+        let offer = ImportOffer(fileName: "rides-2026-12-30.csv", file: file, book: book)
         XCTAssertEqual(offer.already, 1)
         XCTAssertEqual(offer.fresh.count, 2)
         XCTAssertEqual(offer.file.summary.rides, 3)
@@ -638,22 +650,22 @@ final class ImportedRideWordsTests: XCTestCase {
         let rides = try imported()
         XCTAssertEqual(rides[0].badgeLabel, "15")
         XCTAssertEqual(rides[0].stopWords, "Boarded at Colfax & Speer")
-        XCTAssertEqual(rides[0].detailWords, "Vehicle 7001 · from MyRide")
+        XCTAssertEqual(rides[0].detailWords, "Vehicle 7001 · imported")
         XCTAssertEqual(rides[1].stopWords, "Boarding stop not known")        // a retired stop
         XCTAssertEqual(rides[2].badgeLabel, "?")                            // no route in the file
         XCTAssertEqual(rides[3].badgeLabel, "Train")
         XCTAssertEqual(rides[3].stopWords, "Boarded at 16th Street / Stout Station")
-        XCTAssertEqual(rides[3].detailWords, "Train, line not known · from MyRide")
+        XCTAssertEqual(rides[3].detailWords, "Train, line not known · imported")
         XCTAssertEqual(rides[4].stopWords, "Boarded at 18th Stout")          // the validator's name, as the file gives it
-        XCTAssertEqual(rides[3].originWords, "Train tap from a MyRide file · the file does not say which line")
-        XCTAssertEqual(rides[0].originWords, "Vehicle 7001 · from a MyRide file")
+        XCTAssertEqual(rides[3].originWords, "Train tap · imported · the file does not say which line")
+        XCTAssertEqual(rides[0].originWords, "Vehicle 7001 · imported")
     }
 
     func testARideWithNoVehicleSaysSo() {
         var ride = Made.ride(vehicle: "", at: Made.denver(2026, 12, 29, 8, 15))
         ride.origin = .imported
-        XCTAssertEqual(ride.detailWords, "Vehicle not known · Eastbound · from MyRide")
-        XCTAssertEqual(ride.originWords, "Vehicle not known · from a MyRide file")
+        XCTAssertEqual(ride.detailWords, "Vehicle not known · Eastbound · imported")
+        XCTAssertEqual(ride.originWords, "Vehicle not known · imported")
     }
 
     func testRidesRecordedInTheAppReadAsTheyAlwaysDid() {
@@ -674,13 +686,20 @@ final class ImportedRideWordsTests: XCTestCase {
 
     func testTheFooterTextsStayPlainAndSayWhereTheFileStays() {
         XCTAssertTrue(ImportWords.settingsFooter(imported: 0).contains("No imported rides"))
-        XCTAssertTrue(ImportWords.settingsFooter(imported: 1).contains("1 ride from a MyRide file is on this iPhone"))
-        XCTAssertTrue(ImportWords.settingsFooter(imported: 5).contains("5 rides from a MyRide file are on this iPhone"))
-        XCTAssertTrue(ImportWords.settingsFooter(imported: 0).contains("never contacts or signs in to MyRide"))
-        XCTAssertTrue(ImportWords.addFooter(keepIsOff: false).contains("The file stays on this iPhone"))
+        XCTAssertTrue(ImportWords.settingsFooter(imported: 1).contains("1 imported ride is on this iPhone"))
+        XCTAssertTrue(ImportWords.settingsFooter(imported: 5).contains("5 imported rides are on this iPhone"))
+        XCTAssertTrue(ImportWords.settingsFooter(imported: 0).contains("read on this iPhone and sent nowhere"))
+        XCTAssertTrue(ImportWords.addFooter(keepIsOff: false).contains("The file is read on this iPhone and sent nowhere"))
+        XCTAssertTrue(ImportWords.problemFooter.contains("sent nowhere"))
+        XCTAssertEqual(ImportWords.removed(0), "There were no imported rides")
+        XCTAssertEqual(ImportWords.removed(1), "Removed 1 imported ride")
+        XCTAssertEqual(ImportWords.removed(5), "Removed 5 imported rides")
         XCTAssertTrue(ImportWords.addFooter(keepIsOff: true).contains("Keep my rides on this iPhone"))
         XCTAssertFalse(ImportWords.addFooter(keepIsOff: false).contains("Keep my rides on this iPhone"))
         XCTAssertTrue(ImportWords.warningIncomplete.contains("INCOMPLETE"))
+        XCTAssertTrue(ImportWords.warningIncomplete.contains("some rides may be missing"))
+        XCTAssertTrue(ImportWords.warningIncomplete.contains("add a newer file later"))
+        XCTAssertTrue(ImportWords.warningIncomplete.contains("not added twice"))
     }
 }
 
@@ -703,7 +722,179 @@ final class TrainTapBadgeTests: XCTestCase {
 
     func testTheAppAsksForACopyOfAFileAnotherAppSharesWithIt() throws {
         let info = try XCTUnwrap(Bundle.main.infoDictionary)
-        XCTAssertNotNil(info["CFBundleDocumentTypes"])
+        let types = try XCTUnwrap(info["CFBundleDocumentTypes"] as? [[String: Any]])
+        XCTAssertEqual(types.first?["CFBundleTypeName"] as? String, "Ride list")
         XCTAssertEqual(info["LSSupportsOpeningDocumentsInPlace"] as? Bool, false)
+    }
+}
+
+// MARK: - A file of any shape that has the two columns
+
+final class GenericRideFileTests: XCTestCase {
+    private func read(_ text: String, name: String = "rides.csv") -> Result<ImportedFile, ImportProblem> {
+        MyRideImport.read(text: text, fileName: name, stops: MadeFile.stops)
+    }
+
+    private func readOK(_ text: String, name: String = "rides.csv") throws -> ImportedFile {
+        switch read(text, name: name) {
+        case .success(let file): return file
+        case .failure(let problem):
+            XCTFail("The made-up file was refused: \(problem)")
+            throw problem
+        }
+    }
+
+    func testAFileWithOnlyTheTwoNeededColumnsImports() throws {
+        let file = try readOK("boarded_at,route\r\n\(MadeFile.time(29, 8, 15)),15\r\n\(MadeFile.time(29, 17, 40)),15L\r\n")
+        XCTAssertEqual(file.rides.map(\.route), ["15", "15L"])
+        XCTAssertEqual(file.rides.map(\.boardedAt), [Made.denver(2026, 12, 29, 8, 15), Made.denver(2026, 12, 29, 17, 40)])
+        XCTAssertTrue(file.rides.allSatisfy { $0.vehicle.isEmpty && $0.boardingStop == nil && $0.place == nil && !$0.isTrainTap })
+        XCTAssertTrue(file.rides.allSatisfy { $0.origin == .imported && $0.scanId?.hasPrefix("row:") == true })
+        XCTAssertEqual(file.summary.rides, 2)
+        XCTAssertEqual(file.summary.buses, 2)
+        XCTAssertEqual(file.summary.noStop, 2)
+        XCTAssertEqual(file.summary.skippedCount, 0)
+    }
+
+    func testAMinimalFileWithNoLineEndAtTheEndAndWithLFOnly() throws {
+        let file = try readOK("boarded_at,route\n\(MadeFile.time(29, 8, 15)),15")
+        XCTAssertEqual(file.rides.count, 1)
+    }
+
+    func testAMinimalRowThatIsJustATimeIsTooShortAndARowWithNoRouteSaysNothing() throws {
+        let file = try readOK("boarded_at,route\r\n\(MadeFile.time(29, 8, 15)),15\r\n\(MadeFile.time(29, 9, 15))\r\n\(MadeFile.time(29, 10, 15)),\r\n")
+        XCTAssertEqual(file.rides.count, 1)
+        XCTAssertEqual(file.summary.skipped[.short], 1)
+        XCTAssertEqual(file.summary.skipped[.empty], 1)
+    }
+
+    func testStopIdIsAnotherNameForStopOrValidator() throws {
+        let file = try readOK("boarded_at,route,vehicle,stop_id\r\n\(MadeFile.time(29, 8, 15)),15,7001,90011\r\n")
+        let ride = try XCTUnwrap(file.rides.first)
+        XCTAssertEqual(ride.boardingStop?.name, "Colfax & Speer")
+        XCTAssertEqual(ride.boardingStop?.id, "90011")
+        XCTAssertEqual(ride.vehicle, "7001")
+        XCTAssertEqual(file.summary.stopsNamed, 1)
+    }
+
+    func testStopIdWinsWhenFilledAndStopOrValidatorIsUsedWhenItIsEmpty() throws {
+        let text = ["boarded_at,route,stop_or_validator,stop_id",
+                    "\(MadeFile.time(29, 8, 15)),15,90003,90001",          // both: stop_id
+                    "\(MadeFile.time(29, 9, 15)),15,90003,",               // stop_id empty: the other column
+                    "\(MadeFile.time(29, 10, 15)),15,,90003"].joined(separator: "\r\n")      // only stop_id
+        let file = try readOK(text)
+        XCTAssertEqual(file.rides.map { $0.boardingStop?.name },
+                       ["Colfax & Speer", "16th Street / Stout Station", "16th Street / Stout Station"])
+    }
+
+    func testColumnsInAnotherOrderWithOtherColumnsInBetween() throws {
+        let text = ["note,scan_id,route,latitude,boarded_at,longitude,stop_id,vehicle",
+                    "hello,abc-1,15L,39.7400,\(MadeFile.time(29, 8, 15)),-104.9900,90001,7001"].joined(separator: "\r\n")
+        let file = try readOK(text)
+        let ride = try XCTUnwrap(file.rides.first)
+        XCTAssertEqual(ride.route, "15L")
+        XCTAssertEqual(ride.vehicle, "7001")
+        XCTAssertEqual(ride.scanId, "abc-1")
+        XCTAssertEqual(ride.boardingStop?.name, "Colfax & Speer")
+        XCTAssertEqual(ride.place, GeoPoint(latitude: 39.74, longitude: -104.99))
+        XCTAssertEqual(ride.boardedAt, Made.denver(2026, 12, 29, 8, 15))
+    }
+
+    func testTheSameFileWithNoScanIdIsNeverAddedTwice() throws {
+        let text = "boarded_at,route\r\n\(MadeFile.time(29, 8, 15)),15\r\n\(MadeFile.time(29, 17, 40)),15L\r\n"
+        let first = try readOK(text).rides
+        let second = try readOK(text).rides                                   // read again: new ride ids, same keys
+        XCTAssertNotEqual(first.map(\.id), second.map(\.id))
+        XCTAssertEqual(first.map(\.scanId), second.map(\.scanId))
+        var book = RideBook()
+        XCTAssertEqual(book.merge(imported: first), 2)
+        XCTAssertEqual(book.merge(imported: second), 0)
+        XCTAssertEqual(book.rides.count, 2)
+        // A repeated row in one file counts once.
+        let doubled = try readOK(text + "\(MadeFile.time(29, 8, 15)),15\r\n")
+        XCTAssertEqual(doubled.rides.count, 2)
+        XCTAssertEqual(doubled.summary.repeated, 1)
+    }
+
+    func testTheRowKeyDoesNotChangeForTheFileTheExportPageMakes() throws {
+        let file = try readMade([MadeFile.row(MadeFile.time(29, 8, 15), vehicle: "7001", stop: "90001", scan: "")])
+        XCTAssertEqual(file.rides.first?.scanId, "row:" + [MadeFile.time(29, 8, 15), "15", "7001", "90001"].joined(separator: "|"))
+    }
+
+    func testTheThreeRenamedRouteCodesAreRenamedInAnyFileBecauseNoneIsAPublicRouteToday() throws {
+        let file = try readOK("route,boarded_at\r\n400,\(MadeFile.time(29, 8, 15))\r\n18,\(MadeFile.time(29, 9, 15))\r\n350,\(MadeFile.time(29, 10, 15))\r\n")
+        XCTAssertEqual(file.rides.map(\.route), ["0", "15L", "FF1"])
+    }
+
+    func testTheExampleOnTheFormatSheetImports() throws {
+        let file = try readOK(FileFormatWords.example, name: "example.csv")
+        XCTAssertEqual(file.summary.rows, 3)
+        XCTAssertEqual(file.rides.count, 3)
+        XCTAssertEqual(file.summary.skippedCount, 0)
+        XCTAssertEqual(file.rides.map(\.route), ["15", "15L", "FF1"])
+        XCTAssertEqual(file.rides.first?.boardedAt, Made.denver(2026, 12, 28, 8, 15))
+        XCTAssertEqual(file.rides.last?.boardedAt, Made.denver(2026, 12, 29, 8, 12))
+        XCTAssertFalse(file.summary.incomplete)
+        // As the offer on an empty phone: all three are new. Pasted into a file with a line end or with CRLF, the same.
+        XCTAssertEqual(ImportOffer(fileName: "example.csv", file: file, book: RideBook()).fresh.count, 3)
+        let withLineEnd = try readOK(FileFormatWords.example + "\n")
+        let withCRLF = try readOK(FileFormatWords.example.replacingOccurrences(of: "\n", with: "\r\n") + "\r\n")
+        XCTAssertEqual(withLineEnd.rides.count, 3)
+        XCTAssertEqual(withCRLF.rides.count, 3)
+        // And as bytes, the way the picker hands it over.
+        guard case .success(let again) = MyRideImport.read(Data(FileFormatWords.example.utf8), fileName: "example.csv", stops: .empty) else {
+            return XCTFail("the example as bytes should import")
+        }
+        XCTAssertEqual(again.rides.count, 3)
+    }
+
+    func testTheFormatSheetAsksForTheTwoNeededColumnsAndLeavesTheOptionalOnesOut() {
+        XCTAssertEqual(FileFormatWords.columns.map(\.name), MyRideImport.neededColumns)
+        XCTAssertEqual(FileFormatWords.example.components(separatedBy: "\n").first, MyRideImport.neededColumns.joined(separator: ","))
+        XCTAssertEqual(FileFormatWords.title, "File format")
+        XCTAssertTrue(FileFormatWords.overview.contains("Other columns are fine."))
+        XCTAssertFalse(FileFormatWords.overview.contains("ignored"))
+        XCTAssertTrue(FileFormatWords.columns[0].words.contains("2026-12-30T08:15:00-07:00"))
+        XCTAssertTrue(FileFormatWords.columns[1].words.contains("15L"))
+        let everything = FileFormatWords.everything.joined(separator: "\n").lowercased()
+        for optional in ["vehicle", "stop_id", "stop_or_validator", "latitude", "longitude", "scan_id", "optional"] {
+            XCTAssertFalse(everything.contains(optional), optional)
+        }
+        XCTAssertEqual(ImportWords.infoButtonLabel, "File format")
+        XCTAssertEqual(ImportWords.sectionTitle, "Import ride history")
+        XCTAssertTrue(ImportWords.idle.contains("\u{201C}Import ride history\u{201D}"))
+        XCTAssertEqual(ImportWords.removeTitle, "Remove imported rides")
+    }
+
+    func testNoWordOnAnyImportScreenNamesAToolOrAWebPage() throws {
+        var words = FileFormatWords.everything
+        words += [ImportWords.sectionTitle, ImportWords.removeTitle, ImportWords.infoButtonLabel, ImportWords.idle, ImportWords.reading,
+                  ImportWords.readingFooter, ImportWords.problemFooter, ImportWords.formatLink, ImportWords.doneFooter,
+                  ImportWords.removeMessage, ImportWords.warningIncomplete, ImportWords.nothingNew]
+        words += [ImportWords.addFooter(keepIsOff: true), ImportWords.addFooter(keepIsOff: false)]
+        words += [0, 1, 5].flatMap { [ImportWords.settingsFooter(imported: $0), ImportWords.removed($0)] }
+        words += [ImportProblem.empty, .notText, .tooBig, .unreadable, .notRideList(missing: ["boarded_at", "route"]), .noRows,
+                  .nothingReadable(rows: 1), .nothingReadable(rows: 4)].map(\.message)
+        words += SkipReason.allCases.map(\.words)
+        let made = try readMade([MadeFile.row(MadeFile.time(29, 8, 15), vehicle: "7001", scan: "1"),
+                                 MadeFile.row(MadeFile.time(29, 9, 15), lat: "", lon: "", stop: "99999", scan: "2"),
+                                 MadeFile.row(MadeFile.time(29, 9, 15), route: "", vehicle: "", stop: "", scan: "3"),
+                                 MadeFile.row("not a time", scan: "4"),
+                                 MadeFile.tap(MadeFile.time(29, 11, 15), validator: "16th Stout", scan: "5"),
+                                 MadeFile.tap(MadeFile.time(29, 12, 15), validator: "18th Stout", scan: "6"),
+                                 MadeFile.row(MadeFile.time(29, 8, 15), vehicle: "7001", scan: "1")], name: "rides-INCOMPLETE.csv")
+        for ride in made.rides { words += [ride.badgeLabel, ride.stopWords, ride.detailWords, ride.originWords] }
+        words += ImportWords.notes(made.summary)
+        var bare = made.rides[0]
+        bare.vehicle = ""
+        words += [bare.detailWords, bare.originWords]
+        XCTAssertGreaterThan(words.count, 40)
+        for text in words {
+            let lower = text.lowercased()
+            XCTAssertFalse(lower.contains("myride"), text)
+            XCTAssertFalse(lower.contains("web page"), text)
+            XCTAssertFalse(lower.contains("webpage"), text)
+            XCTAssertFalse(lower.contains("masabi"), text)
+        }
     }
 }
