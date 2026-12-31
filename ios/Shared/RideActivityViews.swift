@@ -38,28 +38,22 @@ struct RideBadgeSmall: View {
     }
 }
 
-// The big number: whole minutes in words ("8 min", "now"), never m:ss. From iOS 18 the system keeps the minutes ticking
-// down by itself between updates (SystemFormatStyle.Timer at minute precision); before that the app pushes an update each
-// time the minute changes. Words ("Scheduled", "Last known", "Canceled", "Arrived") are plain text.
+// The big number: whole minutes in words ("8 min", "now"), never m:ss. It is plain text, drawn when the card is drawn, and
+// nothing counts it down by itself: the system's own ticking text (a timer that counts down on its own) showed minutes that
+// were several too low in the Lock Screen check after the screen had been off for a few minutes, while the same card's
+// accessibility words were right (see ios/lock-screen.sh). So the app sends an update each time the minute changes
+// (RideActivities.refreshMinutes), and a card the app can no longer update (RideCardText: handed to iOS, or older than two
+// minutes) shows a clock time instead, which does not go stale. Words ("Scheduled", "Canceled", "Arrived") are plain too.
 struct RideBigText: View {
     let text: RideCardText
     var font: Font = .title2.weight(.bold)
-    var limit: CGFloat = 130
 
     var body: some View {
-        Group {
-            if #available(iOS 18.0, *), let target = text.bigDate {
-                Text(.currentDate, format: .timer(countingDownIn: Swift.min(Date(), target)..<target, showsHours: false, maxFieldCount: 1,
-                                                  maxPrecision: .seconds(60)))
-            } else {
-                Text(text.big)
-            }
-        }
-        .font(font)
-        .lineLimit(1)
-        .foregroundStyle(RideTint.color(text.tone))
-        // Its own width and no more: a frame with a maximum width would claim that much and squeeze the names beside it.
-        .fixedSize(horizontal: true, vertical: false)
+        Text(text.big)
+            .font(font)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(RideTint.color(text.tone))
     }
 }
 
@@ -137,7 +131,7 @@ struct RideIslandTrailing: View {
     let text: RideCardText
     var body: some View {
         VStack(alignment: .trailing, spacing: 1) {
-            RideBigText(text: text, font: .title3.weight(.bold), limit: 110)
+            RideBigText(text: text, font: .title3.weight(.bold))
             if !text.small.isEmpty { Text(text.small).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
     }
