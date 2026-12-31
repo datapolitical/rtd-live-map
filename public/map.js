@@ -10,7 +10,7 @@ import { createStopPhotoUi, decodePhotoList, photoFor, stopPhotoFor } from "/sto
 import { createBoxClock, decodeStationTrips, groupDepartures, listHtml, nextAtStation, pickedBubbleFor, pickedCardHtml, restingHtml, stationDepartures } from "/departures.mjs";
 import { decodeStops, stopCardHtml, stopDepartures } from "/stops.mjs";
 import { SAVED_KEY, createSavedStops } from "/saved-stops.mjs";
-import { createRelay, hasPosition, parseFrame, vehicleFromRow } from "/relay.mjs";
+import { createRelay, createTripMemory, hasPosition, parseFrame, vehicleFromRow } from "/relay.mjs";
 import { SNAPSHOT_FORMAT, dataAgeSeconds, readableSnapshot, resolveSelection, snapshotStamp, vehicleReportTime, watchdogAction, withSelectedVehicle } from "/live-status.mjs";
 import { targetFromDirectionName } from "/freeride.mjs";
 import { offlineHelperState, retireOldWorkerWhenIdle, updateNow } from "/offline.mjs";
@@ -2812,11 +2812,14 @@ function onRelayState(state) {
   if (updateLog.length < 200) updateLog.push(row);
 }
 
+// Keeps directions and headsigns on the badges when the relay has to fall back to RTD's public feed, which has neither.
+const completeTrips = createTripMemory();
+
 function processRelayState(state) {
   const uncertain = new Set(state.vehicles.uncertain || []);
   if (state.routes) routeNames = routeNamesFrom(state.routes);
   // A row with no usable position is skipped on its own; the others still draw.
-  lastVehiclePayload = state.vehicles.list.filter(hasPosition).map((row) => vehicleFromRow(row, { uncertain }));
+  lastVehiclePayload = completeTrips(state.vehicles.list.filter(hasPosition).map((row) => vehicleFromRow(row, { uncertain })));
   paintVehicles();
 }
 
