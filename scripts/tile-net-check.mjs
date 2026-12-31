@@ -12,7 +12,7 @@
 //   5. layer-lost: the tile images, then the whole painted layer, are taken out of the page behind Leaflet's back. They must come back.
 //   6. one-tile-hangs-for-ever: one tile's request never answers, however often it is asked: it is replaced a few times and then left
 //      alone (no endless loop), and the good tiles around it are never taken out.
-//   7. tile-zoom-lost-in-a-move, zoom-animation-never-ended: the layer itself goes wrong (a handler threw during a reset so the layer lost its zoom; a zoom animation never ended)
+//   7. tile-zoom-lost-in-a-move, tile-zoom-lost-with-no-event, zoom-animation-never-ended: the layer itself goes wrong (a handler threw during a reset so the layer lost its zoom; a zoom animation never ended)
 //      and the map is dragged to a new area: streets must appear there.
 //   8. healthy-page-left-alone: with every tile good, the safety net looks again and again and changes nothing (no tile taken out,
 //      no new tile request), and its report for the debug text names the counts.
@@ -116,10 +116,9 @@ const healthy = async (c) => {
 // block its own repair). The requests that were held stay dead for ever.
 const heldAtOpen = new Set();
 await scenario("requests-hang-at-open", (url) => { if (!/\/15\//.test(url) || /[?&]r=/.test(url)) return false; if (heldAtOpen.size < 5 || heldAtOpen.has(url)) { heldAtOpen.add(url); return true; } return false; }, async (c) => {
-  await c.page.waitForTimeout(5000);
-  const stuck = await c.tiles();
-  if (!stuck.length) { c.problems.push("no tile was asked for, so nothing was tested"); return; }
-  if (stuck.filter((t) => !t.drawn).length < 3) c.problems.push("fewer than 3 tiles were waiting on a held request, so nothing was tested");
+  // Look as soon as three tiles wait on a held request (the net acts on them after its fair time, 2.5 s here, so do not wait longer).
+  const waiting = await c.until(async () => ((await c.tiles()).filter((t) => !t.drawn).length >= 3 ? true : null), 15_000);
+  if (!waiting) { c.problems.push("fewer than 3 tiles were waiting on a held request, so nothing was tested"); return; }
   await c.shot("held");
   c.state.hang = () => false; // the network is fine; the requests that were held stay dead; nothing else happens
   const back = await c.until(() => c.allShowing(4));
@@ -217,7 +216,7 @@ await scenario("tile-zoom-lost-in-a-move", false, async (c) => {
   if (!(await healthy(c))) return;
   await c.page.waitForTimeout(1500);
   // A handler that throws while the map is reset (setView without animation, to a place a screen away): Leaflet's "viewreset", which
-  // gives the layer its zoom back, never fires. Then the rider drags the map around.
+  // gives the layer its zoom back, never fires. This is what a throw between Leaflet's two reset events does to the layer.
   const state = await c.page.evaluate((lookup) => {
     const m = window.__leafletMap || window.__earlyMap; const throwing = () => { throw new Error("a handler that throws"); };
     m.on("moveend", throwing);
@@ -227,6 +226,12 @@ await scenario("tile-zoom-lost-in-a-move", false, async (c) => {
     return { tileZoom: layer ? layer._tileZoom : "layer not found by the check" };
   }, layerOf).catch((e) => ({ error: String(e) }));
   if (state.error) { c.problems.push(`the check could not set the state: ${state.error.split("\n")[0]}`); return; }
+  if (state.tileZoom !== undefined) { c.problems.push(`the layer still had its zoom (${state.tileZoom}) right after the failed reset, so nothing was tested`); return; }
+  // No touch, no reload: the streets must come back by themselves.
+  const alone = await c.until(() => c.allShowing(4));
+  await c.shot("alone");
+  if (!alone) { c.problems.push(`no streets came back by themselves ${WAIT_MS / 1000} s after a map reset that threw (${(await c.showing()).length} showing, ${(await c.tiles()).length} tile elements)`); return; }
+  // Then the rider drags the map around.
   await c.page.evaluate(() => { const m = window.__leafletMap || window.__earlyMap; for (const [dx, dy] of [[120, 0], [0, 150], [-90, 40]]) m.panBy([dx, dy], { animate: false }); });
   await c.page.waitForTimeout(800);
   await c.shot("dragged");
@@ -234,6 +239,20 @@ await scenario("tile-zoom-lost-in-a-move", false, async (c) => {
   await c.shot("after");
   if (!back) c.problems.push(`the map showed no streets for the new area ${WAIT_MS / 1000} s after it was dragged (${(await c.showing()).length} showing, ${(await c.tiles()).length} tile elements)`);
 }, { moves: true });
+
+// The same state, made by Leaflet's own call and not by a throw, so the layer is not rescued by the reset guard: only the safety net's
+// own look can find it (nothing moves, nothing fires).
+await scenario("tile-zoom-lost-with-no-event", false, async (c) => {
+  if (!(await healthy(c))) return;
+  await c.page.waitForTimeout(1500);
+  const state = await c.page.evaluate((lookup) => { const layer = eval(lookup); if (!layer) return { error: "layer not found by the check" }; layer._invalidateAll(); return { tileZoom: layer._tileZoom, tiles: document.querySelectorAll("#map .leaflet-tile-pane img.leaflet-tile").length }; }, layerOf).catch((e) => ({ error: String(e) }));
+  if (state.error) { c.problems.push(`the check could not set the state: ${String(state.error).split("\n")[0]}`); return; }
+  if (state.tileZoom !== undefined || state.tiles) { c.problems.push(`the layer was not left empty and without a zoom (${state.tileZoom}, ${state.tiles} tiles), so nothing was tested`); return; }
+  await c.shot("lost");
+  const back = await c.until(() => c.allShowing(4));
+  await c.shot("after");
+  if (!back) c.problems.push(`the streets did not come back by themselves ${WAIT_MS / 1000} s after the layer lost its zoom (${(await c.showing()).length} showing, ${(await c.tiles()).length} tile elements)`);
+});
 
 await scenario("zoom-animation-never-ended", false, async (c) => {
   if (!(await healthy(c))) return;

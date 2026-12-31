@@ -308,7 +308,7 @@ window.__rtdTiles = function (L, map) {
     startedAt: nowMs(), visibleAt: hiddenNow() ? null : nowMs(), hiddenAt: hiddenNow() ? nowMs() : null, visibles: 0, hides: 0, pageshows: 0, pagehides: 0, pagehideAt: null,
     schemeChanges: 0, schemeAt: null, schemeTo: null, schemeHidden: null, lookRedraws: 0,
     started: 0, loaded: 0, errored: 0,
-    scans: 0, acts: 0, replaced: 0, unfaded: 0, rebuilds: 0, resized: 0, unstuck: 0, asked: 0, gaveUp: 0, errors: 0, lastError: "",
+    scans: 0, acts: 0, replaced: 0, unfaded: 0, rebuilds: 0, resized: 0, unstuck: 0, asked: 0, gaveUp: 0, errors: 0, lastError: "", zoomHealed: 0, zoomHealedAt: null,
     lastScan: null, lastAct: null
   };
   layer.on("tileloadstart", function (e) { var k = e && e.coords ? tileKey(e.coords) : ""; if (k) born[k] = nowMs(); watch.started++; });
@@ -490,6 +490,18 @@ window.__rtdTiles = function (L, map) {
     if (hiddenNow()) { watch.hiddenAt = nowMs(); watch.hides++; clearT(scanTimer); clearT(settleTimer); scanTimer = settleTimer = 0; }
     else onVisible("visible");
   });
+  // Leaflet empties each tile layer's zoom on "viewprereset" and gives it back on "viewreset". If anything throws between the two (any
+  // handler of any "moveend", "zoom" or "movestart" while the map is reset), the layer is left without a zoom: it draws nothing for a drag,
+  // while the vehicles (which are not tiles) keep moving. A zoom brings it back, which is what a pinch did. So once the call has unwound,
+  // a layer that still has no zoom is given its zoom the way "viewreset" would.
+  function healZoom() {
+    [layer, layer17].forEach(function (l) {
+      if (!l || !l._map || (l._tileZoom !== undefined && l._tileZoom !== null) || typeof l._resetView !== "function") return;
+      try { l._resetView({}); watch.zoomHealed++; watch.zoomHealedAt = nowMs(); }
+      catch (e) { watch.errors++; watch.lastError = String(e && e.message || e).slice(0, 140); }
+    });
+  }
+  if (real && map.on) map.on("viewprereset", function () { setTimeout(healZoom, 0); });
   if (real && map.on) map.on("moveend", function () {
     if (hiddenNow()) return;
     clearT(settleTimer);
@@ -513,6 +525,7 @@ window.__rtdTiles = function (L, map) {
     lines.push("colour scheme: " + watch.schemeChanges + " changes, last " + (watch.schemeAt ? "to " + watch.schemeTo + " at " + at(watch.schemeAt) + (watch.schemeHidden ? ", page hidden at the time" : ", page visible") : "never") + "; redrawn for it " + watch.lookRedraws + " times");
     lines.push("page: " + (hiddenNow() ? "hidden" : "visible") + "; last hidden " + at(watch.hiddenAt) + "; last visible " + at(watch.visibleAt) + "; hidden " + watch.hides + " times, pageshow " + watch.pageshows + ", pagehide " + watch.pagehides + (watch.pagehideAt ? ", last pagehide " + at(watch.pagehideAt) : ""));
     lines.push("tile safety net: " + watch.scans + " looks, " + watch.acts + " times it acted (replaced " + watch.replaced + ", showed " + watch.unfaded + ", rebuilt " + watch.rebuilds + ", measured " + watch.resized + ", ended stuck zoom " + watch.unstuck + ", asked " + watch.asked + ", gave up " + watch.gaveUp + ")" + (watch.errors ? ", " + watch.errors + " errors, last: " + watch.lastError : ""));
+    lines.push("layer zoom lost in a map reset and given back: " + watch.zoomHealed + " times" + (watch.zoomHealedAt ? ", last " + at(watch.zoomHealedAt) : ""));
     lines.push("tile safety net, last look: " + (watch.lastScan ? at(watch.lastScan.at) + " (" + watch.lastScan.why + "): " + watch.lastScan.found : "none yet"));
     var errs = window.__rtdErrors || [];
     lines.push("uncaught errors: " + (errs.total || 0) + (errs.length ? "; last: " + errs.map(function (e) { return new Date(e.at).toISOString().slice(11, 19) + "Z " + e.kind + " " + e.message + (e.where ? " @ " + e.where : ""); }).join(" | ") : ""));
