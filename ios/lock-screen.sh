@@ -52,6 +52,7 @@ echo "== lock screen tests"
 touch "$work/marker"
 sleep 1
 xcodebuild "${project[@]}" -parallel-testing-enabled NO -only-testing:RTDLiveMapLockScreenUITests \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
   -resultBundlePath "$out/ui.xcresult" CODE_SIGNING_ALLOWED=NO test-without-building > "$out/ui-test.log" 2>&1
 ui_status=$?
 grep -E "Test Case .*(passed|failed)|error:|XCTAssert" "$out/ui-test.log" | head -60
@@ -63,15 +64,17 @@ data="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data"
 find "$data" -type f -newer "$work/marker" 2>/dev/null | sed "s#^$data/##" | head -5000 > "$out/sim-new-files.txt"
 find "$data" -type f \( -iname '*archive*' -o -ipath '*chronod*' \) 2>/dev/null | sed "s#^$data/##" | head -2000 > "$out/sim-chronod-files.txt"
 wc -l "$out/sim-new-files.txt" "$out/sim-chronod-files.txt"
-mkdir -p "$out/archives"
-copied=0
-while IFS= read -r -d '' file; do
-  [[ $copied -ge 80 ]] && break
-  rel="${file#"$data"/}"
-  mkdir -p "$out/archives/$(dirname "$rel")"
-  cp "$file" "$out/archives/$rel" 2>/dev/null && copied=$((copied + 1))
-done < <(find "$data" -type f -size -8M \( -iname '*activity-archive*' -o -iname '*.archive' -o -ipath '*chronod*' \) -print0 2>/dev/null)
-find "$out/archives" -type f | sed "s#^$out/##" | head -100
+# The drawn copies of the Live Activity the system keeps ("activity archives"). The file names carry the card's size and
+# contain colons, which an upload refuses, so the copies get plain names.
+count=0
+while IFS= read -r archive; do
+  [[ -n "$archive" ]] || continue
+  count=$((count + 1))
+  [[ $count -le 40 ]] || break
+  safe="$(basename "$archive" | tr -c 'A-Za-z0-9._=+-' '_' | tr ':' '=')"
+  cp "$data/$archive" "$out/archive-final-$count-$safe" 2>/dev/null || true
+done < <(grep -E '\.activity-archive$' "$out/sim-chronod-files.txt")
+echo "copied $count activity archive(s) from the simulator"
 xcrun simctl spawn "$udid" log show --last 45m --style compact --info --debug \
   --predicate 'process == "chronod" OR process BEGINSWITH "RTDLiveMapWidgets" OR subsystem == "com.apple.SwiftUI" OR subsystem CONTAINS "ChronoServices" OR subsystem CONTAINS "ActivityKit"' \
   2>&1 | head -40000 > "$out/log-chronod.txt" || true
@@ -87,6 +90,11 @@ else
   tail -30 "$out/ocr-build.log"
   echo "FAIL the screenshot reader did not build"
 fi
+
+# Result bundles are folders of many files with names an upload may refuse; keep them as one archive each.
+for bundle in "$out"/layout.xcresult "$out"/ui.xcresult; do
+  [[ -d "$bundle" ]] && tar -czf "$bundle.tar.gz" -C "$out" "$(basename "$bundle")" 2>/dev/null && rm -rf "$bundle"
+done
 
 echo "== summary: layout tests $layout_status, lock screen tests $ui_status, screenshot check $check_status"
 if [[ $layout_status -ne 0 || $ui_status -ne 0 || $check_status -ne 0 ]]; then exit 1; fi

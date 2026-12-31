@@ -3,7 +3,7 @@
 
 Usage: lock-screen-check.py FOLDER
 FOLDER holds the Lock Screen screenshots (dark-short.png ...), ocr.jsonl (the words in each, from lock-screen-ocr.swift)
-and, when the system kept any, the activity archives it wrote (archives/). Prints one line per check:
+and, when the system kept any, copies of the activity archives it wrote (archive-*). Prints one line per check:
   PASS name / FAIL name: why / NOTE what was seen.
 Exits 1 when any check fails.
 """
@@ -131,25 +131,29 @@ def raw_counts(data):
     return counts
 
 
-archives = os.path.join(folder, "archives")
-if os.path.isdir(archives):
-    for root, _, files in os.walk(archives):
-        for name in sorted(files):
-            full = os.path.join(root, name)
-            data = open(full, "rb").read()
-            rel = os.path.relpath(full, archives)
-            head = data[:16].hex()
-            report = f"archive {rel}: {len(data)} bytes, starts {head}"
-            try:
-                tree = plistlib.loads(data)
-                found = []
-                walk(tree, [], found)
-                report += f", property list with {len(found)} NaN/Inf values"
-                for trail, value in found[:6]:
-                    report += f"\n       {'/'.join(trail)} = {value}"
-            except Exception:
-                report += f", raw counts {raw_counts(data)}"
-            note(report)
+def strings(data, shortest=6, most=40):
+    found = re.findall(rb"[ -~]{%d,}" % shortest, data)
+    return [item.decode() for item in found[:most]]
+
+
+names = sorted(entry for entry in os.listdir(folder) if entry.startswith("archive-") and
+               os.path.isfile(os.path.join(folder, entry)))
+if names:
+    for name in names:
+        data = open(os.path.join(folder, name), "rb").read()
+        report = f"{name}: {len(data)} bytes, starts {data[:16].hex()}"
+        try:
+            tree = plistlib.loads(data)
+            found = []
+            walk(tree, [], found)
+            report += f", property list with {len(found)} NaN/Inf values"
+            for trail, value in found[:6]:
+                report += f"\n       {'/'.join(trail)} = {value}"
+        except Exception:
+            report += f", raw counts {raw_counts(data)}"
+        note(report)
+        if name.startswith("archive-dark-short") or name.startswith("archive-final-1-"):
+            note("   readable text in it: " + " | ".join(strings(data)))
 else:
     note("no activity archives were collected")
 

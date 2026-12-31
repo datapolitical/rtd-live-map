@@ -71,7 +71,10 @@ final class LockScreenLayoutTests: XCTestCase {
         for (name, size) in [("ideal", sizes.ideal), ("wide", sizes.wide), ("card", sizes.card)] {
             XCTAssertTrue(size.width.isFinite, "\(label): \(name) width is \(size.width)", file: file, line: line)
             XCTAssertTrue(size.height.isFinite, "\(label): \(name) height is \(size.height)", file: file, line: line)
-            if size.width.isFinite { XCTAssertLessThan(size.width, limit, "\(label): \(name) width is \(size.width)", file: file, line: line) }
+            // A card fills the width it is offered (the "wide" look offers 10 000), so only the other two are held to a limit.
+            if size.width.isFinite, name != "wide" {
+                XCTAssertLessThan(size.width, limit, "\(label): \(name) width is \(size.width)", file: file, line: line)
+            }
         }
     }
 

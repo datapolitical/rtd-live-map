@@ -51,6 +51,50 @@ final class LockScreenUITests: XCTestCase {
         add(attachment)
     }
 
+    // iOS asks once, on the Lock Screen, whether the app may show Live Activities. Say yes.
+    private func allowIfAsked() {
+        for element in [springboard.buttons["Allow"], springboard.staticTexts["Allow"]] where element.exists {
+            note("the Lock Screen asked to allow Live Activities: allowing")
+            save("prompt")
+            element.tap()
+            sleep(2)
+            return
+        }
+    }
+
+    // The system keeps a drawn copy of each Live Activity (an "activity archive"; its file name carries the card's size).
+    // Copies them next to the screenshots, with names that are safe to upload.
+    private func copyArchives(_ label: String) {
+        let environment = ProcessInfo.processInfo.environment
+        guard let udid = environment["SIMULATOR_UDID"], let home = environment["SIMULATOR_HOST_HOME"] else {
+            note("no simulator environment: cannot copy the activity archives")
+            return
+        }
+        let root = home + "/Library/Developer/CoreSimulator/Devices/" + udid + "/data/Containers/Data/PluginKitPlugin"
+        guard let walker = FileManager.default.enumerator(atPath: root) else {
+            note("no folder \(root)")
+            return
+        }
+        var count = 0
+        for case let relative as String in walker where relative.hasSuffix(".activity-archive") {
+            let leaf = relative.split(separator: "/").last.map(String.init) ?? relative
+            let safe = String(leaf.map { character -> Character in
+                if character == ":" { return "=" }
+                return character.isLetter || character.isNumber || "._-=+".contains(character) ? character : "_"
+            })
+            let destination = folder + "/archive-\(label)-\(count)-" + safe
+            try? FileManager.default.removeItem(atPath: destination)
+            do {
+                try FileManager.default.copyItem(atPath: root + "/" + relative, toPath: destination)
+                note("copied archive \(leaf)")
+            } catch {
+                note("could not copy \(leaf): \(error)")
+            }
+            count += 1
+        }
+        if count == 0 { note("no activity archive found for \(label)") }
+    }
+
     // Starts the app with a made-up ride and waits until it has asked iOS for the Live Activity.
     @discardableResult
     private func start(_ scenario: String, _ appearance: XCUIDevice.Appearance) -> XCUIApplication {
@@ -94,7 +138,9 @@ final class LockScreenUITests: XCTestCase {
         save(name + "-asleep")
         pressLock()
         sleep(3)
+        allowIfAsked()
         save(name)
+        copyArchives(name)
     }
 
     // MARK: Checks

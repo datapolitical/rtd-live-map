@@ -55,6 +55,26 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The Live Activity on a locked simulator: starts a real one from made-up data, locks the simulator, wakes the Lock Screen
+  # and reads what is on it, in dark and light, and again two minutes later with nothing updating it. A card that iOS draws
+  # blank passes every other check here, because the sample gallery draws the same views inside the app. Runs beside the
+  # other jobs, so it adds no waiting, only its own minutes.
+  lock-screen:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lock Screen check
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen"
+      - name: Save the Lock Screen screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen
+          path: ${{ runner.temp }}/lock-screen
+          retention-days: 7
+          if-no-files-found: warn
+
   # The Debug app and the tests compile without waiting for a simulator: the sample-data code and the unit tests are
   # Debug-only, so the device build below never sees them.
   compile-debug:
