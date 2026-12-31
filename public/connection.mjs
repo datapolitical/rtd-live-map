@@ -70,6 +70,9 @@ export function connectingStops({ ahead, places, routes, own }) {
   return [...best].map(([code, r]) => ({ ...r, along: along(code) })).sort((a, b) => a.along - b.along || a.at - b.at || a.away - b.away || a.route.localeCompare(b.route, "en", { numeric: true }));
 }
 
+/** Route names in number order, the way a rider looks for one: 0, 0L, 1, 15L, 83D, 121, then the lettered routes and rail lines A to Z. The app orders them the same way. */
+export const byRoute = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
+
 /** The stop ids to watch for these connections (only `route`'s when one is picked), the first reached first, at most the relay's limit. */
 export function idsToWatch(reach, route = null) {
   const ids = new Set();
@@ -79,7 +82,8 @@ export function idsToWatch(reach, route = null) {
 
 /**
  * What can be caught, from the relay's `stops` message: [{ route, head, deps: [{ trip, route, head, stopId, time, spare, walk, stop, place, live }] }],
- * one line per route and destination in the order somebody gets to them, those along the same street and then those with only a long wait last. Null while there is no fresh message. `stops` is stops.json, decoded.
+ * one line per route and destination in the order somebody gets to them, those along the same street and then those with only a long wait last. That order only
+ * says which stops are watched first; what the card shows is sorted by the time on each row (theirsHtml). Null while there is no fresh message. `stops` is stops.json, decoded.
  */
 export function connections({ reach, message, nowMs, stops, trip: own, route = null, liveTrips = new Set() }) {
   const nowS = relayNowS(message, nowMs);
@@ -242,25 +246,25 @@ export function mineHtml(near, look, { located = false, problem = "" } = {}) {
   return `${head("Which bus are you on?", how)}${problem ? note(problem) : ""}${rows.length ? `<div class="dep-list">${rows.join("")}</div>` : ""}`;
 }
 
-/** "What do you want to catch?": the routes ahead as buttons, then what is coming. `list` as connections() gives it; undefined while it is on its way.
+/** "What do you want to catch?": the routes ahead as buttons in number order, then what is coming, soonest first by the time on each row (ties: the route's number, then the
+ * destination). `list` as connections() gives it; undefined while it is on its way.
  * `guessed`: the page took the only bus beside them for theirs, so there is a way to say it is not. */
 export function theirsHtml({ mine, routes = [], route = null, list, problem = "", guessed = false }, look) {
   const on = `You're on the ${hubEscape(mine.route)}${mine.head ? ` to ${hubEscape(mine.head)}` : ""}.`;
   const top = head("What do you want to catch?", `${on} ${guessed ? '<button type="button" class="connect-not" data-connect-not>Not your bus?</button>' : "Pick it here or tap it on the map."}`);
   const chips = routes.length > 1
-    ? `<div class="connect-routes" role="group" aria-label="Routes ahead">${routes.map((r) => `<button type="button" class="connect-route" data-connect-route="${hubEscape(r)}" aria-pressed="${r === route}">${badge(r, look)}</button>`).join("")}</div>`
+    ? `<div class="connect-routes" role="group" aria-label="Routes ahead">${[...routes].sort(byRoute).map((r) => `<button type="button" class="connect-route" data-connect-route="${hubEscape(r)}" aria-pressed="${r === route}">${badge(r, look)}</button>`).join("")}</div>`
     : "";
   if (problem) return `${top}${chips}${note(problem)}`;
   if (list === undefined) return `${top}${chips}${note("Looking for connections…")}`;
   if (list === null) return `${top}${chips}${note("Live times aren't available right now.")}`;
   if (!list.length) return `${top}${chips}${note(route ? `RTD's live feed has no ${route} you could catch.` : "RTD's live feed has no connections ahead.")}`;
-  const rows = list.flatMap((group) => {
-    // One bus per line: the first there is time for, or barely not, since predictions move. A picked route shows more of its own.
-    const deps = route ? group.deps.slice(0, 4) : [group.deps.find((d) => d.spare >= CLOSE_S) ?? group.deps.at(-1)];
-    return deps.map((d) => {
-      const { left, tone } = verdictOf(d.spare);
-      return `<button type="button" class="dep-row" data-connect-trip="${hubEscape(d.trip)}">${badge(d.route, look)}<span class="dep-dest"><span class="dep-head">${hubEscape(d.head || `Route ${d.route}`)}</span><span class="dep-gate">${clock(d.time)} at ${hubEscape(d.stop.stopName || "your stop")}</span></span><span class="connect-left connect-${d.spare >= LONG_S ? "long" : tone}">${left}</span></button>`;
-    });
+  // One bus per line: the first there is time for, or barely not, since predictions move. A picked route shows more of its own.
+  const shown = list.flatMap((group) => (route ? group.deps.slice(0, 4) : [group.deps.find((d) => d.spare >= CLOSE_S) ?? group.deps.at(-1)]));
+  const minute = (d) => Math.floor(d.time / 60); // the row shows the minute, so buses in one minute are ordered by their number
+  const rows = shown.sort((a, b) => minute(a) - minute(b) || byRoute(a.route, b.route) || String(a.head ?? "").localeCompare(String(b.head ?? ""), "en", { numeric: true })).map((d) => {
+    const { left, tone } = verdictOf(d.spare);
+    return `<button type="button" class="dep-row" data-connect-trip="${hubEscape(d.trip)}">${badge(d.route, look)}<span class="dep-dest"><span class="dep-head">${hubEscape(d.head || `Route ${d.route}`)}</span><span class="dep-gate">${clock(d.time)} at ${hubEscape(d.stop.stopName || "your stop")}</span></span><span class="connect-left connect-${d.spare >= LONG_S ? "long" : tone}">${left}</span></button>`;
   });
   return `${top}${chips}<div class="dep-list">${rows.join("")}</div>`;
 }

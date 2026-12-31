@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { nearVehicles } from "../public/arrival.mjs";
-import { KEPT_KEY, connectingStops, connectionNow, connections, idsToWatch, keptPair, keptText, meetingOf, mineHtml, lineAhead, nextAfter, stopsAhead, theirsHtml, verdictOf, walkSeconds, watchHtml } from "../public/connection.mjs";
+import { KEPT_KEY, byRoute, connectingStops, connectionNow, connections, idsToWatch, keptPair, keptText, meetingOf, mineHtml, lineAhead, nextAfter, stopsAhead, theirsHtml, verdictOf, walkSeconds, watchHtml } from "../public/connection.mjs";
 import { decodeStops } from "../public/stops.mjs";
 
 const NOW = 1_700_000_000;
@@ -186,4 +186,38 @@ test("a route along the same street comes after the ones that cross it", () => {
   const reach = connectingStops({ ahead: street, places, routes: ["15", "40"], own: "15L" });
   assert.deepEqual(reach.map((r) => [r.route, r.stop.stopId, r.along]), [["40", "s3", false], ["15", "s0", true]]);
   assert.equal(connectingStops({ ahead: street.slice(2), places, routes: ["15", "40"], own: "15L" })[0].route, "15", "a short stretch in common is no matter");
+});
+
+const order = (html, attribute) => [...html.matchAll(new RegExp(`data-${attribute}="([^"]*)"`, "g"))].map((m) => m[1]);
+const NUMBERED = ["0", "0L", "1", "6", "8", "10", "12", "15L", "16", "19", "20", "24", "28", "32", "38", "40", "43", "44", "48", "52", "65", "73", "83D", "83L", "121", "153", "A", "B", "N", "W"];
+
+test("the route buttons are in number order, however the routes were reached", () => {
+  const scrambled = ["1", "28", "19", "48", "32", "121", "W", "44", "38", "43", "0", "A", "153", "83L", "15L", "0L", "83D", "N", "6", "8", "10", "12", "16", "20", "24", "40", "52", "65", "73", "B"];
+  assert.deepEqual([...scrambled].sort(byRoute), NUMBERED);
+  const group = { route: "1", head: "Downtown", deps: [{ trip: "t1", route: "1", head: "Downtown", time: NOW + 300, spare: 120, stop: ahead[1] }] };
+  assert.deepEqual(order(theirsHtml({ mine: pair().mine, routes: scrambled, list: [group] }, look), "connect-route"), NUMBERED);
+  assert.deepEqual(order(theirsHtml({ mine: pair().mine, routes: [...scrambled].reverse(), route: "28", list: [group] }, look), "connect-route"), NUMBERED, "a picked route does not move the others");
+  assert.equal(scrambled.length, NUMBERED.length, "none is lost or added");
+});
+
+test("the list is by the time on each row: a line's next bus decides, not one about to be missed", () => {
+  const dep = (route, head, trip, seconds, spare) => ({ trip, route, head, time: NOW + seconds, spare, stop: ahead[1] });
+  // The 28 has a bus about to be missed, then one with 49 min to spare; the 43 has one with 5 min. The row shown for the 28 is its next bus.
+  const g28 = { route: "28", head: "Federal", deps: [dep("28", "Federal", "t28a", 200, -100), dep("28", "Federal", "t28b", 3200, 49 * 60 + 5)] };
+  const g43 = { route: "43", head: "Wadsworth", deps: [dep("43", "Wadsworth", "t43a", 560, 5 * 60 + 5)] };
+  const html = theirsHtml({ mine: pair().mine, routes: ["28", "43"], list: [g28, g43] }, look);
+  assert.deepEqual(order(html, "connect-trip"), ["t43a", "t28b"]);
+  assert.match(text(html), /5 min to spare.*49 min to spare/);
+  assert.match(html, /connect-long">49 min to spare/, "a long wait is still gray");
+  assert.deepEqual(order(theirsHtml({ mine: pair().mine, routes: ["28", "43"], list: [g43, g28] }, look), "connect-trip"), ["t43a", "t28b"], "the order the lines come in does not matter");
+  // The same minute: the lower number first, then the destination. Rows in different minutes keep their time.
+  const same = [dep("24", "University", "t24", 900, 60), dep("8", "Zuni", "t8z", 910, 60), dep("8", "Alameda", "t8a", 915, 60), dep("1", "Late", "t1", 960, 60)];
+  const tied = theirsHtml({ mine: pair().mine, routes: ["1", "8", "24"], list: same.map((d) => ({ route: d.route, head: d.head, deps: [d] })) }, look);
+  assert.deepEqual(order(tied, "connect-trip"), ["t8a", "t8z", "t24", "t1"], "one printed minute: number, then destination");
+  // A picked route: all its rows in time order, whatever the destination.
+  const picked = theirsHtml({ mine: pair().mine, routes: ["24", "40"], route: "24", list: [
+    { route: "24", head: "University", deps: [dep("24", "University", "u1", 600, 100), dep("24", "University", "u2", 1500, 900)] },
+    { route: "24", head: "Smith Rd", deps: [dep("24", "Smith Rd", "s1", 1000, 400), dep("24", "Smith Rd", "s2", 1200, 600)] }
+  ] }, look);
+  assert.deepEqual(order(picked, "connect-trip"), ["u1", "s1", "s2", "u2"]);
 });
