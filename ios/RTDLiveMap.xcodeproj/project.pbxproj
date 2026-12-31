@@ -6,6 +6,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D922C2BE0774DD93F87D58D5 /* ConnectionModelTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = DCBCF25D9AC0C0ECE0479DE0;
+		};
+		5128B0B2554556D1633B1561 /* ConnectionLogicTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 0C851DAA131F38BE2A40ABED;
+		};
 		93BF27DCB212EE990A34BAC6 /* ConnectionSamples.swift in app */ = {
 			isa = PBXBuildFile;
 			fileRef = 3BBD28DD144F2100E7BF191E;
@@ -401,6 +409,18 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		DCBCF25D9AC0C0ECE0479DE0 /* ConnectionModelTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionModelTests.swift;
+			sourceTree = "<group>";
+		};
+		0C851DAA131F38BE2A40ABED /* ConnectionLogicTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ConnectionLogicTests.swift;
+			sourceTree = "<group>";
+		};
 		3BBD28DD144F2100E7BF191E /* ConnectionSamples.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -1030,6 +1050,8 @@
 				DFA02F4481EAAC6F5A3B4266,
 				2C868CE0385FE605F86A40E9,
 				E4625941648731074E50C49A,
+				0C851DAA131F38BE2A40ABED,
+				DCBCF25D9AC0C0ECE0479DE0,
 			);
 			path = RTDLiveMapTests;
 			sourceTree = "<group>";
@@ -1328,6 +1350,8 @@
 				4BE204D3FC7E2CAE03941585,
 				77888ECBEA54904F9C914122,
 				3FB65325684BF4DF34AB49A4,
+				5128B0B2554556D1633B1561,
+				D922C2BE0774DD93F87D58D5,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
