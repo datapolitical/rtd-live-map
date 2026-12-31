@@ -68,6 +68,7 @@ final class RideActivities: ObservableObject {
     // not a dismissal, and nothing is sent to it.
     private var handoff: (id: String, removal: Date)?
     private var flaggedOld = false
+    private var lastSentAt: Date?       // when the card was last given content: the minutes it reads are the minutes of that moment
     // Trips whose activity ended (by the rider, the system or arrival): never started again automatically today.
     private(set) var endedTripIds = Set<String>()
     private(set) var lastEnd: EndReason?
@@ -209,6 +210,7 @@ final class RideActivities: ObservableObject {
             followed?.onBus = onBus
             lastEnd = nil
             lastState = state
+            lastSentAt = Date()
             message = nil
             remember()
             return nil
@@ -244,7 +246,19 @@ final class RideActivities: ObservableObject {
     func push(_ state: RideActivityState) {
         guard let activity, handoff == nil, state != lastState else { return }
         lastState = state
+        lastSentAt = Date()
         flaggedOld = false
+        Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
+    }
+
+    // The big minutes are plain text, drawn when the card is drawn, and nothing counts them down. So while the app can run,
+    // the same answer is sent again as soon as the minute the card reads has changed, even when RTD has sent nothing new
+    // (push above ignores an answer that has not changed). Between two sends the card reads at most one minute too high,
+    // never too low. Not for a card that already looks old (it shows a clock time) or one the app has handed to iOS.
+    func refreshMinutes(now: Date = Date()) {
+        guard let activity, handoff == nil, !flaggedOld, let state = lastState, !RideActivityFeed.looksOld(state, now: now),
+              FollowPolicy.minuteChanged(state, since: lastSentAt ?? .distantPast, now: now) else { return }
+        lastSentAt = now
         Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
     }
 
@@ -340,6 +354,7 @@ final class RideActivities: ObservableObject {
         guard let activity, handoff == nil, followed != nil else { return }
         var state = activity.content.state
         state.stopsAway = nil
+        state.handedOff = true      // the card then shows when the vehicle is expected, as a clock time: no minutes to go stale
         switch RideActivityFeed.ending(for: state, now: now) {
         case .immediately:
             stop(reason: .arrived)
@@ -355,7 +370,8 @@ final class RideActivities: ObservableObject {
     // so there are never two. If the rider swiped it away or iOS removed it meanwhile, following is over.
     func resumeIfHandedOff(now: Date = Date()) {
         guard let old = activity, let handoff, old.id == handoff.id, let kept = followed else { return }
-        let state = old.content.state
+        var state = old.content.state
+        state.handedOff = false
         guard old.activityState == .ended,
               RideActivityFeed.relaunch(state: state, handedOffUntil: handoff.removal, now: now) == .resume else {
             if old.activityState != .dismissed { Task { await old.end(nil, dismissalPolicy: .immediate) } }
@@ -371,6 +387,7 @@ final class RideActivities: ObservableObject {
             track(made)
             followed = kept
             lastState = state
+            lastSentAt = now
             remember()
             Task { await old.end(nil, dismissalPolicy: .immediate) }
         } catch {

@@ -38,64 +38,22 @@ struct RideBadgeSmall: View {
     }
 }
 
-// The big number: whole minutes in words ("8 min", "now"), never m:ss. From iOS 18 the system keeps the minutes ticking
-// down by itself between updates (SystemFormatStyle.Timer at minute precision); before that the app pushes an update each
-// time the minute changes. Words ("Scheduled", "Last known", "Canceled", "Arrived") are plain text.
-//
-// The card's width must never come from the ticking text. iOS measures a Live Activity in another process, where a Text
-// that ticks by itself has no width that can be laid out, and a row that is fixed to the width of its contents (fixedSize)
-// turns that into a size that is not a number: the whole card is then drawn blank. So the ticking text is laid over plain
-// text that sets the width ("88 min": wider than any count a ride shows), and the ticking text takes whatever size it is
-// given.
+// The big number: whole minutes in words ("8 min", "now"), never m:ss. It is plain text, drawn when the card is drawn, and
+// nothing counts it down by itself: the system's own ticking text (a timer that counts down on its own) showed minutes that
+// were several too low in the Lock Screen check after the screen had been off for a few minutes, while the same card's
+// accessibility words were right (see ios/lock-screen.sh). So the app sends an update each time the minute changes
+// (RideActivities.refreshMinutes), and a card the app can no longer update (RideCardText: handed to iOS, or older than two
+// minutes) shows a clock time instead, which does not go stale. Words ("Scheduled", "Canceled", "Arrived") are plain too.
 struct RideBigText: View {
     let text: RideCardText
     var font: Font = .title2.weight(.bold)
 
     var body: some View {
-        Group {
-            if #available(iOS 18.0, *), let target = text.bigDate {
-                RideTickingMinutes(target: target)
-            } else {
-                Text(text.big).fixedSize(horizontal: true, vertical: false)
-            }
-        }
-        .font(font)
-        .lineLimit(1)
-        .foregroundStyle(RideTint.color(text.tone))
-    }
-}
-
-// Whole minutes left until `target`, counting down on their own.
-//
-// The range the timer counts down in starts at Date.distantPast, never at the moment the view is drawn. A range that
-// starts "now" is a new range each time iOS draws the card again (a locked iPhone wakes, an update arrives), and the
-// system has to work out how far along it is; a range that never moves has one answer at any moment: the time left until
-// `target`, rounded down. ios/lock-screen.sh turns the screen off for 45 and 150 seconds at a time, wakes it and compares
-// the minutes in the picture with the clock; this is the form it checks.
-//
-// The short words ("9 min") come from .sizeDependent, which gives the short form when the box is as narrow as the short
-// form needs: the plain text under the live text is as wide as "88 min", and no wider.
-@available(iOS 18.0, *)
-struct RideTickingMinutes: View {
-    let target: Date
-
-    static func style(to target: Date) -> SystemFormatStyle.Timer {
-        SystemFormatStyle.Timer(countingDownIn: Swift.min(Date.distantPast, target)..<target, showsHours: false, maxFieldCount: 1,
-                                maxPrecision: .seconds(60))
-    }
-
-    var body: some View {
-        Text("88 min")
+        Text(text.big)
+            .font(font)
+            .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .hidden()
-            .accessibilityHidden(true)
-            .overlay(alignment: .trailing) {
-                Text(.currentDate, format: Self.style(to: target))
-                    .textVariant(.sizeDependent)
-                    .multilineTextAlignment(.trailing)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-            }
+            .foregroundStyle(RideTint.color(text.tone))
     }
 }
 
