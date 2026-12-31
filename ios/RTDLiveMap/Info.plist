@@ -39,7 +39,14 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>fetch</string>
 	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.chrisfnicholson.RTDLiveMap.calendar-refresh</string>
+	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Only if you turn on Calendar trips: the app reads your events on this iPhone to find the next one with a place and plan the bus or train there. Your events stay on this iPhone.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Only if you turn on background checks: lets the app notice when you arrive at a stop you usually board at, even when it is closed, so it can warn you about a delay. Your location stays on this iPhone.</string>
 </dict>

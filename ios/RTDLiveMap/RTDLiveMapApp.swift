@@ -35,6 +35,8 @@ struct RTDLiveMapApp: App {
                 LockCardProbe(name: scenario)
             } else if let screen = RidesGallery.requested {
                 RidesGallery(screen: screen)
+            } else if let screen = MeetingGallery.requested {
+                MeetingGallery(screen: screen)
             } else {
                 MapScreen(model: live, browse: browse)
             }
@@ -143,6 +145,7 @@ struct MapScreen: View {
     @StateObject private var locator = Locator()
     @StateObject private var rides = RidesHub.standard()
     @StateObject private var connection = ConnectionModel()
+    @StateObject private var meetings = MeetingHub.standard()
     @Environment(\.scenePhase) private var phase
     @State private var command: MapCommand?
     @State private var showSearch = false
@@ -274,6 +277,7 @@ struct MapScreen: View {
             if let next = browse.command { command = next }
         }
         .modifier(RidesLayer(hub: rides, model: model, site: browse.site, pick: { browse.pickVehicle($0) }, command: $command))
+        .modifier(MeetingLayer(hub: meetings, rides: rides, browse: browse, model: model, connected: { connection.pair != nil }, command: $command))
         .onChange(of: model.selection) { _, _ in expanded = false }
         .alert("Location unavailable", isPresented: $locator.denied) {
             Button("OK", role: .cancel) {}
@@ -285,6 +289,7 @@ struct MapScreen: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsSheet(browse: browse, live: model)
+                .environment(\.meetings, meetings)
         }
         .task {
             #if DEBUG
@@ -347,6 +352,7 @@ struct MapScreen: View {
             } else if connection.showsCard {
                 ConnectionCard(model: connection, maxHeight: roomHeight * connectionPanelShare)
             }
+            MeetingBanner(hub: meetings)
             RidesBanners(hub: rides)
             if let notice = browse.notice {
                 Text(notice).font(.footnote).foregroundStyle(.orange)

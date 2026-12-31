@@ -84,6 +84,87 @@ for mode in light dark; do
   shoot 9m-connection-plenty-largest-foot "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection plenty -SampleTallPanel -SampleScrollToEnd
   shoot 9n-connection-doubt-largest-foot "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleConnection doubt -SampleTallPanel -SampleScrollToEnd
   xcrun simctl ui "$udid" content_size large
+  # Calendar trips: the banner over the map (live, scheduled, can't make it in time), the trip detail and the settings screen
+  # (on, and with calendar access refused). The made-up event and answers are in Meetings/MeetingSamples.swift.
+  shoot 10-meeting-live "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleMeeting live
+  shoot 10b-meeting-scheduled "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleMeeting scheduled
+  shoot 10c-meeting-detail "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleMeeting detail
+  shoot 10d-meeting-late "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleMeeting late
+  shoot 10e-meeting-settings "$mode" 5 -SampleMeetingScreen settings
+  shoot 10f-meeting-refused "$mode" 5 -SampleMeetingScreen refused
+  xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
+  shoot 10g-meeting-live-largest "$mode" "${SETTLE_SECONDS:-12}" -SampleFleet -SampleMeeting live
+  shoot 10h-meeting-settings-largest "$mode" 5 -SampleMeetingScreen settings
+  xcrun simctl ui "$udid" content_size large
 done
 xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+
+# Calendar trips, background refresh, closed launch. The app is started with no one at it, and the refresh the system would run
+# is run straight from launch, before any scene or view exists (-MeetingClosedLaunch; MeetingClosedLaunch in
+# Meetings/MeetingSamples.swift). Two runs: one that finishes, and one whose time is "up" at once (-MeetingExpire). Each must
+# complete its task exactly once, the app must still be running, and no new crash report for it may appear. What the system
+# wrote is kept in closed-launch/ whether this passes or not, as the lock-screen checks keep theirs. A refresh started by iOS
+# itself cannot be run on a simulator; that part is not covered here.
+echo "== closed launch"
+closed="$out/closed-launch"
+mkdir -p "$closed/new-reports"
+reports() {
+  find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -type f -iname 'RTDLiveMap*' 2>/dev/null | sort || true
+}
+reports > "$closed/reports-before.txt"
+failed=0
+for scenario in finish expire; do
+  extra=()
+  [[ "$scenario" == expire ]] && extra=(-MeetingExpire)
+  xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+  data="$(xcrun simctl get_app_container "$udid" "$bundle" data)"
+  rm -f "$data/Library/Caches/meeting-closed-launch.json"
+  xcrun simctl launch "$udid" "$bundle" -SampleFleet -MeetingClosedLaunch ${extra[@]+"${extra[@]}"} > "$closed/launch-$scenario.txt" 2>&1 || true
+  for _ in $(seq 1 25); do
+    [[ -f "$data/Library/Caches/meeting-closed-launch.json" ]] && break
+    sleep 1
+  done
+  if [[ -f "$data/Library/Caches/meeting-closed-launch.json" ]]; then
+    cp "$data/Library/Caches/meeting-closed-launch.json" "$closed/report-$scenario.json"
+  else
+    echo "closed launch ($scenario): the app wrote no report" | tee -a "$closed/failures.txt"
+    failed=1
+  fi
+  xcrun simctl spawn "$udid" launchctl list 2>/dev/null | grep "UIKitApplication:$bundle" > "$closed/running-$scenario.txt" || true
+  if [[ ! -s "$closed/running-$scenario.txt" ]]; then
+    echo "closed launch ($scenario): the app is not running after the refresh" | tee -a "$closed/failures.txt"
+    failed=1
+  fi
+  if [[ -f "$closed/report-$scenario.json" ]]; then
+    python3 - "$closed/report-$scenario.json" "$scenario" <<'PY' || { echo "closed launch ($scenario): wrong report" | tee -a "$closed/failures.txt"; failed=1; }
+import json, sys
+report = json.load(open(sys.argv[1]))
+expire = sys.argv[2] == "expire"
+print(sys.argv[2], report)
+assert report["completions"] == ([False] if expire else [True]), "the task must be completed exactly once"
+assert report["expired"] == expire
+assert report["workFinished"] is True, "the work must run to its end even after time is up (it is only cancelled)"
+assert report["reschedules"] == 1, "the next refresh must be asked for once"
+assert report["alertsScheduled"] >= 1, "the plan and its alert must have been made"
+PY
+  fi
+done
+sleep 3
+reports > "$closed/reports-after.txt"
+comm -13 "$closed/reports-before.txt" "$closed/reports-after.txt" > "$closed/reports-new.txt" || true
+if [[ -s "$closed/reports-new.txt" ]]; then
+  while read -r report; do cp "$report" "$closed/new-reports/" 2>/dev/null || true; done < "$closed/reports-new.txt"
+  echo "closed launch: new crash report(s) for the app:" | tee -a "$closed/failures.txt"
+  cat "$closed/reports-new.txt" | tee -a "$closed/failures.txt"
+  failed=1
+fi
+xcrun simctl spawn "$udid" log show --last 15m --style compact --info --debug \
+  --predicate 'process == "RTDLiveMap" OR process == "ReportCrash"' 2>&1 | head -5000 > "$closed/log.txt" || true
+xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+if [[ "$failed" != 0 ]]; then
+  echo "closed launch: FAILED (see $closed)"
+  ls -l "$out" "$closed"
+  exit 1
+fi
+echo "closed launch: passed"
 ls -l "$out"

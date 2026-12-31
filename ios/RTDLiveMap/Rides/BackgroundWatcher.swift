@@ -84,9 +84,15 @@ final class BackgroundWatcher: NSObject, CLLocationManagerDelegate {
         for region in manager.monitoredRegions { manager.stopMonitoring(for: region) }
     }
 
-    func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) { check() }
+    func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
+        MeetingBackground.locationWake()
+        check()
+    }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) { check() }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        MeetingBackground.locationWake()
+        check()
+    }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { configure() }
 
@@ -121,6 +127,7 @@ final class RidesAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         BackgroundWatcher.shared.resume()
+        MeetingBackground.register()
         return true
     }
 
