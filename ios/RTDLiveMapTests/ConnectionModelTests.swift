@@ -128,7 +128,7 @@ final class ConnectionModelTests: XCTestCase {
 
     func testExactlyOneBusBesideTheRiderIsTakenForTheirsAndTheyCanSayItIsNot() throws {
         let connection = makeModel(try freshDefaults())
-        browse?.rider = RiderFix(latitude: 39.7421, longitude: -104.9993, accuracy: 5)   // beside the Free MetroRide, and no other bus
+        browse?.rider = RiderFix(latitude: 39.7430, longitude: -104.9996, accuracy: 5)   // a hundred metres from the Free MetroRide, and no other bus
         connection.begin()
         XCTAssertEqual(connection.stage, .theirs)
         XCTAssertTrue(connection.guessed)

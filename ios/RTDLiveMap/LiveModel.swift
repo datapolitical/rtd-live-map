@@ -41,6 +41,7 @@ final class LiveModel: ObservableObject {
     @Published private(set) var lineStops: [String: [Arrival]] = [:]
     // The stops of the trips "Will I make my connection?" follows (Connection/), by trip. Owned by ConnectionModel.
     @Published private(set) var connectionStops: [String: [Arrival]] = [:]
+    private(set) var connectionFailed = Set<String>()     // trips whose stops the relay could not give (an error, not an empty answer)
     var selection: String? { state.vehicle }
     var selected: Vehicle? { selection.flatMap { fleet?.vehicles[$0] } }
     // A vehicle a Live Activity follows: its trip keeps being requested while nothing else is selected.
@@ -276,7 +277,10 @@ final class LiveModel: ObservableObject {
     private func received(trip: String, arrivals: [Arrival]?) {
         if lineWanted.remove(trip) != nil { lineStops[trip] = arrivals ?? [] }
         if connectionWanted.remove(trip) != nil {
-            if let arrivals { connectionStops[trip] = arrivals } else if connectionStops[trip] == nil { connectionStops[trip] = [] }
+            if let arrivals { connectionStops[trip] = arrivals; connectionFailed.remove(trip) } else {
+                connectionFailed.insert(trip)
+                if connectionStops[trip] == nil { connectionStops[trip] = [] }
+            }
         }
         if trip == lastTrip, trip == requested?.tripToRequest {
             stops = arrivals.map(Stops.ready) ?? .unavailable
@@ -314,6 +318,7 @@ final class LiveModel: ObservableObject {
     func forgetConnectionTrips(except keep: Set<String> = []) {
         connectionWanted = connectionWanted.intersection(keep)
         connectionStops = connectionStops.filter { keep.contains($0.key) }
+        connectionFailed = connectionFailed.intersection(keep)
     }
 
     func forgetLines(except keep: Set<String> = []) {

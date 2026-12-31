@@ -245,6 +245,12 @@ final class ConnectionModel: ObservableObject {
             return
         }
         let ms = nowMs
+        // The web's words: no answer at all is one thing, an answer with nothing left ahead another.
+        if own.isEmpty {
+            list = .problem(live.connectionFailed.contains(mine.trip) ? "Couldn't load your stops right now." : "RTD publishes no stops for this one.")
+            listFeed?.stop()
+            return
+        }
         let ahead = Connection.stopsAhead(own, nowMs: ms)
         if ahead.isEmpty {
             list = .problem("RTD lists no more stops for this \(mine.rail ? "train" : "bus").")
@@ -297,6 +303,11 @@ final class ConnectionModel: ObservableObject {
         guard let live else { return }
         guard let theirStops = live.connectionStops[bus.trip] else {
             notice = "Looking for where the \(bus.route) meets your bus…"
+            return
+        }
+        if theirStops.isEmpty {
+            notice = "Couldn't load that one's stops right now."
+            wanted = nil
             return
         }
         let closed = site.stops.value?.tripOf(bus.trip)?.closed ?? []
