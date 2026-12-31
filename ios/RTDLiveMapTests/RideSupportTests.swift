@@ -272,7 +272,6 @@ final class RideCardTextTests: XCTestCase {
         XCTAssertEqual(text.title, "to Colfax & Billings")
         XCTAssertEqual(text.stopLine, "16th & California")
         XCTAssertEqual(text.big, "8 min")
-        XCTAssertNotNil(text.bigDate)
         XCTAssertEqual(text.status, "5 min late \u{00B7} 3 stops away")
         XCTAssertEqual(text.compact, "8m")
         XCTAssertTrue(text.current)
@@ -290,25 +289,42 @@ final class RideCardTextTests: XCTestCase {
         XCTAssertEqual(RideCardText.make(info: info, state: live(40, late: -2, away: nil), isStale: false, now: now).status, "2 min early")
         let soon = RideCardText.make(info: info, state: live(40, late: 0, away: 1), isStale: false, now: now)
         XCTAssertEqual(soon.big, "now")
-        XCTAssertNil(soon.bigDate)
     }
 
     func testOldDataNeverLooksCurrent() {
         // Flagged stale by the system.
+        // Old data is never minutes: the big text is the time RTD last gave, with "Last known" under it.
         let flagged = RideCardText.make(info: info, state: live(485), isStale: true, now: now)
-        XCTAssertEqual(flagged.big, "Last known")
-        XCTAssertNil(flagged.bigDate)
+        XCTAssertEqual(flagged.big, Denver.clock(now.addingTimeInterval(485)))
+        XCTAssertEqual(flagged.small, "Last known")
         XCTAssertFalse(flagged.current)
         // Not flagged, but the report is older than two minutes (updates stopped while the phone slept).
         let aged = RideCardText.make(info: info, state: live(485, reported: -400), isStale: false, now: now)
-        XCTAssertEqual(aged.big, "Last known")
+        XCTAssertEqual(aged.big, Denver.clock(now.addingTimeInterval(485)))
+        XCTAssertEqual(aged.small, "Last known")
         XCTAssertTrue(aged.status.hasPrefix("Not updated"))
-        XCTAssertFalse(aged.big.contains("min") && !aged.big.contains("Last"))
+        XCTAssertFalse(aged.big.contains("min"))
         // Age is only mentioned when the data is old.
         XCTAssertFalse(RideCardText.make(info: info, state: live(485), isStale: false, now: now).status.contains("ago"))
         // Two minutes after the report, but never before the stop's own time: a card nobody updates is drawn again once, then.
         XCTAssertEqual(live(40).staleDate, now.addingTimeInterval(-9 + 120))
         XCTAssertEqual(live(485).staleDate, now.addingTimeInterval(485 + 1))
+    }
+
+    // A card the app ended itself (handed to iOS to remove) is never drawn again before its stale date, so minutes would
+    // stand still. It shows when the vehicle is expected, as a clock time, and no number of minutes anywhere.
+    func testACardTheAppCanNoLongerUpdateShowsAClockTimeNotMinutes() {
+        var state = live(485)
+        state.handedOff = true
+        let text = RideCardText.make(info: info, state: state, isStale: false, now: now)
+        XCTAssertEqual(text.big, Denver.clock(now.addingTimeInterval(485)))
+        XCTAssertEqual(text.small, "Expected")
+        XCTAssertFalse(text.current)
+        XCTAssertFalse(text.big.contains("min"))
+        // Its time has gone by: passed, never "now".
+        var gone = live(-30, reported: -5)
+        gone.handedOff = true
+        XCTAssertEqual(RideCardText.make(info: info, state: gone, isStale: false, now: now).big, "Passed")
     }
 
     func testACardLeftUpPastItsStopTimeSaysPassedNotACountdownOrLastKnown() throws {
@@ -317,12 +333,11 @@ final class RideCardTextTests: XCTestCase {
         XCTAssertEqual(flagged.big, "Passed")
         XCTAssertEqual(flagged.small, Denver.clock(try XCTUnwrap(gone.predicted)))
         XCTAssertEqual(flagged.status, "Not updated")
-        XCTAssertNil(flagged.bigDate)
         XCTAssertFalse(flagged.current)
         // Not flagged by the system, but the last report is old: the same.
         XCTAssertEqual(RideCardText.make(info: info, state: gone, isStale: false, now: now).big, "Passed")
-        // The stop's time still ahead: an old report stays "Last known".
-        XCTAssertEqual(RideCardText.make(info: info, state: live(485), isStale: true, now: now).big, "Last known")
+        // The stop's time still ahead: an old report stays "Last known", as a clock time.
+        XCTAssertEqual(RideCardText.make(info: info, state: live(485), isStale: true, now: now).small, "Last known")
         // Current data whose time has just gone by is a late vehicle, not a passed one.
         XCTAssertEqual(RideCardText.make(info: info, state: live(-30, reported: -5), isStale: false, now: now).big, "now")
         // The arrival itself is still "Arrived".
@@ -349,7 +364,6 @@ final class RideCardTextTests: XCTestCase {
                                       stopName: "16th & California", role: .picked)
         let text = RideCardText.make(info: info, state: state, isStale: false, now: now)
         XCTAssertEqual(text.big, "Scheduled")
-        XCTAssertNil(text.bigDate)
         XCTAssertFalse(text.current)
     }
 
@@ -382,6 +396,41 @@ final class RideCardTextTests: XCTestCase {
 
 // When the background session (coarse location, light feed) starts and stops.
 final class FollowPolicyTests: XCTestCase {
+
+    // The card's minutes are plain text, so a card is sent again when the minute it reads changes, and not before.
+    func testTheCardIsSentAgainWhenTheMinuteItReadsChanges() {
+        let sent = Date(timeIntervalSince1970: 1_800_000_000)
+        func state(_ seconds: TimeInterval, basis: RideActivityState.Basis = .live) -> RideActivityState {
+            RideActivityState(scheduled: sent.addingTimeInterval(seconds - 300), predicted: sent.addingTimeInterval(seconds),
+                              reportedAt: sent, basis: basis, stopName: "16th & California", role: .picked, stopsAway: 3)
+        }
+        let eight = state(485)                                   // reads "8 min" when sent
+        XCTAssertFalse(FollowPolicy.minuteChanged(eight, since: sent, now: sent.addingTimeInterval(4)))     // 481 s: still 8
+        XCTAssertTrue(FollowPolicy.minuteChanged(eight, since: sent, now: sent.addingTimeInterval(6)))      // 479 s: 7
+        XCTAssertTrue(FollowPolicy.minuteChanged(eight, since: .distantPast, now: sent))                      // never sent: send
+        // Into "now" and out of the hours.
+        XCTAssertTrue(FollowPolicy.minuteChanged(state(70), since: sent, now: sent.addingTimeInterval(15)))
+        XCTAssertFalse(FollowPolicy.minuteChanged(state(70), since: sent.addingTimeInterval(15), now: sent.addingTimeInterval(40)))
+        // Nothing to say about minutes: a timetable-only card, a handed-off card, a canceled one.
+        XCTAssertFalse(FollowPolicy.minuteChanged(state(485, basis: .scheduleOnly), since: sent, now: sent.addingTimeInterval(90)))
+        var handed = eight
+        handed.handedOff = true
+        XCTAssertFalse(FollowPolicy.minuteChanged(handed, since: sent, now: sent.addingTimeInterval(90)))
+        var canceled = eight
+        canceled.canceled = true
+        XCTAssertFalse(FollowPolicy.minuteChanged(canceled, since: sent, now: sent.addingTimeInterval(90)))
+        // With a look every 30 seconds the card is never more than one minute too high: between sends the minute it
+        // reads is at most one above the clock's.
+        var drawnAt = sent
+        for second in stride(from: 0, through: 480, by: 30) {
+            let clock = sent.addingTimeInterval(Double(second))
+            if FollowPolicy.minuteChanged(eight, since: drawnAt, now: clock) { drawnAt = clock }
+            let read = Int(eight.predicted!.timeIntervalSince(drawnAt) / 60)
+            let truth = Int(max(0, eight.predicted!.timeIntervalSince(clock)) / 60)
+            XCTAssertGreaterThanOrEqual(read, truth)
+            XCTAssertLessThanOrEqual(read - truth, 1, "at \(second) s")
+        }
+    }
     let start = Date(timeIntervalSince1970: 50_000)
 
     func testItStartsOnlyFromTheForegroundWhileFollowingAVehicleWithLocationAllowed() {

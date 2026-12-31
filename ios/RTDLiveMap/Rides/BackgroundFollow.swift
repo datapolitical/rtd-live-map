@@ -66,6 +66,18 @@ enum FollowPolicy {
         if let secondsToStop, secondsToStop <= 600 { return 30 }
         return 60
     }
+
+    // The card's big minutes are plain text, drawn when the card is sent (RideBigText). True when a card sent at `since`
+    // reads a different number of minutes at `now`: only a live answer with a time to count to has any.
+    static func minuteChanged(_ state: RideActivityState, since: Date, now: Date) -> Bool {
+        guard state.basis == .live, !state.canceled, !state.handedOff, state.arrivedAt == nil,
+              let predicted = state.predicted else { return false }
+        return RideWords.minutes(predicted.timeIntervalSince(since)) != RideWords.minutes(predicted.timeIntervalSince(now))
+    }
+
+    // Between two looks at RTD's feed the app still checks, every 30 seconds at the most, whether the card's minute has
+    // changed.
+    static let minuteCheck: TimeInterval = 30
 }
 
 @MainActor
@@ -113,10 +125,17 @@ final class BackgroundFollow {
             self.sync(foreground: self.foreground)
         }
         poller = Task { [weak self] in
+            var nextLook = Date()
             while !Task.isCancelled {
                 guard let self else { return }
-                let wait = await self.pollOnce()
-                try? await Task.sleep(for: .seconds(wait))
+                if Date() >= nextLook {
+                    let wait = await self.pollOnce()
+                    nextLook = Date().addingTimeInterval(wait)
+                } else if !self.foreground {
+                    // RTD's feed is not asked again yet, but the card's minute may have changed.
+                    self.activities.refreshMinutes()
+                }
+                try? await Task.sleep(for: .seconds(max(1, min(FollowPolicy.minuteCheck, nextLook.timeIntervalSinceNow))))
             }
         }
     }
@@ -155,12 +174,14 @@ final class BackgroundFollow {
         case .push(let next):
             diagnostics.notePoll(at: now)
             activities.push(next)
+            activities.refreshMinutes(now: now)
         case .arrived(let last, let time, let after):
             activities.stop(reason: .arrived, final: RideActivityFeed.arrived(last, at: time, now: now), after: after)
         case .tripEnded:
             activities.stop(reason: .tripEnded)
         case .wait:
             activities.flagOld(now: now)
+            activities.refreshMinutes(now: now)
         }
         return wait
     }

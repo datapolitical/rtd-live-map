@@ -115,6 +115,7 @@ final class LockScreenUITests: XCTestCase {
         XCUIDevice.shared.appearance = appearance
         let app = XCUIApplication()
         app.launchArguments = ["-LockCardScenario", scenario]
+        app.launchEnvironment["LOCKCARD_OUT"] = folder      // the app writes ticks.log here
         app.launch()
         let status = app.staticTexts["lockcard.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 30), "the check page did not open for \(scenario)")
@@ -133,6 +134,20 @@ final class LockScreenUITests: XCTestCase {
     private func cardIsUp() -> Bool {
         let pattern = ".*(Union Station|[0-9]+ min).*"
         return springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch.exists
+    }
+
+    // Waits until a ride card of any kind is on the Lock Screen (the first card in a freshly started simulator can take a
+    // while, and a picture taken before it is drawn says nothing about the card). Answers the Live Activities question too.
+    @discardableResult
+    private func waitForAnyCard(_ seconds: TimeInterval) -> Bool {
+        let pattern = ".*(Union Station|Extraordinarily|Colfax|[0-9]+ min|Scheduled|Last known).*"
+        let end = Date().addingTimeInterval(seconds)
+        repeat {
+            allowIfAsked()
+            if springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch.exists { return true }
+            sleep(2)
+        } while Date() < end
+        return false
     }
 
     // The words the accessibility tree gives for the card, to set beside what the picture shows. Read from one snapshot of the
@@ -189,6 +204,7 @@ final class LockScreenUITests: XCTestCase {
         pressLock()
         sleep(3)
         allowIfAsked()
+        if !waitForAnyCard(20) { note("no card on the Lock Screen after 20 seconds: \(name)") }
         save(name)
         copyArchives(name)
     }
@@ -207,7 +223,7 @@ final class LockScreenUITests: XCTestCase {
         }
     }
 
-    private let states = ["short", "long", "late", "lastknown", "scheduled"]
+    private let states = ["short", "long", "late", "lastknown", "scheduled", "handedoff"]
 
     func testDark() { looks(at: states, .dark, "dark") }
 

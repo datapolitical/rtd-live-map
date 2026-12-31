@@ -66,6 +66,12 @@ EXPECT = {
     "late": [("destination", r"billings"), ("minutes", MINUTES), ("late", r"\blate\b")],
     "lastknown": [("destination", r"billings"), ("last known", r"last known"), ("not updated", r"not updated")],
     "scheduled": [("destination", r"billings"), ("scheduled", r"scheduled")],
+    # A card the app can no longer update: when the vehicle is expected, never minutes.
+    "handedoff": [("destination", r"union"), ("stop", r"california|16th"), ("expected", r"expected")],
+}
+# Words a state must not show.
+UNWANTED = {
+    "handedoff": [("minutes", MINUTES)],
 }
 
 if mode in ("cards", "all"):
@@ -78,8 +84,13 @@ if mode in ("cards", "all"):
                 continue
             note(f"{name}: " + " | ".join(lines))
             missing = [label for label, pattern in wanted if not has(lines, pattern)]
-            verdict(not missing, f"lock screen {name}", "the card is missing " + ", ".join(missing) +
-                    (" (nothing of the card is on the screen)" if len(missing) == len(wanted) else ""))
+            shown = [label for label, pattern in UNWANTED.get(scenario, []) if has(lines, pattern)]
+            why = ""
+            if missing:
+                why = "the card is missing " + ", ".join(missing) + (" (nothing of the card is on the screen)" if len(missing) == len(wanted) else "")
+            if shown:
+                why += ("; " if why else "") + "the card shows " + ", ".join(shown) + " and must not"
+            verdict(not missing and not shown, f"lock screen {name}", why)
 
 
 # ---- the minutes after the screen was off ----------------------------------------------------------------------------
@@ -134,6 +145,23 @@ for picture, left in shots:
         note(f"{picture}: shown {text!r}, true {left:.0f} s = {true_minutes} min (Lock Screen clock {clock}); "
              f"accessibility words: {words_seen.get(picture.rsplit('-', 1)[0], '?')}")
 if mode in ("minutes", "all"):
+    # The probe app sends the card again whenever its minute changes (as the app does while it follows in the background) and
+    # writes each look to ticks.log: say whether it kept running while the screen was off.
+    ticks = os.path.join(folder, "ticks.log")
+    if os.path.exists(ticks):
+        stamps = []
+        sent = 0
+        for line in open(ticks):
+            found = re.match(r"(\S+Z) (.*)$", line.strip())
+            if found:
+                from datetime import datetime
+                stamps.append(datetime.strptime(found.group(1), "%Y-%m-%dT%H:%M:%SZ"))
+                sent += 1 if "sent again" in found.group(2) else 0
+        gaps = [(b - a).total_seconds() for a, b in zip(stamps, stamps[1:])]
+        note(f"probe ticks: {len(stamps)} lines, {sent} minute changes sent again, longest gap {max(gaps, default=0):.0f} s "
+             "(it looks every 10 s; a gap of minutes means the simulator suspended the probe)")
+    else:
+        note("no ticks.log: the probe never ran its minute timer")
     if not shots:
         verdict(False, "screen-off pictures", "steps.log has no pictures with a clock reading")
     elif not real_card:

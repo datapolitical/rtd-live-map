@@ -27,6 +27,7 @@ struct RideActivityState: Codable, Hashable {
     var stopsAway: Int? = nil       // stops left to the rider's stop, counting it; nil when not known
     var canceled = false
     var arrivedAt: Date? = nil      // set on the last update: the vehicle reached the rider's stop
+    var handedOff = false           // the app ended the card itself: nothing will update it, so it shows a time, never minutes
 
     // How long after its last report the data stops counting as current: the same two minutes the map uses.
     static let freshSeconds: TimeInterval = 120
@@ -162,9 +163,8 @@ struct RideActivityDisplay: Equatable {
 struct RideCardText: Equatable {
     var title: String             // "to Colfax & Billings"
     var stopLine: String          // the rider's stop; "Next stop: ..." when it is only the vehicle's next stop
-    var big: String               // "8 min", "now", "Scheduled", "Last known", "Canceled", "Arrived"
-    var bigDate: Date?            // while the big text is whole minutes: when it reaches zero (iOS 18 keeps it ticking by itself)
-    var small: String             // under the big text: the time, "8:06 AM"
+    var big: String               // "8 min", "now", "8:06 AM" (a card nothing updates), "Scheduled", "Canceled", "Arrived"
+    var small: String             // under the big text: the time, "8:06 AM"; "Last known" or "Expected" under a clock time
     var status: String            // "5 min late · 3 stops away"; empty when there is nothing to say
     var compact: String           // the island's trailing text, "8m"; empty when an icon is used
     var compactIcon: String?
@@ -180,8 +180,8 @@ struct RideCardText: Equatable {
         else if state.stopName != nil, state.role == .next { stopLine = "Next stop: " + name }
         else { stopLine = name }
         func card(_ big: String, small: String = "", status: String = "", compact: String = "", icon: String? = nil,
-                  tone: RideActivityDisplay.Tone, current: Bool, date: Date? = nil) -> RideCardText {
-            RideCardText(title: title, stopLine: stopLine, big: big, bigDate: date, small: small, status: status,
+                  tone: RideActivityDisplay.Tone, current: Bool) -> RideCardText {
+            RideCardText(title: title, stopLine: stopLine, big: big, small: small, status: status,
                          compact: compact, compactIcon: icon, tone: tone, current: current)
         }
         // The stop's time has gone by and nothing has updated the card since: it says so and never counts down.
@@ -212,8 +212,9 @@ struct RideCardText: Equatable {
             }
             if old {
                 if predicted <= now { return passed(predicted) }
+                // Old data is never minutes: the minutes would be wrong by the time anyone reads them. It is the time RTD last gave.
                 let note = age.map { "Not updated \u{00B7} " + RideActivityDisplay.elapsed(Int($0)) + " ago" } ?? "Not updated \u{00B7} update time unknown"
-                return card("Last known", small: Denver.clock(predicted), status: note, icon: "clock.badge.exclamationmark",
+                return card(Denver.clock(predicted), small: "Last known", status: note, icon: "clock.badge.exclamationmark",
                             tone: .warning, current: false)
             }
             let seconds = predicted.timeIntervalSince(now)
@@ -226,9 +227,16 @@ struct RideCardText: Equatable {
                 else { parts.append("\(-minutes) min early"); tone = .early }
             }
             if state.role != .next, let away = state.stopsAway, away >= 1 { parts.append(RideWords.stops(away)) }
+            if state.handedOff {
+                // The app ended this card itself and nothing will draw it again before its stale date: minutes would stand
+                // still and be wrong. It shows when the vehicle is expected, as a clock time.
+                if predicted <= now { return passed(predicted) }
+                return card(Denver.clock(predicted), small: "Expected", status: parts.isEmpty ? "Live" : parts.joined(separator: " \u{00B7} "),
+                            icon: "clock", tone: tone, current: false)
+            }
             return card(RideWords.minutes(seconds), small: Denver.clock(predicted),
                         status: parts.isEmpty ? "Live" : parts.joined(separator: " \u{00B7} "), compact: RideWords.compact(seconds),
-                        tone: tone, current: true, date: seconds >= 60 ? predicted : nil)
+                        tone: tone, current: true)
         }
     }
 }

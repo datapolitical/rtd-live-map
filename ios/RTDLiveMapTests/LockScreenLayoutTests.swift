@@ -116,26 +116,4 @@ final class LockScreenLayoutTests: XCTestCase {
             }
         }
     }
-
-    // Not an assertion: what the system's own timer says at each moment, and how wide a bare live Text says it is. This is
-    // the evidence for how the countdown is worded and sized, kept in the check's output.
-    func testRecordWhatTheTimerSays() {
-        guard #available(iOS 18.0, *) else { return }
-        let target = Date().addingTimeInterval(3600)
-        for (label, range) in [("from now", Date()..<target), ("from the distant past", Date.distantPast..<target)] {
-            let style = SystemFormatStyle.Timer(countingDownIn: range, showsHours: false, maxFieldCount: 1, maxPrecision: .seconds(60))
-            for offset in [-3000.0, -650, -125, -119, -90, -61, -59, -30, 0, 30] {
-                let moment = target.addingTimeInterval(offset)
-                if range.contains(moment) || offset >= 0 {
-                    log("timer \(label), \(Int(-offset)) s to go: \"\(String(style.format(moment).characters))\"")
-                }
-            }
-        }
-        let range = Date()..<Date().addingTimeInterval(590)
-        let bare = Text(.currentDate, format: .timer(countingDownIn: range, showsHours: false, maxFieldCount: 1, maxPrecision: .seconds(60)))
-        log("bare ticking Text, 590 s: " + describe(measure(bare)))
-        log("bare Text(.timer style): " + describe(measure(Text(Date().addingTimeInterval(590), style: .timer))))
-        log("bare Text(timerInterval:): " + describe(measure(Text(timerInterval: Date()...Date().addingTimeInterval(590), showsHours: false))))
-    }
 }
-#endif
