@@ -236,11 +236,26 @@ struct MapScreen: View {
             else if next == .background { model.enterBackground() }
             browse.setActive(next == .active)
             connection.setActive(next == .active)
+            if next == .background { connection.wentToBackground() }
         }
         .onChange(of: connection.command?.token) { _, _ in
             if let point = connection.command { command = point }
         }
-        .task { connection.attach(live: model, browse: browse) }
+        .task {
+            // The Lock Screen card of a followed pair; the sample screens (no network) have none.
+            var cards = true
+            #if DEBUG
+            cards = model.link != .example
+            #endif
+            if cards {
+                connection.useCards(ConnectionActivities(location: rides.location, diagnostics: rides.diagnostics,
+                                                         vehicleCardUp: { rides.activities.followed != nil },
+                                                         endVehicleCard: { rides.stopFollowing() }))
+            }
+            connection.attach(live: model, browse: browse)
+        }
+        .onReceive(rides.activities.$followed) { if $0 != nil { connection.vehicleCardStarted() } }
+        .onOpenURL { url in if let target = ConnectionLink.parse(url) { connection.opened(mine: target.mine, theirs: target.theirs) } }
         .onChange(of: locator.command?.token) { _, _ in
             if let point = locator.command { command = point }
         }

@@ -28,6 +28,7 @@ final class ConnectionModel: ObservableObject {
     @Published private(set) var moved = false                  // the map was moved off the two buses by hand
     @Published private(set) var late = false                   // no live times for a while
     @Published private(set) var command: MapCommand?
+    @Published private(set) var cardNote: String?              // why the Lock Screen card is not doing its job, when it is not
 
     private(set) var message: StopsMessage?
     private var mineId: String?
@@ -46,6 +47,8 @@ final class ConnectionModel: ObservableObject {
     private var announcer = ConnectionAnnouncer()
     private var leftSince: Double?
     private var lastAnswer = Date()
+    private var answeredAt: Date?                              // when the relay last answered about the pair (for the Lock Screen card)
+    private var cards: ConnectionCards?
     private var lastFit = 0.0
     private var lastAsk = 0.0
     private var nowMs: Double { Date().timeIntervalSince1970 * 1000 }
@@ -58,6 +61,18 @@ final class ConnectionModel: ObservableObject {
     }
 
     // MARK: Setting up
+
+    // The Lock Screen card (a Live Activity) that follows the pair. Set before `attach`; nil where there is none (previews, tests).
+    func useCards(_ value: ConnectionCards?) {
+        cards = value
+        value?.note = { [weak self] words in self?.cardNote = words }
+    }
+
+    // The app went to the background (not just covered): with nothing keeping it running, the card is ended for iOS to remove.
+    func wentToBackground() { cards?.wentToBackground() }
+
+    // The rider followed a vehicle: its card replaces this one; the pair itself is still followed here.
+    func vehicleCardStarted() { cards?.vehicleCardStarted() }
 
     func attach(live: LiveModel, browse: BrowseModel) {
         guard !attached else { return }
@@ -85,12 +100,14 @@ final class ConnectionModel: ObservableObject {
         stage = .watch
         now = Connection.connectionNow(kept, nil, nowMs: nowMs)
         lastAnswer = Date()
+        pairChanged()
     }
 
     // The app is in front (or not). In the background nothing is asked for; coming back goes straight to the two buses.
     func setActive(_ on: Bool) {
         guard on != active else { return }
         active = on
+        cards?.setForeground(on)
         guard attached else { return }
         if on { start() } else { pause() }
     }
@@ -394,6 +411,7 @@ final class ConnectionModel: ObservableObject {
         leftSince = nil
         lastAnswer = Date()
         announcer.reset()
+        answeredAt = Date()
         store.save(made)
         live?.forgetConnectionTrips(except: [made.mine.trip, made.theirs.trip])
         askTrips(made, refresh: false)
@@ -458,7 +476,10 @@ final class ConnectionModel: ObservableObject {
         guard var current = pair else { return }
         let ms = nowMs
         let answer = Connection.connectionNow(current, message, nowMs: ms)
-        if answer.state != .waiting { lastAnswer = Date() }
+        if answer.state != .waiting {
+            lastAnswer = Date()
+            answeredAt = Date(timeIntervalSince1970: (message?.receivedAt ?? ms) / 1000)
+        }
         let isLate = answer.state == .waiting && Date().timeIntervalSince(lastAnswer) > Connection.waitS
         if isLate != late { late = isLate }
         // The times last known are what a restart comes back to.
@@ -524,6 +545,12 @@ final class ConnectionModel: ObservableObject {
         update()
     }
 
+    // The Lock Screen card was tapped: the two buses, wherever the map was left.
+    func opened(mine: String, theirs: String) {
+        guard let pair, pair.mine.trip == mine, pair.theirs.trip == theirs else { return }
+        showBoth()
+    }
+
     func showBoth() {
         moved = false
         fit(force: true)
@@ -555,6 +582,7 @@ final class ConnectionModel: ObservableObject {
         late = false
         message = nil
         leftSince = nil
+        answeredAt = nil
         announcer.reset()
         store.clear()
         watchFeed?.stop()
@@ -562,8 +590,14 @@ final class ConnectionModel: ObservableObject {
         if had { pairChanged() }
     }
 
-    // Hook for whatever else shows the pair (nothing yet).
-    private func pairChanged() {}
+    // The Lock Screen card follows the pair: it starts when one is picked, is updated with every answer and ends when the pair
+    // is closed or changed or the other bus has left (see ConnectionActivities).
+    private func pairChanged() {
+        guard let cards else { return }
+        var info: ConnectionInfo?
+        if let pair { info = ConnectionActivityPolicy.info(pair: pair, mine: route(pair.mine.route), theirs: route(pair.theirs.route)) }
+        cards.sync(ConnectionCardInput(pair: pair, now: now, answeredAt: answeredAt, info: info))
+    }
 
     // MARK: The map
 
