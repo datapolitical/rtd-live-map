@@ -2854,7 +2854,11 @@ async function startConnection(vehicle = null) {
 function updateConnectRow(vehicle) {
   const can = Boolean(vehicle) && !cardEl.hidden && !selected.gone && Boolean(cardTripId(vehicle));
   connectRowEl.hidden = !can;
-  cardEl.classList.toggle("vehicle-card-aboard", can && stopPhotoRowEl.hidden && nearVehicles([vehicle], connectHost.person(), Date.now()).length > 0);
+  // Settled once for each opening of a card, at the first known position: the reach grows and shrinks with the age of the bus's report, and a
+  // folded card that followed it would change height under somebody's thumb.
+  const person = connectHost.person();
+  if (can && person) selected.aboard ??= nearVehicles([vehicle], person, Date.now()).length > 0;
+  cardEl.classList.toggle("vehicle-card-aboard", can && stopPhotoRowEl.hidden && selected.aboard === true); // one button at most
 }
 connectButtonEl.addEventListener("click", () => {
   const vehicle = selected?.marker?._vehicle;

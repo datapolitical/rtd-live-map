@@ -39,7 +39,7 @@ const vehicles = () => [
 ];
 const browser = await playwright[process.env.BROWSER || "webkit"].launch();
 
-async function open(scheme, width, { located = true } = {}) {
+async function open(scheme, width, { located = true, more = () => [] } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme, timezoneId: "Asia/Tokyo", ...(located ? { geolocation: { latitude: START.lat, longitude: START.lng, accuracy: 15 }, permissions: ["geolocation"] } : {}) });
   await context.addInitScript(([lat, lng]) => { if (!localStorage.getItem("rtd-map-last-place")) localStorage.setItem("rtd-map-last-place", JSON.stringify([lat, lng])); }, [off.lat, off.lng - 0.006]);
   const page = await context.newPage();
@@ -51,7 +51,7 @@ async function open(scheme, width, { located = true } = {}) {
   const tripStops = (trip) => trip === MINE
     ? [stop("m1", "Start", 1, START, zero - 60), stop(off.id, off.name, 2, off, when.arrive ?? zero - 5), stop("m3", "The end", 3, { lat: 39.8, lng: -104.7 }, zero + 3000)]
     : trip === THEIRS ? [stop("t1", "Start", 1, { lat: on.lat + 0.02, lng: on.lng }, zero - 60), stop(STOP, "Colorado Blvd", 2, on, when.leave ?? zero - 5), stop("t3", "The end", 3, { lat: 39.6, lng: on.lng }, zero + 3000)] : null;
-  await useFixedFeed(context, page, vehicles, { makeStops: tripStops });
+  await useFixedFeed(context, page, () => [...vehicles(), ...more()], { makeStops: tripStops });
   const watched = [];
   await page.routeWebSocket(/for=card/, (ws) => {
     let timer = null;
@@ -197,7 +197,28 @@ async function byHand(scheme, width) {
   await context.close();
 }
 
-await Promise.all([follow("light", 375), follow("dark", 430), byHand("dark", 375)].map((p) => p.catch((e) => fail(String(e.stack ?? e).slice(0, 700)))));
+// The reach that says "you may be on this one" follows the age of the bus's report. The folded card must not: 200 m away and 30 s old it offers
+// the connection, and a fresh report while the card is open leaves it as it is. Opened again, it is too far.
+async function steady(scheme, width) {
+  const tag = (m) => `${scheme} ${width}, a bus 200 m away: ${m}`;
+  let age = 30;
+  const { context, page } = await open(scheme, width, { more: () => [row({ id: "2001", route: "20", trip: "t20", lat: START.lat + 0.0018, lng: START.lng, at: nowS() - age })] });
+  const size = () => page.evaluate(() => ({ button: document.getElementById("connect-open").getBoundingClientRect().width > 0, height: document.getElementById("vehicle-card").getBoundingClientRect().height }));
+  await tapBus(page, "20");
+  await page.waitForFunction(() => document.getElementById("connect-open").getBoundingClientRect().width > 0).catch(() => fail(tag("with an old report the folded card does not offer the connection")));
+  const before = await size();
+  age = 1;
+  await page.waitForTimeout(6500); // a report comes every 5 s
+  const after = await size();
+  if (!after.button || after.height !== before.height) fail(tag(`the open card went from ${JSON.stringify(before)} to ${JSON.stringify(after)}`));
+  await page.locator("#vehicle-card-close").tap();
+  await tapBus(page, "20");
+  await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden);
+  if ((await size()).button) fail(tag("a fresh report that far away still offers the connection"));
+  await context.close();
+}
+
+await Promise.all([follow("light", 375), follow("dark", 430), byHand("dark", 375), steady("light", 402)].map((p) => p.catch((e) => fail(String(e.stack ?? e).slice(0, 700)))));
 await browser.close();
 console.log(failed ? "Failed." : "All good.");
 process.exit(failed ? 1 : 0);
