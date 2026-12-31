@@ -168,7 +168,10 @@ export function createConnectionUi(host) {
   }
   // Back at the page after another app or a locked phone: new times at once, and the two buses in view again wherever the map was left.
   function back() {
-    if (view?.stage === "watch" && document.visibilityState === "visible") view.moved = false;
+    if (view?.stage === "watch" && document.visibilityState === "visible") {
+      view.moved = false;
+      frame({ jump: true }); // there at once, not on its way there
+    }
     syncFeed();
     render();
   }
@@ -340,7 +343,7 @@ export function createConnectionUi(host) {
       if (best < map.getZoom() + 1 && points.every((p) => clear.contains(map.latLngToContainerPoint(p)))) return;
     }
     framingUntil = performance.now() + FRAMING_MS;
-    map.fitBounds(bounds, { paddingTopLeft: topLeft, paddingBottomRight: bottomRight, maxZoom: MAX_ZOOM, animate: !jump });
+    map.fitBounds(bounds, { paddingTopLeft: topLeft, paddingBottomRight: bottomRight, maxZoom: MAX_ZOOM, animate: jump ? false : undefined }); // undefined: a slide when it is near, else at once
   }
   const byHand = () => {
     if (view?.stage !== "watch" || view.moved || card.hidden) return;

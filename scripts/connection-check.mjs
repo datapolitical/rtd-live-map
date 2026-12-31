@@ -215,7 +215,9 @@ const clean = (o, badges) => o.badges === badges && o.inView && !o.stations && !
 async function again(scheme, width) {
   const tag = (m) => `${scheme} ${width}, opened again: ${m}`;
   const { context, page, when, shot } = await open(scheme, width, { more: () => stationRows() });
-  const swipe = async () => { const x = width / 2; await page.mouse.move(x, 250); await page.mouse.down(); await page.mouse.move(x + 60, 330, { steps: 4 }); await page.mouse.move(x + 140, 420, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(500); };
+  // a flick leaves the map gliding, far from the two buses; held still before it is let go, it stays where the finger left it
+  const flick = async () => { const x = width / 2; await page.mouse.move(x, 150); await page.mouse.down(); for (let i = 1; i <= 6; i += 1) { await page.mouse.move(x + 10 * i, 150 + 55 * i); await page.waitForTimeout(8); } await page.mouse.up(); };
+  const swipe = async () => { const x = width / 2; await page.mouse.move(x, 250); await page.mouse.down(); await page.mouse.move(x + 60, 330, { steps: 4 }); await page.mouse.move(x + 140, 420, { steps: 4 }); await page.waitForTimeout(200); await page.mouse.up(); await page.waitForTimeout(500); };
   // from the search: the one bus beside them is taken for theirs, and can be refused
   await page.locator("#map-find-toggle").tap();
   await page.locator('[data-find="connect"]').tap();
@@ -241,7 +243,7 @@ async function again(scheme, width) {
   o = await only(page);
   if (!clean(o, "15,40") || o.show) fail(tag(`"Show both": ${JSON.stringify(o)}`));
   // another app for a while, the map left somewhere else, and their bus late meanwhile
-  await swipe();
+  await flick();
   const visible = (state) => page.evaluate((state) => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state }); Object.defineProperty(document, "hidden", { configurable: true, get: () => state === "hidden" }); document.dispatchEvent(new Event("visibilitychange")); }, state);
   await visible("hidden");
   when.arrive += 240;
