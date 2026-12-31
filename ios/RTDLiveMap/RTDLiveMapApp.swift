@@ -31,7 +31,9 @@ struct RTDLiveMapApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if let screen = RidesGallery.requested {
+            if let scenario = LockCardScenario.requested {
+                LockCardProbe(name: scenario)
+            } else if let screen = RidesGallery.requested {
                 RidesGallery(screen: screen)
             } else {
                 MapScreen(model: live, browse: browse)

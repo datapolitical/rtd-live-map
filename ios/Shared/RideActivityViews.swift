@@ -41,25 +41,61 @@ struct RideBadgeSmall: View {
 // The big number: whole minutes in words ("8 min", "now"), never m:ss. From iOS 18 the system keeps the minutes ticking
 // down by itself between updates (SystemFormatStyle.Timer at minute precision); before that the app pushes an update each
 // time the minute changes. Words ("Scheduled", "Last known", "Canceled", "Arrived") are plain text.
+//
+// The card's width must never come from the ticking text. iOS measures a Live Activity in another process, where a Text
+// that ticks by itself has no width that can be laid out, and a row that is fixed to the width of its contents (fixedSize)
+// turns that into a size that is not a number: the whole card is then drawn blank. So the ticking text is laid over plain
+// text that sets the width ("88 min": wider than any count a ride shows), and the ticking text takes whatever size it is
+// given.
 struct RideBigText: View {
     let text: RideCardText
     var font: Font = .title2.weight(.bold)
-    var limit: CGFloat = 130
 
     var body: some View {
         Group {
             if #available(iOS 18.0, *), let target = text.bigDate {
-                Text(.currentDate, format: .timer(countingDownIn: Swift.min(Date(), target)..<target, showsHours: false, maxFieldCount: 1,
-                                                  maxPrecision: .seconds(60)))
+                RideTickingMinutes(target: target)
             } else {
-                Text(text.big)
+                Text(text.big).fixedSize(horizontal: true, vertical: false)
             }
         }
         .font(font)
         .lineLimit(1)
         .foregroundStyle(RideTint.color(text.tone))
-        // Its own width and no more: a frame with a maximum width would claim that much and squeeze the names beside it.
-        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+// Whole minutes left until `target`, counting down on their own.
+//
+// The range the timer counts down in starts at Date.distantPast, never at the moment the view is drawn. A range that
+// starts "now" is a new range each time iOS draws the card again (a locked iPhone wakes, an update arrives), and the
+// system has to work out how far along it is; a range that never moves has one answer at any moment: the time left until
+// `target`, rounded down. ios/lock-screen.sh turns the screen off for 45 and 150 seconds at a time, wakes it and compares
+// the minutes in the picture with the clock; this is the form it checks.
+//
+// The short words ("9 min") come from .sizeDependent, which gives the short form when the box is as narrow as the short
+// form needs: the plain text under the live text is as wide as "88 min", and no wider.
+@available(iOS 18.0, *)
+struct RideTickingMinutes: View {
+    let target: Date
+
+    static func style(to target: Date) -> SystemFormatStyle.Timer {
+        SystemFormatStyle.Timer(countingDownIn: Swift.min(Date.distantPast, target)..<target, showsHours: false, maxFieldCount: 1,
+                                maxPrecision: .seconds(60))
+    }
+
+    var body: some View {
+        Text("88 min")
+            .fixedSize(horizontal: true, vertical: false)
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay(alignment: .trailing) {
+                Text(.currentDate, format: Self.style(to: target))
+                    .textVariant(.sizeDependent)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
     }
 }
 
@@ -137,7 +173,7 @@ struct RideIslandTrailing: View {
     let text: RideCardText
     var body: some View {
         VStack(alignment: .trailing, spacing: 1) {
-            RideBigText(text: text, font: .title3.weight(.bold), limit: 110)
+            RideBigText(text: text, font: .title3.weight(.bold))
             if !text.small.isEmpty { Text(text.small).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
     }

@@ -1,0 +1,267 @@
+import XCTest
+
+// Looks at the Live Activity the way iOS draws it on a locked iPhone, which is not how the app's own sample gallery draws
+// it. The app (a Debug build) starts a real Live Activity from made-up data (DebugLockCard.swift); this test locks the
+// simulator, wakes the Lock Screen and saves a screenshot of it. ios/lock-screen.sh then reads the screenshots and
+// the activity archive the system keeps, and fails when the card is blank.
+//
+// Another test turns the screen off for minutes at a time, wakes it, and takes pictures of the card to compare its minutes
+// with the clock: a phone in a pocket is exactly that case.
+//
+// Locking uses a private XCUIDevice call. That is fine here: this is test code, it never ships, and the app itself
+// calls nothing private.
+final class LockScreenUITests: XCTestCase {
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    // The time the card counts to, from the app's own words ("started later due 1767174000.5").
+    private var due: Date?
+
+    private lazy var folder: String = {
+        let path = ProcessInfo.processInfo.environment["LOCKCARD_OUT"] ?? NSTemporaryDirectory() + "lockcard"
+        try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        return path
+    }()
+
+    override func setUp() {
+        // Keep going after a failed step: the later screenshots are what tell the story.
+        continueAfterFailure = true
+    }
+
+    // MARK: Steps
+
+    private func note(_ line: String) {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let entry = "\(stamp) \(line)\n"
+        let path = folder + "/steps.log"
+        if let handle = FileHandle(forWritingAtPath: path) {
+            handle.seekToEndOfFile()
+            handle.write(Data(entry.utf8))
+            try? handle.close()
+        } else {
+            try? entry.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func save(_ name: String) {
+        let before = Date()
+        let shot = XCUIScreen.main.screenshot()
+        let taken = Date(timeIntervalSince1970: (before.timeIntervalSince1970 + Date().timeIntervalSince1970) / 2)
+        let path = folder + "/" + name + ".png"
+        do {
+            try shot.pngRepresentation.write(to: URL(fileURLWithPath: path))
+            note("saved \(name).png")
+            // What the clock says is left when the picture was taken: ios/lock-screen-check.py compares it with the card.
+            if let due { note("shot \(name).png remaining \(String(format: "%.1f", due.timeIntervalSince(taken))) s") }
+        } catch {
+            note("could not save \(name).png: \(error)")
+        }
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    // iOS asks on the Lock Screen whether the app may keep showing Live Activities ("Allow", or "Do you want to continue
+    // to allow ...?" with "Always Allow"). Say yes, so the question is not on top of the card in the screenshots.
+    private func allowIfAsked() {
+        let answers = springboard.buttons.matching(NSPredicate(format: "label IN {'Always Allow', 'Allow'}"))
+        guard answers.count > 0 else { return }
+        note("the Lock Screen asked about Live Activities: answering \(answers.element(boundBy: 0).label)")
+        save("prompt")
+        answers.element(boundBy: 0).tap()
+        sleep(2)
+    }
+
+    // The system keeps a drawn copy of each Live Activity (an "activity archive"; its file name carries the card's size).
+    // Copies them next to the screenshots, with names that are safe to upload.
+    private func copyArchives(_ label: String) {
+        let environment = ProcessInfo.processInfo.environment
+        guard let udid = environment["SIMULATOR_UDID"], let home = environment["SIMULATOR_HOST_HOME"] else {
+            note("no simulator environment: cannot copy the activity archives")
+            return
+        }
+        let root = home + "/Library/Developer/CoreSimulator/Devices/" + udid + "/data/Containers/Data/PluginKitPlugin"
+        guard let walker = FileManager.default.enumerator(atPath: root) else {
+            note("no folder \(root)")
+            return
+        }
+        var count = 0
+        for case let relative as String in walker where relative.hasSuffix(".activity-archive") {
+            let leaf = relative.split(separator: "/").last.map(String.init) ?? relative
+            let safe = String(leaf.map { character -> Character in
+                if character == ":" { return "=" }
+                return character.isLetter || character.isNumber || "._-=+".contains(character) ? character : "_"
+            })
+            let destination = folder + "/archive-\(label)-\(count)-" + safe
+            try? FileManager.default.removeItem(atPath: destination)
+            do {
+                try FileManager.default.copyItem(atPath: root + "/" + relative, toPath: destination)
+                note("copied archive \(leaf)")
+            } catch {
+                note("could not copy \(leaf): \(error)")
+            }
+            count += 1
+        }
+        if count == 0 { note("no activity archive found for \(label)") }
+    }
+
+    // Starts the app with a made-up ride and waits until it has asked iOS for the Live Activity.
+    @discardableResult
+    private func start(_ scenario: String, _ appearance: XCUIDevice.Appearance) -> XCUIApplication {
+        XCUIDevice.shared.appearance = appearance
+        let app = XCUIApplication()
+        app.launchArguments = ["-LockCardScenario", scenario]
+        app.launch()
+        let status = app.staticTexts["lockcard.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 30), "the check page did not open for \(scenario)")
+        let started = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'started' OR label BEGINSWITH 'updated'"),
+                                                object: status)
+        XCTAssertEqual(XCTWaiter().wait(for: [started], timeout: 30), .completed,
+                       "the Live Activity did not start for \(scenario): \(status.label)")
+        note("\(scenario): \(status.label)")
+        if let found = status.label.range(of: "due [0-9.]+", options: .regularExpression) {
+            due = Date(timeIntervalSince1970: Double(status.label[found].dropFirst(4)) ?? 0)
+        }
+        return app
+    }
+
+    // True while the ride card is on the Lock Screen.
+    private func cardIsUp() -> Bool {
+        let pattern = ".*(Union Station|[0-9]+ min).*"
+        return springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch.exists
+    }
+
+    // The words the accessibility tree gives for the card, to set beside what the picture shows. Read from one snapshot of the
+    // tree: the card's texts change by themselves, and asking for them one at a time can find an element gone.
+    private func cardWords() -> String {
+        guard let tree = try? springboard.snapshot() else { return "(no snapshot of the Lock Screen)" }
+        var labels: [String] = []
+        func walk(_ item: XCUIElementSnapshot) {
+            if item.elementType == .staticText, !item.label.isEmpty { labels.append(item.label) }
+            for child in item.children { walk(child) }
+        }
+        walk(tree)
+        let pattern = "[0-9]+ min|[0-9]:[0-9][0-9]|Union Station"
+        return labels.filter { $0.range(of: pattern, options: .regularExpression) != nil }.joined(separator: " | ")
+    }
+
+    // Waits for the card to be on the Lock Screen (answering the Live Activities question if it comes first).
+    @discardableResult
+    private func waitForCard(_ seconds: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            allowIfAsked()
+            if cardIsUp() { return true }
+            sleep(2)
+        }
+        return cardIsUp()
+    }
+
+    // The side button: puts a locked iPhone to sleep, or wakes it to the Lock Screen.
+    private func pressLock() {
+        let selector = NSSelectorFromString("pressLockButton")
+        if XCUIDevice.shared.responds(to: selector) {
+            _ = XCUIDevice.shared.perform(selector)
+        } else {
+            note("this XCUIDevice has no pressLockButton")
+            XCTFail("this XCUIDevice has no pressLockButton")
+        }
+    }
+
+    // A swipe up from the bottom edge opens the Lock Screen onto the app (no passcode on a simulator).
+    private func unlock() {
+        let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+        let to = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        from.press(forDuration: 0.1, thenDragTo: to)
+        sleep(2)
+    }
+
+    // Lock, let the screen sleep, wake it to the Lock Screen, and save what is there.
+    private func lockAndLook(_ name: String, settle: UInt32 = 3) {
+        sleep(3)
+        pressLock()
+        sleep(settle)
+        save(name + "-asleep")
+        pressLock()
+        sleep(3)
+        allowIfAsked()
+        save(name)
+        copyArchives(name)
+    }
+
+    // MARK: Checks
+
+    private func looks(at scenarios: [String], _ appearance: XCUIDevice.Appearance, _ label: String) {
+        for scenario in scenarios {
+            start(scenario, appearance)
+            lockAndLook("\(label)-\(scenario)")
+            if scenario == scenarios.first {
+                try? springboard.debugDescription.write(toFile: folder + "/springboard-\(label)-\(scenario).txt", atomically: true,
+                                                        encoding: .utf8)
+            }
+            unlock()
+        }
+    }
+
+    private let states = ["short", "long", "late", "lastknown", "scheduled"]
+
+    func testDark() { looks(at: states, .dark, "dark") }
+
+    func testLight() { looks(at: states, .light, "light") }
+
+    // The screen goes off for a while and is woken, as a phone in a pocket is. Each look is a wake of the Lock Screen: one
+    // picture about a second after waking, one a few seconds later, and the accessibility tree's words. steps.log gets
+    // the minutes the clock says were left when each picture was taken; ios/lock-screen-check.py reads the minutes from
+    // the picture and compares. Nothing updates the card between the looks, except in the last one, which comes after the
+    // app sent an update (what it does whenever RTD sends a new answer).
+    private let minutesScenario = "later"
+
+    private func look(_ name: String) {
+        sleep(1)
+        save(name + "-a")
+        sleep(5)
+        save(name + "-b")
+        note("words \(name): " + cardWords())
+        copyArchives(name)
+        allowIfAsked()
+    }
+
+    private func sleepThenLook(_ name: String, seconds: UInt32) {
+        pressLock()          // asleep
+        sleep(seconds)
+        pressLock()          // awake on the Lock Screen
+        look(name)
+    }
+
+    func testMinutesAfterScreenOff() {
+        start(minutesScenario, .dark)
+        sleep(3)
+        // The Lock Screen's question about Live Activities comes first and is answered, so it never covers the card.
+        pressLock()
+        sleep(3)
+        pressLock()
+        XCTAssertTrue(waitForCard(40), "the card did not appear on the Lock Screen")
+        look("awake")
+        sleepThenLook("off45", seconds: 45)
+        sleepThenLook("off150", seconds: 150)
+        sleepThenLook("off150-again", seconds: 150)
+        // The app sends an update, then the screen goes off again.
+        unlock()
+        start("update", .dark)
+        sleep(3)
+        sleepThenLook("update-off150", seconds: 150)
+        unlock()
+    }
+
+    // The same card in the Dynamic Island: compact, then expanded by a long press.
+    func testIsland() {
+        let app = start("short", .dark)
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        save("island-compact")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).press(forDuration: 1.5)
+        sleep(2)
+        save("island-expanded")
+        withExtendedLifetime(app) {}
+    }
+}
