@@ -132,7 +132,7 @@ window.__rtdTiles = function (L, map) {
   // tile again until the map moves, so an open page stayed empty until it was reloaded. The tiles that failed are remembered (by
   // address); once /tile-version.txt answers again only those are asked for again, the tiles that loaded stay as they are (a few
   // tries, and again each time the phone wakes or comes back online; the count starts over once a retried tile has loaded).
-  var failedTiles = {}, failedCount = 0, retried = {}, tries = 0, retryTimer = 0;
+  var failedTiles = {}, failedCount = 0, retried = {}, tries = 0, retryTimer = 0, bust = {};
   function tileKey(c) { return c.x + ":" + c.y + ":" + c.z; }
   function retrySoon(ms) {
     if (!failedCount || retryTimer || tries >= 8) return;
@@ -176,7 +176,9 @@ window.__rtdTiles = function (L, map) {
   if (window.addEventListener) { window.addEventListener("online", resume); window.addEventListener("pageshow", resume); }
   if (document.addEventListener) document.addEventListener("visibilitychange", function () { if (!document.hidden) resume(); });
   var Layer = L.TileLayer.extend({
-    getTileUrl: function (c) { return "/tiles/img/" + tileVersion() + look() + "/" + c.z + "/" + c.x + "/" + c.y + ".webp"; },
+    // A tile the safety net replaced is asked for under a new address (?r=): a browser lets a second picture with the address of a
+    // request that is still open join it, and a request that never answers would then be waiting for ever for the new tile too.
+    getTileUrl: function (c) { var r = bust[tileKey(c)]; return "/tiles/img/" + tileVersion() + look() + "/" + c.z + "/" + c.x + "/" + c.y + ".webp" + (r ? "?r=" + r : ""); },
     createTile: function (coords, done) {
       if (!has(coords.z, coords.x, coords.y)) {
         var blank = document.createElement("div");
@@ -362,7 +364,7 @@ window.__rtdTiles = function (L, map) {
     try { var el = tile && tile.el; if (el && el.tagName === "IMG" && !el.complete && el.getAttribute("src")) el.removeAttribute("src"); } catch (_) { /* nothing to end */ }
   }
   function rebuild() {
-    try { Object.keys(layer._tiles || {}).forEach(function (k) { cancelLoading(layer._tiles[k]); }); } catch (_) { /* a layer in a strange state */ }
+    try { Object.keys(layer._tiles || {}).forEach(function (k) { var tile = layer._tiles[k]; if (!tile.loaded) bust[k] = nowMs().toString(36) + "b"; cancelLoading(tile); }); } catch (_) { /* a layer in a strange state */ }
     try { map.removeLayer(layer); } catch (_) { /* it was not on the map */ }
     born = {}; perTile = {}; failedTiles = {}; failedCount = 0; retried = {};
     readers[""] = null; readers["-17"] = null;
@@ -411,6 +413,7 @@ window.__rtdTiles = function (L, map) {
         return;
       }
       if (+key.split(":")[2] >= 16) zoom16 = true;
+      bust[key] = nowMs().toString(36) + n;
       layer._removeTile(key); cancelLoading(tile); removed++; watch.replaced++;
       did.push("replaced " + key + " (" + kind + ")");
     });

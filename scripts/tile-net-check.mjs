@@ -93,6 +93,11 @@ async function scenario(name, hangAtStart, body) {
     problems.push(`stopped: ${String(error.message || error).split("\n")[0]}`);
     await page.screenshot({ path: path.join(outDir, `tile-net-${name}-stopped.png`) }).catch(() => {});
   }
+  if (problems.length) {
+    const text = await page.evaluate(() => (window.__rtdTileWatch ? window.__rtdTileWatch.report().join("\n") : "(no tile safety net on this page)")).catch(() => "(page gone)");
+    console.log(text.split("\n").map((l) => `  | ${l}`).join("\n"));
+    console.log(`  | tile requests seen by the check: ${state.requests.length}, held: ${state.held.length}`);
+  }
   console.log(`${problems.length ? "FAIL" : "PASS"} ${name}${problems.length ? `: ${problems.join("; ")}` : ""}`);
   if (problems.length) failed = true;
   await Promise.race([context.close(), new Promise((r) => setTimeout(r, 8000))]);
