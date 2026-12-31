@@ -3227,6 +3227,12 @@ function timingLines() {
   return lines;
 }
 
+// What the tiles are like right now and what the tile safety net (public/early-map.js) has seen and done: the lines that name the cause
+// when the streets go missing.
+function tileWatchLines() {
+  try { return window.__rtdTileWatch?.report?.() ?? ["tiles: the tile safety net is not running (no report from early-map.js)"]; } catch (error) { return [`tiles: the report failed (${String(error?.message || error).slice(0, 100)})`]; }
+}
+
 function debugInfo() {
   const ms = (value) => (value == null ? "n/a" : `${Math.round(value)} ms`);
   const marks = performance.getEntriesByType?.("mark") || [];
@@ -3254,6 +3260,7 @@ function debugInfo() {
     `vehicles: ${lastDrawnCount} drawn, ${lastHiddenCount} hidden, ${(lastVehicleCount ?? 0) + lastHiddenCount} total`,
     `expanded hubs: ${expandedHubs.size ? [...expandedHubs].join(", ") : "none"}`,
     ...timingLines(),
+    ...tileWatchLines(),
     `viewport: ${innerWidth}x${innerHeight} @${window.devicePixelRatio}x`,
     `user agent: ${navigator.userAgent}`,
     `standalone: ${navigator.standalone === true || matchMedia("(display-mode: standalone)").matches ? "yes (home screen)" : "no"}`
