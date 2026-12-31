@@ -497,6 +497,7 @@ window.__rtdTiles = function (L, map) {
   function healZoom() {
     [layer, layer17].forEach(function (l) {
       if (!l || !l._map || (l._tileZoom !== undefined && l._tileZoom !== null) || typeof l._resetView !== "function") return;
+      if (l === layer17 && Math.round(map.getZoom()) < 17) return; // zoomed out it has no zoom by design: nothing was lost
       try { l._resetView({}); watch.zoomHealed++; watch.zoomHealedAt = nowMs(); }
       catch (e) { watch.errors++; watch.lastError = String(e && e.message || e).slice(0, 140); }
     });
