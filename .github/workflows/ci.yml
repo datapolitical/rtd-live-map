@@ -222,6 +222,19 @@ jobs:
           [ "$rc" -eq 1 ]
         env:
           PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      # Shows that the tile safety net check sees the fault: the same page with main's early-map.js (no safety net) must fail it.
+      # Skipped once main has the safety net (its early-map.js names __rtdTileWatch): from then on the check above is the guard.
+      - name: The tile safety net check fails against main's early-map.js
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/main/public/early-map.js" -o "$RUNNER_TEMP/main-early-map-net.js"
+          if grep -q __rtdTileWatch "$RUNNER_TEMP/main-early-map-net.js"; then echo "main already has the tile safety net: nothing to compare against"; exit 0; fi
+          rc=0
+          EARLY_MAP_FILE="$RUNNER_TEMP/main-early-map-net.js" node scripts/tile-net-check.mjs webkit-results/tile-net-against-main || rc=$?
+          echo "tile safety net check against main's early-map.js: exit code $rc (1 = it fails, as it must)"
+          echo "- tile safety net check against main's early-map.js: exit code $rc (1 = fails, as it must)" >> "$GITHUB_STEP_SUMMARY"
+          [ "$rc" -eq 1 ]
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
       - name: Wait for the preview domain to serve this deploy
         id: shots-wait
         if: github.head_ref == 'tiles-prod'
