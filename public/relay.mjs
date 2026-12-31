@@ -19,6 +19,8 @@
 // Once a socket has acked, the relay holds each change back until the one before it is acked. A sync is answered with a
 // snapshot on the same socket (or a tick, when seq is what the relay holds).
 import { dataAgeSeconds, OLD_DATA_S } from "./live-status.mjs";
+import { riderRoute } from "./departures.mjs";
+import { vehicleNumber } from "./display.mjs";
 
 // One vehicle row: [id, route, trip, direction, lon, lat, bearing, at (s),
 // occupancy (GTFS-RT number), stop, status, stop_sequence, headsign,
@@ -143,14 +145,18 @@ export function tripStopsFrom(message) {
     .sort((a, b) => a.stopSequence - b.stopSequence);
 }
 
-/** A relay row as the page's vehicle object (what the card and markers read). */
+/**
+ * A relay row as the page's vehicle object (what the card and markers read). In a cycle the relay serves from RTD's public
+ * feed a rail line comes by RTD's internal id (101E); it is read as the letter here, so everything after sees one name.
+ */
 export function vehicleFromRow(row, { uncertain = null } = {}) {
   const id = String(row[COL.id]);
   return {
     id,
-    label: id,
-    routeId: row[COL.route] || "",
+    label: vehicleNumber(id),
+    routeId: riderRoute(row[COL.route]),
     tripId: row[COL.trip] || "",
+    directionId: row[COL.direction] ?? null, // GTFS's 0 or 1: only the public feed gives it, in place of directionName
     lat: row[COL.lat],
     lng: row[COL.lon],
     bearing: row[COL.bearing],
@@ -170,6 +176,43 @@ export function vehicleFromRow(row, { uncertain = null } = {}) {
     garageName: row[COL.garageName] || "",
     freeRideTarget: row[COL.freeRideTarget] || "",
     delayMin: Number.isFinite(row[COL.delaySec]) ? Math.round(row[COL.delaySec] / 60) : null
+  };
+}
+
+const TRIP_MEMORY_MAX = 3000; // several hours of trips
+
+/**
+ * What the relay has said about each trip, kept for the cycles when it can say less. When RTD's app feed fails the relay
+ * serves a whole cycle, or half an hour of them, from RTD's public feed, which gives no direction name and no headsign: the
+ * pointers would vanish from every badge and come back with the app feed. A trip's direction, headsign and route name do
+ * not change while it runs, so the ones the relay gave before still hold.
+ *
+ * Returns a function that completes a state's vehicles in place. A vehicle with a direction name is remembered and never
+ * altered. One without gets its own trip's; a trip not seen before gets the direction name of another trip with the same
+ * route and GTFS direction, or none when there is no such trip. Nothing is worked out from the position or the bearing.
+ */
+export function createTripMemory({ max = TRIP_MEMORY_MAX } = {}) {
+  const trips = new Map(); // trip id -> { routeId, directionName, headsign }, the longest unseen first
+  const directions = new Map(); // "route|GTFS direction" -> direction name
+  return (vehicles) => {
+    const bare = [];
+    for (const v of vehicles) {
+      if (!v.routeId || !v.tripId || v.directionName === "Unknown") continue;
+      if (!v.directionName) { bare.push(v); continue; }
+      trips.delete(v.tripId);
+      trips.set(v.tripId, { routeId: v.routeId, directionName: v.directionName, headsign: v.headsign });
+    }
+    while (trips.size > max) trips.delete(trips.keys().next().value);
+    for (const v of bare) {
+      const known = trips.get(v.tripId);
+      if (!known) continue;
+      v.routeId = known.routeId;
+      v.directionName = known.directionName;
+      v.headsign ||= known.headsign;
+      if (v.directionId !== null) directions.set(`${v.routeId}|${v.directionId}`, v.directionName);
+    }
+    for (const v of bare) v.directionName ||= directions.get(`${v.routeId}|${v.directionId}`) ?? "";
+    return vehicles;
   };
 }
 

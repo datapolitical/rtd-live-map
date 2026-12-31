@@ -18,6 +18,10 @@ export function hubEscape(value) {
   return String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
+// A vehicle's number, from either form of a train's id: "31~0k3ax" (trains that share a number), or the public feed's
+// "20261230_101E_31". A bus's id is its fleet number already. The relay's vehicle label and the search box both read it here.
+export const vehicleNumber = (id) => String(id ?? "").split("~")[0].replace(/^\d{8}_.*_/, "");
+
 // --- Connection status --------------------------------------------------------
 
 /**

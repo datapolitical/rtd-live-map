@@ -159,3 +159,27 @@ export function minutesLabel(seconds, stopId = null, maxMinutes = MAX_MINUTES) {
 export function mayCarryBubble(vehicle) {
   return Boolean(vehicle?.tripId) && Boolean(vehicle.routeId) && !vehicle.inferredRouteId && !vehicle.positionUncertain && !vehicle.atGarage;
 }
+
+// --- Which vehicle somebody is on ----------------------------------------------------------
+
+export const NEAR_SHOWN = 4; // vehicles offered as "the one you are on"
+const BEARING = { north: 0, east: 90, south: 180, west: 270 };
+
+/**
+ * The vehicles somebody at `person` ({ lat, lng, accuracy, heading, speed }) could be on, the likeliest first. A position a minute old is up to a few
+ * hundred metres behind its bus, so the reach grows with its age. One going the other way to how they are moving comes last.
+ */
+export function nearVehicles(vehicles, person, nowMs) {
+  if (!person) return [];
+  const rows = [];
+  for (const vehicle of vehicles) {
+    if (!vehicle.tripId || !vehicle.routeId || vehicle.positionUncertain || vehicle.atGarage) continue;
+    const away = metres(vehicle, person);
+    const age = Math.min(60, Math.max(0, (nowMs - vehicle.timestamp) / 1000 || 0));
+    if (away > 60 + Math.min(person.accuracy || 0, 100) + age * 10) continue;
+    const way = Object.keys(BEARING).find((name) => String(vehicle.directionName ?? "").toLowerCase().includes(name));
+    const off = way && person.speed >= 3 && Number.isFinite(person.heading) ? Math.abs(((person.heading - BEARING[way] + 540) % 360) - 180) : 0;
+    rows.push({ vehicle, away, against: off > 120 });
+  }
+  return rows.sort((a, b) => a.against - b.against || a.away - b.away).slice(0, NEAR_SHOWN);
+}

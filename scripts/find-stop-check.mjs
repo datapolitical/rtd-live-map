@@ -1,7 +1,8 @@
 // Finding a stop (WebKit, scripted feed and predictions, no position at all): typed by name and by number, picked, its card
 // lists what comes next with its own destination, only its buses carry minutes, a line opens its bus and closing the bus
 // brings the stop back; "nothing coming", no answer, and a route picked afterwards. From a bus: a stop picked in its list
-// leads to everything coming there, with the gate at a station. "See photo" on the card of a stop that has one.
+// leads to everything coming there, with the gate at a station, and the map puts the picked stop in the middle of the open part above
+// the card, from the list and from the route line, whether it was in view before or not. "See photo" on the card of a stop that has one.
 // Saved stops: the star on the card, the list in the search's empty box after a reload, and nothing of them anywhere else.
 // Usage: PREVIEW_URL=https://... node scripts/find-stop-check.mjs [outDir]
 import fs from "node:fs";
@@ -52,6 +53,16 @@ const predictions = (ids) => {
   return { v: 2, kind: "stops", at: Date.now(), feed: nowS() - 10, stops: at };
 };
 
+// Where a stop is on the map against the middle of the open part above a card (the page's own idea of it: the top of the card, or 120px).
+// Runs in the page; dx and dy are how far the stop is from that middle, in pixels.
+function measure(lat, lng, cardId) {
+  const map = window.__leafletMap, size = map.getSize();
+  const bottom = Math.max(document.getElementById(cardId).getBoundingClientRect().top - map.getContainer().getBoundingClientRect().top, 120);
+  const at = map.latLngToContainerPoint([lat, lng]);
+  return { x: at.x, y: at.y, width: size.x, bottom, dx: at.x - size.x / 2, dy: at.y - bottom / 2, zoom: map.getZoom() };
+}
+const MIDDLE_TOLERANCE_PX = 3;
+
 const browser = await webkit.launch();
 async function open(scheme, width, { answers = true } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme, timezoneId: "Asia/Tokyo" });
@@ -77,6 +88,7 @@ async function open(scheme, width, { answers = true } = {}) {
   });
   await page.goto(url, { waitUntil: "commit" });
   await page.waitForFunction(() => window.__perf?.firstVehicle != null || document.querySelector(".vehicle-badge"), null, { timeout: 30_000 });
+  await page.evaluate(`window.__middle = ${measure.toString()}`);
   return { context, page, watched, photos, shot: (name) => page.screenshot({ path: `${out}/${name}-${width}-${scheme}.png`, animations: "disabled" }) };
 }
 const type = async (page, text) => {
@@ -118,6 +130,8 @@ async function run(scheme, width) {
   if (s.panel || !s.shown || s.name !== place.name) fail(tag(`the card shows "${s.name}" (panel open: ${s.panel})`));
   if (!s.fits || s.wide) fail(tag("the card runs off the screen"));
   if (!s.mark?.inView) fail(tag(`the stop's ring is not in view above the card: ${JSON.stringify(s.mark)}`));
+  const found = await page.evaluate(({ lat, lng }) => window.__middle(lat, lng, "stop-card"), { lat: place.lat, lng: place.lng });
+  console.log(tag(`a stop found by search is ${found.dx.toFixed(1)}px across and ${found.dy.toFixed(1)}px down from the middle of the open map (${JSON.stringify(found)})`));
   const want = [{ head: heads[0].head, times: "4m* 20m", tap: true }, { head: heads[1].head, times: "8m", tap: false }];
   if (s.rows.length !== 2 || want.some((w, i) => s.rows[i].badge !== "15" || s.rows[i].head !== w.head || s.rows[i].times !== w.times || s.rows[i].tap !== w.tap || s.rows[i].h < 44)) fail(tag(`the lines are ${JSON.stringify(s.rows)}, expected ${JSON.stringify(want)}`));
   if (s.signs.join() !== "4m") fail(tag(`minutes on the map: ${JSON.stringify(s.signs)}, expected only the stop's own bus, 4m`));
@@ -193,8 +207,38 @@ async function fromBus(scheme, width) {
     }, station.name);
     if (!label || label.top < 0 || label.bottom > label.card) fail(tag(`${what}: the picked stop is not in view above the card: ${JSON.stringify(label)}`));
   };
+  const theEnd = { lat: station.lat + 0.01, lng: station.lng }, here = { lat: station.lat, lng: station.lng };
+  // The stop is in the middle of the open part above the card: polled, since the map may still be on its way.
+  const centered = async (what, at) => {
+    await page.waitForFunction(({ lat, lng, tol }) => { const m = window.__middle(lat, lng, "vehicle-card"); return Math.abs(m.dx) <= tol && Math.abs(m.dy) <= tol; }, { ...at, tol: MIDDLE_TOLERANCE_PX }, { timeout: 5000 })
+      .catch(async () => fail(tag(`${what}: the picked stop is not in the middle of the open map (within ${MIDDLE_TOLERANCE_PX}px): ${JSON.stringify(await page.evaluate(({ lat, lng }) => window.__middle(lat, lng, "vehicle-card"), at))}`)));
+  };
+  // A stop in plain view, but not in the middle: the map is set so and the stop picked in the same moment, so that nothing moves it in between.
+  const pickInView = async (n, at) => {
+    const before = await page.evaluate(({ n, lat, lng }) => {
+      const map = window.__leafletMap;
+      map.setView(map.unproject(map.project([lat, lng], 15).add([60, 100]), 15), 15, { animate: false });
+      const before = window.__middle(lat, lng, "vehicle-card");
+      document.querySelector(`#vehicle-card [data-stop-seq="${n}"]`).click();
+      return before;
+    }, { n, ...at });
+    if (!(before.x > 48 && before.x < before.width - 48 && before.y > 24 && before.y < before.bottom - 24) || Math.hypot(before.dx, before.dy) < 20) fail(tag(`the set-up for a stop in view but off the middle is not that: ${JSON.stringify(before)}`));
+    await page.waitForFunction((n) => document.querySelector(".vehicle-card-stop-selected")?.dataset.stopSeq === String(n), n);
+  };
+  // The same from the route line: a tap on the stop's own dot.
+  const tapDot = async (n, at) => {
+    const spot = await page.evaluate(({ lat, lng }) => {
+      const map = window.__leafletMap, box = map.getContainer().getBoundingClientRect();
+      map.setView(map.unproject(map.project([lat, lng], 15).add([60, 100]), 15), 15, { animate: false });
+      const p = map.latLngToContainerPoint([lat, lng]);
+      return { x: box.left + p.x, y: box.top + p.y };
+    }, at);
+    await page.touchscreen.tap(spot.x, spot.y);
+    await page.waitForFunction((n) => document.querySelector(".vehicle-card-stop-selected")?.dataset.stopSeq === String(n), n).catch(() => fail(tag(`a tap on the dot of stop ${n} does not pick it`)));
+  };
   await pick(3);
   await arrived();
+  await centered("far from the map", theEnd);
   if (await page.locator("[data-open-stop]").count()) fail(tag("a stop nobody boards at offers what comes there"));
   await pick(2);
   const button = page.locator("[data-open-stop]");
@@ -206,12 +250,22 @@ async function fromBus(scheme, width) {
   if (at.under !== "2" || !at.seen || at.wide || at.h < 32 || at.h < at.row - 0.5) fail(tag(`the button: ${JSON.stringify(at)}`));
   await arrived();
   await inView("picked");
+  await centered("picked", here);
   // another stop, and this one again while the map is still on its way there
   await pick(3);
   await pick(2);
   await arrived();
   await inView("picked again on the way to another");
+  await centered("picked again on the way to another", here);
   await shot("4-bus-stop");
+  // already in plain view when picked, and the same from the route line
+  await pickInView(3, theEnd);
+  await arrived();
+  await centered("in plain view when picked", theEnd);
+  await tapDot(2, here);
+  await arrived();
+  await centered("picked from the route line", here);
+  await inView("picked from the route line");
   await button.tap();
   await page.waitForFunction(() => document.querySelectorAll("#stop-card .dep-row").length > 0);
   const s = await read(page);
@@ -235,11 +289,11 @@ async function saved(scheme, width) {
   const rows = () => page.evaluate(() => [...document.querySelectorAll("#map-find-results .map-find-row")].map((r) => ({ id: r.dataset.stop, kind: r.dataset.find, text: r.innerText.replace(/\s+/g, " "), star: Boolean(r.querySelector(".map-find-star")), h: Math.round(r.getBoundingClientRect().height) })));
   const height = () => page.evaluate(() => Math.round(document.getElementById("map-find-panel").getBoundingClientRect().height));
   const pressed = () => page.locator("#stop-card-star").getAttribute("aria-pressed");
-  // with none saved the search is what it always was: an empty box, nothing fetched
+  // with none saved the search is a box with one quiet line under it (the way to a connection, connection-check.mjs), and nothing fetched
   await search();
   if ((await rows()).length || asked) fail(tag(`an empty box with nothing saved: ${JSON.stringify(await rows())}, stop file fetched ${asked} times`));
   const plain = await height();
-  if (plain > 70) fail(tag(`the empty panel is ${plain}px tall`));
+  if (plain > 118) fail(tag(`the empty panel is ${plain}px tall`));
   await type(page, other.id);
   await page.locator(`[data-stop="${other.id}"]`).tap();
   await page.waitForFunction(() => !document.getElementById("stop-card").hidden);

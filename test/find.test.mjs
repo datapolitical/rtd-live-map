@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { routeNamesFrom, statusPill } from "../public/display.mjs";
+import { routeNamesFrom, statusPill, vehicleNumber } from "../public/display.mjs";
 import { OLD_DATA_S } from "../public/live-status.mjs";
 import {
   MAX_ROWS, MAX_TRIPS, buildCatalog, countOut, dataIsLive, findResults, firstPickable, fleetNumber, outWords, resultsHtml,
@@ -109,6 +109,36 @@ test("buses by fleet number: exact first, then prefix, from two digits; trains a
   assert.equal(searchBuses(fleet, "7001", table)[0].guessed, true);
   assert.equal(searchBuses(fleet, "8001", table)[0].parked, true, "a parked bus can still be picked");
   assert.equal(searchBuses([bus(4455, "")], "4455", table)[0].kind, "Vehicle", "no route: not called a bus");
+});
+
+test("trains are found by their number whichever form of id the relay sent; the row keeps the raw id", () => {
+  const trains = [bus("31~abcde", "A"), bus("20261230_101E_31", "A"), bus("52~q9z", "A"), bus("20261230_101E_44", "A")];
+  assert.equal(vehicleNumber("31~abcde"), "31");
+  assert.equal(vehicleNumber("20261230_101E_31"), "31");
+  assert.equal(vehicleNumber("6142"), "6142");
+  assert.equal(fleetNumber(trains[0]), "31");
+  assert.equal(fleetNumber(trains[1]), "31");
+  const rows = searchBuses(trains, "31", table);
+  assert.deepEqual(rows.map((r) => r.vehicleId).sort(), ["20261230_101E_31", "31~abcde"], "both forms are found by their number, with the raw id kept");
+  assert.ok(rows.every((r) => r.number === "31" && r.kind === "Train" && r.rank === 0));
+  assert.deepEqual(searchBuses(trains, "4", table), [], "one digit is a route search only");
+  assert.deepEqual(searchBuses(trains, "44", table).map((r) => r.vehicleId), ["20261230_101E_44"]);
+  // Two trains that share a number are two rows, each picked by its own id.
+  const shared = [bus("31~abcde", "A"), bus("31~zyxwv", "A")];
+  const sharedRows = searchBuses(shared, "31", table);
+  assert.equal(sharedRows.length, 2);
+  assert.deepEqual(sharedRows.map((r) => r.vehicleId).sort(), ["31~abcde", "31~zyxwv"]);
+  // The same vehicle listed twice is one row.
+  assert.equal(searchBuses([...shared, shared[0]], "31", table).length, 2);
+  // A bus id and a GUID are as they were.
+  assert.equal(searchBuses([bus(6142, "15")], "61", table)[0].vehicleId, "6142");
+  assert.equal(fleetNumber(fleet.find((v) => v.id.startsWith("aaaaaaaa"))), "");
+  assert.deepEqual(searchBuses([bus("aaaaaaaa-1111-2222-3333-444444444444", "20")], "aa", table), []);
+  // A row's raw id still resolves to its vehicle the way the page picks it (find-ui.mjs, pickBus).
+  const picked = trains.find((v) => String(v.id) === rows.find((r) => r.vehicleId === "31~abcde").vehicleId);
+  assert.equal(picked.id, "31~abcde");
+  // And the box shows the number, not the id.
+  assert.match(resultsHtml({ rows: [rows[0]], noMatch: false }), /Train 31/);
 });
 
 test("a number that is both a route and a fleet prefix lists both kinds, told apart, and keeps room for buses", () => {
