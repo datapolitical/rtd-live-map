@@ -17,21 +17,7 @@ extension EnvironmentValues {
 }
 
 extension ConnectionTone {
-    private static func dynamic(dark: UIColor, light: UIColor) -> Color {
-        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
-    }
-
-    var color: Color {
-        switch self {
-        case .good: return Self.dynamic(dark: UIColor(red: 0.247, green: 0.698, blue: 0.498, alpha: 1),
-                                        light: UIColor(red: 0.07, green: 0.45, blue: 0.27, alpha: 1))
-        case .close: return Self.dynamic(dark: UIColor(red: 1.0, green: 0.831, blue: 0.231, alpha: 1),
-                                         light: UIColor(red: 0.54, green: 0.35, blue: 0.0, alpha: 1))
-        case .bad: return Self.dynamic(dark: UIColor(red: 1.0, green: 0.42, blue: 0.42, alpha: 1),
-                                       light: UIColor(red: 0.75, green: 0.15, blue: 0.18, alpha: 1))
-        case .plain: return Color.primary
-        }
-    }
+    var color: Color { tint }
 }
 
 // The panel along the bottom while a connection is being picked or followed.
@@ -217,6 +203,7 @@ private struct ConnectionWatchStage: View {
                 if card.showBoth { footButton("Show both") { model.showBoth() } }
                 footButton("Change") { model.change() }
             }
+            if let note = model.cardNote { Text(note).font(.footnote).foregroundStyle(.secondary) }
         }
     }
 

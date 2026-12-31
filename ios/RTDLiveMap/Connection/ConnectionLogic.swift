@@ -8,36 +8,8 @@ import CoreLocation
 // from positions or the schedule. Never a wrong indication: old data, a stop RTD skips, a trip the file does not know or
 // a time that is missing never gets a yes. Times are seconds since 1970, as everywhere else in the app.
 
-enum Connection {
-    static let maxTransferM = 250.0   // how far a stop may be from the one somebody gets off at to count as a connection
-    static let maxMeetM = 400.0       // and when they picked the other bus themselves
-    static let sameCornerM = 40.0     // stops this much alike in distance are as good as each other: the first one reached wins
-    static let missShownS = 120.0     // a bus that leaves up to this long before they get there is still listed: predictions move
-    static let closeS = -30.0         // a spare down to this is "close", not a miss: a prediction is not that exact
-    static let longS = 20.0 * 60      // with this much to spare it is a wait more than a connection: listed, but quietly
-    static let passedS = 90.0         // a call that leaves the feed this close to its time has happened; earlier, the feed just has no time
-    static let walkMPerS = 1.25
-    static let detour = 1.3           // streets are not straight lines
-    static let crossS = 30.0          // the least it takes to get from one stop to another
-    static let stationS = 60.0        // and from one gate to another at a station
-    static let alongM = 60.0          // a route this close at alongStops of the stops ahead runs along the same street
-    static let alongStops = 4
-    static let sureS = 180.0          // to spare: "should make it"
-    static let keptForS = 600.0       // a pair is kept this long past the other bus's time
-    static let keptKey = "rtd-map-connection"
-    static let waitS = 12.0           // no answer for this long: "No live times right now"
-    static let overS = 5.0 * 60       // the card closes by itself this long after the other bus has left
-    static let nearShown = 4
-
-    // JavaScript's Math.round: halves go up.
-    static func jsRound(_ value: Double) -> Double { (value + 0.5).rounded(.down) }
-
-    // JavaScript's `a || b` on numbers: zero and a missing time are both "none".
-    static func given(_ value: Double?) -> Double? {
-        guard let value, value != 0, value.isFinite else { return nil }
-        return value
-    }
-}
+// The constants, the bands (verdictOf) and the words for each state are in ios/Shared/ConnectionShared.swift, which the
+// Lock Screen card shares.
 
 // MARK: Where it meets others
 
@@ -291,28 +263,9 @@ struct ConnectionPair: Equatable {
     var leave: Double
 }
 
-struct ConnectionNow: Equatable {
-    enum State: String { case coming, there, left, skipped, unknown, waiting }
-    enum Who: String { case mine, theirs }
-    var state: State
-    var who: Who?
-    var arrive: Double
-    var leave: Double
-    var spare: Double
-    var wait: Double?        // only for `there`: seconds until the other bus leaves
-}
-
 struct NextBus: Equatable {
     var trip: String
     var time: Double
-}
-
-enum ConnectionTone: String { case good, close, bad, plain }
-
-struct Verdict: Equatable {
-    var text: String
-    var left: String
-    var tone: ConnectionTone
 }
 
 extension Connection {
@@ -363,24 +316,6 @@ extension Connection {
         if mine.skipped { return result(.skipped, .mine) }
         if mine.time == nil { return result(.unknown, .mine) }
         return result(.coming)
-    }
-
-    // How a spare reads: the words, the shorter words for a list, and the tone (good, close or bad). The one place the
-    // bands are. This must stay the same as verdictOf in public/connection.mjs.
-    static func verdictOf(_ spare: Double) -> Verdict {
-        let minutes = Int((abs(spare) / 60).rounded(.down))
-        let left: String
-        if spare < 0 {
-            left = "about \(max(1, Int(jsRound(-spare / 60)))) min short"
-        } else if minutes > 0 {
-            left = "\(minutes) min to spare"
-        } else {
-            left = "no time to spare"
-        }
-        if spare >= sureS { return Verdict(text: "You should make it", left: left, tone: .good) }
-        if spare >= 60 { return Verdict(text: "You'll probably make it", left: left, tone: .good) }
-        if spare >= closeS { return Verdict(text: "It will be close", left: spare < 0 ? "no time to spare" : left, tone: .close) }
-        return Verdict(text: "You'll probably miss it", left: left, tone: .bad)
     }
 
     // The next bus of the same route and destination at the same stop, after the one being followed, or nil.

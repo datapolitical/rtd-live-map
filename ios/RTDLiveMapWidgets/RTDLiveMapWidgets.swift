@@ -6,6 +6,7 @@ import ActivityKit
 struct RTDLiveMapWidgetsBundle: WidgetBundle {
     var body: some Widget {
         RideLiveActivity()
+        ConnectionLiveActivity()
         StopWidget()
     }
 }

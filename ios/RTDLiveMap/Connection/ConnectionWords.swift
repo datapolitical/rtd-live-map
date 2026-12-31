@@ -52,11 +52,9 @@ struct WatchCard: Equatable {
 }
 
 enum ConnectionWords {
-    static func clock(_ seconds: Double) -> String { DenverClock.string(seconds) }
+    static func clock(_ seconds: Double) -> String { ConnectionSay.clock(seconds) }
 
-    static func walkWords(_ seconds: Double) -> String {
-        seconds >= 45 ? "\(max(1, Int(Connection.jsRound(seconds / 60)))) min walk" : ""
-    }
+    static func walkWords(_ seconds: Double) -> String { ConnectionSay.walkWords(seconds) }
 
     // The pair being followed: the answer, then when each bus is at the stop, and no more than that. `next` is shown only
     // when this one is in doubt; `reporting`: the other bus is on the map; `late`: no live times for a while; `moved`: the
@@ -65,31 +63,7 @@ enum ConnectionWords {
                       late: Bool = false, moved: Bool = false) -> WatchCard {
         let mine = pair.mine
         let theirs = pair.theirs
-        let other = "The \(theirs.route)"
-        let verdict = Connection.verdictOf(now.spare)
-        let waitMin = Int(((now.wait ?? 0) / 60).rounded(.down))
-        let yours = mine.rail ? "train" : "bus"
-        var said: (word: String, sub: String, tone: ConnectionTone) = ("", "", .plain)
-        switch now.state {
-        case .coming:
-            said = (verdict.text, verdict.left, verdict.tone)
-        case .there:
-            let wait = waitMin > 0
-            said = ("You're there", wait ? "\(other) leaves in \(waitMin) min" : "\(other) is leaving now", wait ? .good : .close)
-        case .left:
-            said = ("\(other) has left", "", .plain)
-        case .skipped:
-            if now.who == .mine {
-                said = ("Your \(yours) won't stop there", "RTD skips this stop", .bad)
-            } else {
-                said = ("\(other) isn't coming", "RTD skips this stop or canceled it", .bad)
-            }
-        case .unknown:
-            said = ("Can't tell right now", "RTD gives no time for \(now.who == .mine ? "your \(yours)" : "the \(theirs.route)")", .plain)
-        case .waiting:
-            if late { said = ("No live times right now", "Still trying", .plain) }
-            else { said = ("Updating…", "Getting live times", .plain) }
-        }
+        let said = ConnectionSay.said(now, mineRail: mine.rail, theirsRoute: theirs.route, late: late)
         // `waiting`: the last known times, dimmed, for a moment.
         let timed = now.state == .coming || now.state == .there || (now.state == .waiting && !late)
         let walk = walkWords(pair.walk)
