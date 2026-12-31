@@ -304,8 +304,24 @@ final class RideCardTextTests: XCTestCase {
         XCTAssertEqual(aged.small, "Last known")
         XCTAssertTrue(aged.status.hasPrefix("Not updated"))
         XCTAssertFalse(aged.big.contains("min"))
-        // Age is only mentioned when the data is old.
-        XCTAssertFalse(RideCardText.make(info: info, state: live(485), isStale: false, now: now).status.contains("ago"))
+        // When the report was made is said as a clock time ("as of 8:23 AM"), never as how long ago: the card is plain text that
+        // nothing draws again, so "2 min ago" would stand still while the clock moved on.
+        let reported = now.addingTimeInterval(-400)
+        XCTAssertEqual(aged.status, "Not updated \u{00B7} as of " + Denver.clock(reported))
+        XCTAssertEqual(flagged.status, "Not updated \u{00B7} as of " + Denver.clock(now.addingTimeInterval(-9)))
+        XCTAssertFalse(aged.status.contains("ago"))
+        XCTAssertFalse(flagged.status.contains("ago"))
+        // The same report, eight minutes later: the words do not change, because they say when and not how long.
+        XCTAssertEqual(RideCardText.make(info: info, state: live(485, reported: -400), isStale: false, now: now.addingTimeInterval(480)).status,
+                       aged.status)
+        // It is only mentioned when the data is old.
+        let fresh = RideCardText.make(info: info, state: live(485), isStale: false, now: now).status
+        XCTAssertFalse(fresh.contains("ago"))
+        XCTAssertFalse(fresh.contains("as of"))
+        // No report time at all: it says so.
+        var unreported = live(485)
+        unreported.reportedAt = nil
+        XCTAssertEqual(RideCardText.make(info: info, state: unreported, isStale: true, now: now).status, "Not updated \u{00B7} update time unknown")
         // A card with minutes is old two minutes after the report, whatever the stop's own time is: the minutes are plain text.
         XCTAssertEqual(live(40).staleDate, now.addingTimeInterval(-9 + 120))
         XCTAssertEqual(live(485).staleDate, now.addingTimeInterval(-9 + 120))

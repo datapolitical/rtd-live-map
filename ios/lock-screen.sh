@@ -17,6 +17,7 @@
 #            what the connection card and the followed ride's card say after the app that started them was closed (the
 #            card started with a stale date 130 seconds ahead, nothing sends it again), photographed at about 1, 3, 5 and
 #            8 minutes; the card must still be current at the first picture and must say it is old at 5 and 8 minutes
+#            (five tests in a row, so that an XCTest "the app crashed" that ends one of them does not take the later pictures)
 #   all      cards, connection, minutes and silent (the default)
 # They are separate jobs in CI because some of them spend most of their time waiting for the screen to be off.
 # Nothing here reads a real ride: the rides are made up in RTDLiveMap/Rides/DebugLockCard.swift.
@@ -94,11 +95,17 @@ if [[ "$mode" == silent || "$mode" == all ]]; then
   only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testConnectionNotUpdatedDark
          -only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testConnectionNotUpdatedLight)
 fi
+# The dead-app checks are five tests each, run in name order (see LockScreenUITests.swift): an XCTest message that the app
+# "crashed" ends the test it lands in, and the next one goes on with the pictures.
 if [[ "$mode" == dead-connection ]]; then
-  only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testDeadAppConnection)
+  for part in 1Start 2Before300 3At300 4Before480 5At480; do
+    only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testDeadAppConnection$part)
+  done
 fi
 if [[ "$mode" == dead-ride ]]; then
-  only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testDeadAppRide)
+  for part in 1Start 2Before300 3At300 4Before480 5At480; do
+    only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testDeadAppRide$part)
+  done
 fi
 touch "$work/marker"
 sleep 1
@@ -129,6 +136,62 @@ echo "copied $count activity archive(s) from the simulator"
 xcrun simctl spawn "$udid" log show --last 45m --style compact --info --debug \
   --predicate 'process == "chronod" OR process BEGINSWITH "RTDLiveMapWidgets" OR subsystem == "com.apple.SwiftUI" OR subsystem CONTAINS "ChronoServices" OR subsystem CONTAINS "ActivityKit"' \
   2>&1 | head -40000 > "$out/log-chronod.txt" || true
+
+# Whatever the system wrote about the app's processes, kept whether the checks passed or failed: XCTest has said "the app crashed"
+# for an app the test itself had closed minutes before, and with no crash report kept nobody could say what ended the process.
+# evidence/ holds: the crash reports on the host and in the simulator (and what the folders held), the reports XCTest put in
+# the result bundle, and the system's own lines about the app: its process, who started and ended it, anything that says
+# crash, jetsam or termination. All of it is made up of the probe app on a simulator; nothing in it is a real rider's.
+echo "== evidence"
+evidence="$out/evidence"
+mkdir -p "$evidence/host-reports" "$evidence/simulator-reports"
+for folder in "$HOME/Library/Logs/DiagnosticReports" "/Library/Logs/DiagnosticReports"; do
+  {
+    echo "== $folder"
+    ls -laR "$folder" 2>&1 | head -400
+  } >> "$evidence/host-reports-list.txt"
+  find "$folder" -type f \( -iname '*.ips' -o -iname '*.crash' -o -iname '*.diag' -o -iname '*.spin' -o -iname '*.hang' \) \
+    \( -newer "$work/marker" -o -iname '*RTDLiveMap*' -o -iname '*ReportCrash*' \) 2>/dev/null | head -60 | while IFS= read -r report; do
+    cp "$report" "$evidence/host-reports/$(basename "$report" | tr -c 'A-Za-z0-9._=+-' '_')" 2>/dev/null || true
+  done
+done
+find "$data/Library/Logs" -type f 2>/dev/null | sed "s#^$data/##" | head -400 > "$evidence/simulator-reports-list.txt"
+find "$data" -type f \( -iname '*.ips' -o -iname '*.crash' -o -ipath '*CrashReporter*' -o -ipath '*DiagnosticReports*' \) \
+  -not -ipath '*/Containers/Bundle/*' 2>/dev/null | head -60 | while IFS= read -r report; do
+  echo "${report#$data/}" >> "$evidence/simulator-reports-list.txt"
+  cp "$report" "$evidence/simulator-reports/$(basename "$report" | tr -c 'A-Za-z0-9._=+-' '_')" 2>/dev/null || true
+done
+# What CoreSimulator itself said about this device (who started the app's process, who ended it).
+logs="$HOME/Library/Logs/CoreSimulator"
+{
+  echo "== $logs"
+  ls -laR "$logs/$udid" 2>&1 | head -100
+} > "$evidence/coresimulator-list.txt"
+for file in "$logs/CoreSimulator.log" "$logs/$udid"/*; do
+  [[ -f "$file" ]] && tail -n 6000 "$file" > "$evidence/coresimulator-$(basename "$file" | tr -c 'A-Za-z0-9._=+-' '_').txt" 2>/dev/null
+done
+# The reports XCTest itself attached to the failed test, and what it says about each test.
+if [[ -d "$out/ui.xcresult" ]]; then
+  xcrun xcresulttool export diagnostics --path "$out/ui.xcresult" --output-path "$evidence/xcresult-diagnostics" \
+    > "$evidence/xcresult-export.log" 2>&1 || true
+  xcrun xcresulttool get test-results tests --path "$out/ui.xcresult" > "$evidence/xcresult-tests.json" 2> "$evidence/xcresult-tests.err" || true
+  xcrun xcresulttool get test-results summary --path "$out/ui.xcresult" > "$evidence/xcresult-summary.json" 2> "$evidence/xcresult-summary.err" || true
+fi
+sim_log() {    # name predicate
+  xcrun simctl spawn "$udid" log show --last 60m --style compact --info --debug --predicate "$2" 2>&1 | head -30000 > "$evidence/$1" || true
+}
+# The app's own process (its pid in ui-test.log is on the "Terminate com.chrisfnicholson.RTDLiveMap:PID" line).
+sim_log log-app.txt 'process == "RTDLiveMap"'
+# What other processes said about the app (who launched it, who ended it and why), not chronod, whose lines are in log-chronod.txt.
+sim_log log-launch.txt '(eventMessage CONTAINS "com.chrisfnicholson.RTDLiveMap" OR eventMessage CONTAINS "RTDLiveMap[") AND process != "chronod" AND process != "RTDLiveMap" AND process != "RTDLiveMapWidgets"'
+sim_log log-crash-words.txt '(eventMessage CONTAINS[c] "crash" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "SIGKILL" OR eventMessage CONTAINS[c] "SIGABRT" OR eventMessage CONTAINS[c] "termination reason" OR eventMessage CONTAINS[c] "exited with" OR eventMessage CONTAINS[c] "exit status" OR process == "ReportCrash") AND process != "chronod"'
+# The same on the host (ReportCrash and XCTest's own side live there).
+log show --last 60m --style compact --info --debug \
+  --predicate 'process == "ReportCrash" OR (eventMessage CONTAINS "RTDLiveMap" AND (eventMessage CONTAINS[c] "crash" OR eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "exit" OR eventMessage CONTAINS[c] "signal"))' \
+  2>&1 | head -30000 > "$evidence/log-host.txt" || true
+# Nothing bigger than 20 MB is kept (the artifact upload has to stay small).
+find "$evidence" -type f -size +20M -exec sh -c 'echo "dropped (over 20 MB): $1" >> "$2/dropped.txt"; rm -f "$1"' sh {} "$evidence" \;
+echo "evidence: $(find "$evidence" -type f | wc -l | tr -d ' ') file(s); host reports $(ls "$evidence/host-reports" | wc -l | tr -d ' '), simulator reports $(ls "$evidence/simulator-reports" | wc -l | tr -d ' ')"
 
 echo "== read the screenshots"
 check_status=1

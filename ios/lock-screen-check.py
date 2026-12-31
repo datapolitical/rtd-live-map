@@ -63,18 +63,24 @@ def has(lines, pattern):
 # What each state of the card must show. The badge is not asked for: a two-character badge is the first thing the
 # text reader drops. The destination, the stop, the minutes (or the words that stand in for them) are.
 MINUTES = r"\b\d{1,3}\s*min"
+AS_OF = r"as of \d{1,2}[:.]\d\d"           # "as of 8:15 AM": when the last report was made
+HOW_LONG_AGO = r"\b\d+\s*(min|hr)\b\s*ago"   # "2 min ago": the card never says this (the notifications on the screen say "5m ago")
 EXPECT = {
     "short": [("destination", r"union"), ("stop", r"california|16th"), ("minutes", MINUTES), ("status", r"on time|stops? away")],
     "long": [("destination", r"extraordinarily"), ("minutes", MINUTES), ("status", r"on time|stops? away")],
     "late": [("destination", r"billings"), ("minutes", MINUTES), ("late", r"\blate\b")],
-    "lastknown": [("destination", r"billings"), ("last known", r"last known"), ("not updated", r"not updated")],
+    # An old card says when its report was made as a clock time ("Not updated · as of 8:15 AM"), never how long ago: the text is
+    # plain and nothing draws it again, so "8 min ago" would stand still while the clock moved on.
+    "lastknown": [("destination", r"billings"), ("last known", r"last known"), ("not updated", r"not updated"),
+                  ("when it was reported", AS_OF)],
     "scheduled": [("destination", r"billings"), ("scheduled", r"scheduled")],
     # A card the app can no longer update: when the vehicle is expected, never minutes.
     "handedoff": [("destination", r"union"), ("stop", r"california|16th"), ("expected", r"expected")],
 }
 # Words a state must not show.
 UNWANTED = {
-    "handedoff": [("minutes", MINUTES)],
+    "handedoff": [("minutes", MINUTES), ("how long ago", HOW_LONG_AGO)],
+    "lastknown": [("how long ago", HOW_LONG_AGO)],
 }
 
 if mode in ("cards", "all"):
@@ -181,11 +187,11 @@ if mode in ("silent", "all"):
 # screen goes off and the Lock Screen is photographed at about 1, 3, 5 and 8 minutes after the card started. Nothing sends
 # the card again. What iOS did on the simulator (Xcode 26.6, iOS 26.5): both cards were still as the app drew them at the
 # first picture (before the stale date) and were drawn again as old (the connection card "Not updated, As of ..."; the ride
-# card "Not updated", "Last known" and the clock time) by the 3 minute picture, 58 and 92 seconds after the stale date, and
+# card "Not updated · as of 8:23 AM", "Last known" and the clock time) by the 3 minute picture, 58 and 92 seconds after the stale date, and
 # stayed so. So a card whose app is gone does not keep saying "You should make it" or counting minutes: it goes old on its own
 # a minute or two after its stale date. The first picture and the last two are checked; the 3 minute picture is printed only,
 # because iOS draws a stale card again when it chooses to, not at the stale date (it had not 12 and 18 seconds after).
-def dead_report(prefix, card, current, old):
+def dead_report(prefix, card, current, old, when):
     shown = {}
     for seconds in (0, 60, 180, 300, 480):
         name = f"{prefix}-{seconds}"
@@ -209,6 +215,12 @@ def dead_report(prefix, card, current, old):
                 f"{prefix}: {seconds} s after the card started (the app was closed) the card says it is old",
                 "the card is missing, or it still says what it said when it was current: "
                 + (" | ".join(lines) if lines is not None else "no picture"))
+        # It says when its last report was made as a clock time, never how long ago: the words are plain and nothing draws them
+        # again, so a "2 min ago" was still on the card eight minutes later.
+        verdict(lines is not None and has(lines, when) and not has(lines, HOW_LONG_AGO),
+                f"{prefix}: {seconds} s after the card started the old card says when it was last reported as a clock time, not how long ago",
+                "no \"as of\" clock time on the card, or it says how long ago: "
+                + (" | ".join(lines) if lines is not None else "no picture"))
     steps_path = os.path.join(folder, "steps.log")
     if os.path.exists(steps_path):
         for line in open(steps_path):
@@ -218,10 +230,11 @@ def dead_report(prefix, card, current, old):
 
 if mode == "dead-connection":
     dead_report("deadconn", r"colfax|make it|be close|not updated|leaves",
-                r"should make it|will be close|miss it|to spare|leaves in", r"not updated")
+                r"should make it|will be close|miss it|to spare|leaves in", r"not updated", AS_OF)
 if mode == "dead-ride":
+    # "Not updated · as of 8:23 AM" is one line of the card; the reader may take its dot for another mark, so a few marks may sit between.
     dead_report("deadride", r"union|california|last known|not updated",
-                r"\b\d{1,3}\s*min\b(?!\s*ago)|on time|stops? away", r"last known|not updated")
+                r"\b\d{1,3}\s*min\b|on time|stops? away", r"last known|not updated", r"not updated.{0,6}" + AS_OF)
 
 
 # ---- the minutes after the screen was off ----------------------------------------------------------------------------

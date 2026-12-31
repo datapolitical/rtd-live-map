@@ -235,7 +235,9 @@ struct RideCardText: Equatable {
             if old {
                 if predicted <= now { return passed(predicted) }
                 // Old data is never minutes: the minutes would be wrong by the time anyone reads them. It is the time RTD last gave.
-                let note = age.map { "Not updated \u{00B7} " + RideActivityDisplay.elapsed(Int($0)) + " ago" } ?? "Not updated \u{00B7} update time unknown"
+                // When the report was made is a clock time too, never "2 min ago": the card is plain text that nothing draws again,
+                // so "ago" would stand still while the clock moved on (it said "2 min ago" eight minutes later).
+                let note = state.reportedAt.map { "Not updated \u{00B7} as of " + Denver.clock($0) } ?? "Not updated \u{00B7} update time unknown"
                 return card(Denver.clock(predicted), small: "Last known", status: note, icon: "clock.badge.exclamationmark",
                             tone: .warning, current: false)
             }
