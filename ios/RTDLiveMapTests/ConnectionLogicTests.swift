@@ -422,6 +422,55 @@ final class ConnectionLogicTests: XCTestCase {
         XCTAssertEqual(ConnectionWords.rows([group()], route: "24").first?.tone, .bad)
     }
 
+    // The same names the website's test uses, in the order a rider looks for a route.
+    private static let numbered = ["0", "0L", "1", "6", "8", "10", "12", "15L", "16", "19", "20", "24", "28", "32", "38", "40", "43", "44",
+                                   "48", "52", "65", "73", "83D", "83L", "121", "153", "A", "B", "N", "W"]
+    private static let scrambled = ["1", "28", "19", "48", "32", "121", "W", "44", "38", "43", "0", "A", "153", "83L", "15L", "0L", "83D", "N",
+                                    "6", "8", "10", "12", "16", "20", "24", "40", "52", "65", "73", "B"]
+
+    func testTheRouteButtonsAreInNumberOrderHoweverTheRoutesWereReached() {
+        XCTAssertEqual(Set(Self.scrambled), Set(Self.numbered), "none is lost or added")
+        XCTAssertEqual(Connection.inRouteOrder(Self.scrambled), Self.numbered)
+        XCTAssertEqual(Connection.inRouteOrder(Self.scrambled.reversed()), Self.numbered)
+        XCTAssertEqual(Connection.inRouteOrder(["83L", "83D", "0L", "0", "121", "N", "A"]), ["0", "0L", "83D", "83L", "121", "A", "N"])
+    }
+
+    private func dep(_ route: String, _ head: String, _ trip: String, at time: Double, spare: Double) -> ConnectionDep {
+        ConnectionDep(trip: trip, route: route, head: head, stopId: "902", time: time, spare: spare, walk: 42,
+                      stop: F.ahead[1], place: F.near.places[2], along: false, live: false)
+    }
+
+    func testTheListIsByTheTimeOnEachLineNotByAnOldRule() {
+        let base = (F.now / 60).rounded(.down) * 60      // the start of a minute: a line prints only the minute
+        // The 28 has a bus about to be missed, then one with 49 min to spare; the 43 has one with 5 min. The line shown for the 28
+        // is its next bus, so the 43 comes first.
+        let g28 = ConnectionGroup(route: "28", head: "Federal", deps: [dep("28", "Federal", "t28a", at: base + 200, spare: -100),
+                                                                        dep("28", "Federal", "t28b", at: base + 3200, spare: 49 * 60 + 5)])
+        let g43 = ConnectionGroup(route: "43", head: "Wadsworth", deps: [dep("43", "Wadsworth", "t43a", at: base + 560, spare: 5 * 60 + 5)])
+        let rows = ConnectionWords.rows([g28, g43], route: nil)
+        XCTAssertEqual(rows.map(\.trip), ["t43a", "t28b"])
+        XCTAssertEqual(rows.map(\.left), ["5 min to spare", "49 min to spare"])
+        XCTAssertEqual(rows.map(\.long), [false, true], "a long wait is still drawn quietly")
+        XCTAssertEqual(ConnectionWords.rows([g43, g28], route: nil).map(\.trip), ["t43a", "t28b"], "the order the lines come in does not matter")
+    }
+
+    func testAtTheSameMinuteTheNumberComesFirstThenTheDestination() {
+        let base = (F.now / 60).rounded(.down) * 60
+        let deps = [dep("24", "University", "t24", at: base + 905, spare: 60), dep("8", "Zuni", "t8z", at: base + 910, spare: 60),
+                    dep("8", "Alameda", "t8a", at: base + 915, spare: 60), dep("1", "Late", "t1", at: base + 965, spare: 60)]
+        let groups = deps.map { ConnectionGroup(route: $0.route, head: $0.head, deps: [$0]) }
+        XCTAssertEqual(ConnectionWords.rows(groups, route: nil).map(\.trip), ["t8a", "t8z", "t24", "t1"], "one printed minute: number, then destination")
+    }
+
+    func testAPickedRoutesLinesAreInTimeOrderWhateverTheDestination() {
+        let base = (F.now / 60).rounded(.down) * 60
+        let university = ConnectionGroup(route: "24", head: "University", deps: [dep("24", "University", "u1", at: base + 605, spare: 100),
+                                                                                 dep("24", "University", "u2", at: base + 1505, spare: 900)])
+        let smith = ConnectionGroup(route: "24", head: "Smith Rd", deps: [dep("24", "Smith Rd", "s1", at: base + 1005, spare: 400),
+                                                                           dep("24", "Smith Rd", "s2", at: base + 1205, spare: 600)])
+        XCTAssertEqual(ConnectionWords.rows([university, smith], route: "24").map(\.trip), ["u1", "s1", "s2", "u2"])
+    }
+
     func testTheWordsWhenThereIsNothingToPickFrom() {
         XCTAssertEqual(ConnectionWords.theirsNote(.unavailable, route: nil), "Live times aren't available right now.")
         XCTAssertEqual(ConnectionWords.theirsNote(.looking, route: nil), "Looking for connections\u{2026}")

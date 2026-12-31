@@ -137,6 +137,16 @@ extension Connection {
         }.map { $0.reach }
     }
 
+    // Route names in number order, the way a rider looks for one: 0, 0L, 1, 15L, 83D, 121, then the lettered routes and rail
+    // lines A to Z. The website's byRoute (localeCompare "en", numeric); the same names with only a case or a leading zero
+    // apart are put in plain text order so the answer never wobbles.
+    static func byRoute(_ a: String, _ b: String) -> Bool {
+        let order = Words.natural(a, b)
+        return order == .orderedSame ? a < b : order == .orderedAscending
+    }
+
+    static func inRouteOrder(_ routes: [String]) -> [String] { routes.sorted(by: byRoute) }
+
     // The stop ids to watch for these connections (only `route`'s when one is picked), the first reached first, at most
     // the relay's limit.
     static func idsToWatch(_ reach: [Reach], route: String? = nil) -> [String] {
@@ -148,8 +158,9 @@ extension Connection {
     }
 
     // What can be caught, from the relay's `stops` message: one line per route and destination in the order somebody gets
-    // to them, those along the same street and then those with only a long wait last. Nil while there is no fresh message.
-    // `stops` is stops.json, decoded.
+    // to them, those along the same street and then those with only a long wait last. That order only says which stops are
+    // watched first; what the card shows is sorted by the time on each row (ConnectionWords.rows). Nil while there is no
+    // fresh message. `stops` is stops.json, decoded.
     static func connections(reach: [Reach], message: StopsMessage?, nowMs: Double, stops: StopsFile?, trip own: String,
                             route: String? = nil, liveTrips: Set<String> = []) -> [ConnectionGroup]? {
         guard let message, let nowS = Arrivals.relayNowS(message, nowMs: nowMs) else { return nil }
