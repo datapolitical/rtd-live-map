@@ -343,6 +343,20 @@ final class MapLogicTests: XCTestCase {
         XCTAssertEqual(vehicle("7001~x9", route: "A").id, "7001~x9")
     }
 
+    func testThePublicFeedsLongTrainIdGivesThePlainNumber() {
+        XCTAssertEqual(Vehicle.plainNumber("20261230_101E_31"), "31")
+        XCTAssertEqual(Vehicle.plainNumber("20261230_113G_113G_21"), "21")
+        XCTAssertEqual(Vehicle.plainNumber("20261230_101E_31~x9"), "31")
+        XCTAssertEqual(vehicle("20261230_101E_31", route: "E").number, "31")
+        XCTAssertEqual(vehicle("20261230_101E_31", route: "E").id, "20261230_101E_31")
+        // Not that form: unchanged.
+        XCTAssertEqual(Vehicle.plainNumber("2026123_101E_31"), "2026123_101E_31")
+        XCTAssertEqual(Vehicle.plainNumber("20261230_31"), "20261230_31")
+        XCTAssertEqual(Vehicle.plainNumber("20261230-101E-31"), "20261230-101E-31")
+        XCTAssertEqual(Vehicle.plainNumber("2026123x_101E_31"), "2026123x_101E_31")
+        XCTAssertEqual(Vehicle.plainNumber("6142"), "6142")
+    }
+
     func testABusIdIsUnchanged() {
         XCTAssertEqual(vehicle("6142").number, "6142")
         XCTAssertEqual(Vehicle.plainNumber("6142"), "6142")
@@ -367,6 +381,18 @@ final class MapLogicTests: XCTestCase {
         // The rows the search sheet shows key on the raw id, so a tap still finds the vehicle in the fleet.
         let rows = Find.results(query: "7001", routes: routes, vehicles: vehicles)
         XCTAssertEqual(Set(rows.map(\.key)), ["bus:7001~x9", "bus:7001~y2"])
+    }
+
+    func testSearchingFindsATrainInTheLongFormAndKeepsItsRawId() {
+        let routes = ["E": Route(label: "E", name: "Made-up line", isRail: true, colorKey: "E"),
+                      "G": Route(label: "G", name: "Other made-up line", isRail: true, colorKey: "G")]
+        let vehicles = [vehicle("20261230_101E_31", route: "E"), vehicle("20261230_113G_113G_21", route: "G")]
+        let found = Find.searchBuses(vehicles, "31", routes: routes)
+        XCTAssertEqual(found.map(\.vehicleId), ["20261230_101E_31"])
+        XCTAssertEqual(found.map(\.number), ["31"])
+        XCTAssertEqual(found.map(\.kind), ["Train"])
+        XCTAssertEqual(Find.searchBuses(vehicles, "21", routes: routes).map(\.vehicleId), ["20261230_113G_113G_21"])
+        XCTAssertEqual(Find.results(query: "31", routes: routes, vehicles: vehicles).map(\.key), ["bus:20261230_101E_31"])
     }
 
     #if DEBUG

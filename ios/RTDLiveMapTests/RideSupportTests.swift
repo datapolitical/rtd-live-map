@@ -70,6 +70,17 @@ final class StopInferenceTests: XCTestCase {
         XCTAssertFalse(ride.detailWords.contains("~"))
         XCTAssertFalse(ride.originWords.contains("~"))
     }
+
+    func testARideRecordedFromATrainInTheLongFormStoresThePlainNumber() {
+        let train = Vehicle(id: "20261230_113G_113G_21", route: "G", trip: "T5", longitude: -104.9901, latitude: 39.7404, reported: 990,
+                            occupancy: nil, destination: "Made-up terminal", guessedRoute: "", atGarage: false, delay: nil,
+                            uncertain: false, directionName: "Eastbound", freeRideTarget: "")
+        let ride = RideRecording.make(vehicle: train, route: Route(label: "G", name: "Made-up line", isRail: true, colorKey: "G"),
+                                      rows: nil, now: Date(timeIntervalSince1970: 1_000))
+        XCTAssertEqual(ride.vehicle, "21")
+        XCTAssertFalse(ride.detailWords.contains("2026"))
+        XCTAssertFalse(ride.originWords.contains("2026"))
+    }
 }
 
 final class RideActivityFeedTests: XCTestCase {

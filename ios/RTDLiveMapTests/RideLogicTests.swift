@@ -96,6 +96,18 @@ final class RideBookTests: XCTestCase {
         XCTAssertEqual(RideStats.make(from: book.rides).vehicles, ["7001"])
     }
 
+    func testARideSavedWithTheLongTrainIdMatchesTheNumber() {
+        var book = RideBook()
+        let old = Made.ride(route: "E", vehicle: "20261230_101E_31", at: Made.denver(2026, 12, 29, 8, 10))
+        XCTAssertEqual(book.add(old), .added)
+        XCTAssertEqual(old.vehicleNumber, "31")
+        XCTAssertEqual(book.ridesOnVehicle("31").map(\.id), [old.id])
+        XCTAssertEqual(book.ridesOnVehicle("20261230_101E_31").map(\.id), [old.id])
+        XCTAssertEqual(book.ridesOnVehicle("31~x9").map(\.id), [old.id])
+        XCTAssertEqual(book.add(Made.ride(route: "E", vehicle: "31", at: Made.denver(2026, 12, 29, 8, 20))), .duplicate(old.id))
+        XCTAssertEqual(old.detailWords, "Vehicle 31 · Eastbound")
+    }
+
     func testEditDeleteAndDeleteAll() {
         var book = RideBook()
         var ride = Made.ride(at: Made.denver(2026, 12, 29, 8, 10))

@@ -20,15 +20,21 @@ struct Vehicle: Identifiable, Codable, Equatable {
     // Column 19: which known garage a parked vehicle is at ("Platte" and others).
     var garageName: String = ""
 
-    // The relay names a train "number~tag" so that trains on different lines sharing a number do not replace each
-    // other (public/relay.mjs shows the part before the "~"). The whole id stays the key for every lookup (the
-    // fleet, the selection, following, links); a rider only ever reads or hears this number. A bus id has no "~".
+    // A train's id comes in two forms: the relay's "31~0k3ax" (the tag keeps trains on different lines that share a
+    // number from replacing each other) and the public feed's "20261230_101E_31" (a date, the line, then the number).
+    // The number is what a rider reads or hears, as on the web (vehicleNumber in public/relay.mjs). The whole id stays
+    // the key for every lookup (the fleet, the selection, following, links). A bus id is its fleet number already.
     var number: String { Self.plainNumber(id) }
 
-    // The same cut for the places that hold only an id string (a saved ride, a link, a sighting).
+    // The same cut for the places that hold only an id string (a saved ride, a link, a sighting): the part before the
+    // first "~", then, when it starts with eight digits and an underscore, only what follows the last underscore.
     static func plainNumber(_ id: String) -> String {
-        guard let cut = id.firstIndex(of: "~") else { return id }
-        return String(id[..<cut])
+        var number = id
+        if let cut = number.firstIndex(of: "~") { number = String(number[..<cut]) }
+        let bytes = Array(number.utf8)
+        guard bytes.count > 9, bytes[8] == UInt8(ascii: "_"), bytes[..<8].allSatisfy({ $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") }),
+              let last = bytes.lastIndex(of: UInt8(ascii: "_")), last > 8 else { return number }
+        return String(decoding: bytes[(last + 1)...], as: UTF8.self)
     }
 
     var line: String { route.isEmpty ? guessedRoute : route }
