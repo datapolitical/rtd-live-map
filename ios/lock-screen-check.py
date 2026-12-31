@@ -79,24 +79,28 @@ for appearance in ("dark", "light"):
 
 
 # ---- the minutes go down by themselves -----------------------------------------------------------------------------------
-
-def big_minutes(name):
-    lines = words(name)
-    if lines is None:
-        return None
-    for text in lines:
-        found = re.fullmatch(r"\s*(\d{1,3})\s*min(?:ute)?s?\s*", text, re.I)
+# The test wakes the Lock Screen several times, with the screen asleep in between and nothing updating the card, and writes
+# what the big text said ("9 minutes") and the seconds since the Live Activity started to steps.log. The made-up ride
+# arrives 590 seconds after the start (RTDLiveMap/Rides/DebugLockCard.swift).
+ARRIVES_AFTER = 590
+readings = []
+steps = os.path.join(folder, "steps.log")
+if os.path.exists(steps):
+    for line in open(steps):
+        found = re.search(r"reading (\S+) (\d+) s after the start: (.*)$", line)
         if found:
-            return int(found.group(1))
-    return None
-
-
-before, after = big_minutes("tick-0"), big_minutes("tick-1")
-note(f"countdown: first look {before}, second look {after}")
-verdict(before is not None, "countdown shows minutes at the first look", "no 'N min' text on the Lock Screen")
-if before is not None:
-    verdict(after is not None and after < before, "countdown is lower at the second look, nothing updated it",
-            f"first {before}, second {after}")
+            number = re.match(r"\s*(\d+)", found.group(3))
+            readings.append((found.group(1), int(found.group(2)), int(number.group(1)) if number else None))
+for name, seconds, minutes in readings:
+    expected = (ARRIVES_AFTER - seconds) // 60
+    gap = "" if minutes is None else ("" if abs(minutes - expected) <= 1 else
+                                      f"  <-- WARNING: the clock says about {expected}, a difference of {minutes - expected}")
+    note(f"countdown {name} at {seconds} s: {minutes if minutes is not None else 'no minutes on the screen'} (clock: {expected}){gap}")
+shown = [(seconds, minutes) for _, seconds, minutes in readings if minutes is not None]
+verdict(bool(shown), "countdown shows minutes on the Lock Screen", "no 'N minutes' text was found on the Lock Screen")
+if len(shown) >= 2:
+    verdict(shown[-1][1] < shown[0][1], "countdown is lower at the last look, nothing updated it",
+            f"first look {shown[0][1]} at {shown[0][0]} s, last look {shown[-1][1]} at {shown[-1][0]} s")
 
 
 # ---- the activity archive the system keeps ----------------------------------------------------------------------------

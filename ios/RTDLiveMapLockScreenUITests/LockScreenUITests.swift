@@ -111,6 +111,24 @@ final class LockScreenUITests: XCTestCase {
         return app
     }
 
+    // What the Lock Screen's accessibility tree says the big text is, e.g. "9 minutes" (nil while the card is not there).
+    private func bigText() -> String? {
+        let found = springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ minutes?|now")).firstMatch
+        return found.exists ? found.label : nil
+    }
+
+    // Waits for the card to be on the Lock Screen (answering the Live Activities question if it comes first).
+    @discardableResult
+    private func waitForBigText(_ seconds: TimeInterval) -> String? {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            allowIfAsked()
+            if let text = bigText() { return text }
+            sleep(2)
+        }
+        return bigText()
+    }
+
     // The side button: puts a locked iPhone to sleep, or wakes it to the Lock Screen.
     private func pressLock() {
         let selector = NSSelectorFromString("pressLockButton")
@@ -163,14 +181,32 @@ final class LockScreenUITests: XCTestCase {
 
     func testLight() { looks(at: states, .light, "light") }
 
-    // Nothing updates the card between the two looks: the minutes must go down by themselves.
+    // Nothing updates the card between the looks: the minutes must go down by themselves. Each look is a wake of the Lock
+    // Screen after the screen slept for a while; the big text is read from the accessibility tree and written to steps.log
+    // with the seconds since the start, which ios/lock-screen-check.py compares with the clock.
     func testCountsDown() {
         start("short", .dark)
-        lockAndLook("tick-0")
-        pressLock()          // asleep again, as a phone in a pocket is
-        sleep(135)
-        pressLock()
+        let began = Date()
+        func reading(_ name: String) {
+            let seconds = Int(Date().timeIntervalSince(began))
+            note("reading \(name) \(seconds) s after the start: \(bigText() ?? "none")")
+        }
         sleep(3)
+        pressLock()          // asleep
+        sleep(3)
+        pressLock()          // awake on the Lock Screen
+        waitForBigText(25)
+        save("tick-0")
+        reading("look-0")
+        copyArchives("tick-0")
+        for (index, wait) in [40, 40, 45].enumerated() {
+            pressLock()      // asleep again, as a phone in a pocket is
+            sleep(UInt32(wait))
+            pressLock()
+            sleep(3)
+            waitForBigText(10)
+            reading("look-\(index + 1)")
+        }
         save("tick-1")
         unlock()
     }
