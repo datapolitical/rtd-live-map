@@ -6,7 +6,8 @@ import ActivityKit
 // look at the card the way iOS draws it. The gallery draws the same views inside the app, which can look fine while the
 // Lock Screen does not. `-LockCardScenario NAME` opens a plain page that ends any activity left over and starts NAME;
 // `-LockCardScenario update` instead moves the running activity's time by 30 seconds, as an update from the app would.
-// Nothing here is a real vehicle, stop or rider.
+// `connection-plenty`, `-doubt`, `-notupdated`, `-left` and `-there` start the card of "Will I make my connection?" the same
+// way. Nothing here is a real vehicle, stop or rider.
 enum LockCardScenario {
     static var requested: String? { UserDefaults.standard.string(forKey: "LockCardScenario") }
 
@@ -55,6 +56,39 @@ enum LockCardScenario {
     }
 }
 
+extension LockCardScenario {
+    static func isConnection(_ name: String) -> Bool { name.hasPrefix("connection-") }
+
+    // The pair the connection scenarios follow: made-up buses, 15 and 24, meeting at a made-up corner. Times are relative to
+    // `now`. Reports are dated far in the future, so the cards that are meant to be current stay current for the whole
+    // check; the "not updated" one is dated five minutes ago, and its stale date (two minutes after the report) is past.
+    static func makeConnection(_ name: String, now: Date = Date()) -> (ConnectionActivityAttributes, ConnectionActivityState)? {
+        func at(_ seconds: Double) -> Double { now.addingTimeInterval(seconds).timeIntervalSince1970 }
+        let first = Paint("15")
+        let second = Paint("24")
+        let info = ConnectionInfo(mineTrip: "100", theirsTrip: "200", mineRoute: "15", mineFill: first.fill.rideHex,
+                                  mineInk: first.ink.rideHex, mineRail: false, theirsRoute: "24", theirsFill: second.fill.rideHex,
+                                  theirsInk: second.ink.rideHex, theirsRail: false, stopName: "Colfax & York", gate: "", walk: 120)
+        let fresh = now.addingTimeInterval(3000)
+        let state: ConnectionActivityState
+        switch name {
+        case "connection-plenty":       // 4 minutes to get there, the 24 leaves 8 minutes later, 2 of them walking: 6 to spare
+            state = ConnectionActivityState(state: .coming, arrive: at(240), leave: at(720), reportedAt: fresh)
+        case "connection-doubt":        // the 24 leaves 2.5 minutes after it gets there, 2 of them walking: no time to spare
+            state = ConnectionActivityState(state: .coming, arrive: at(240), leave: at(390), reportedAt: fresh)
+        case "connection-notupdated":   // the last answer is five minutes old: iOS marks the card old, and it must say so
+            state = ConnectionActivityState(state: .coming, arrive: at(240), leave: at(720), reportedAt: now.addingTimeInterval(-300))
+        case "connection-left":
+            state = ConnectionActivityState(state: .left, arrive: at(-120), leave: at(-60), reportedAt: fresh)
+        case "connection-there":        // "You're there": the 24 leaves in 6 minutes (the line is plain text, as old as the update)
+            state = ConnectionActivityState(state: .there, arrive: at(-60), leave: at(400), reportedAt: fresh)
+        default:
+            return nil
+        }
+        return (ConnectionActivityAttributes(info: info), state)
+    }
+}
+
 struct LockCardProbe: View {
     let name: String
     @State private var status = "starting"
@@ -72,8 +106,9 @@ struct LockCardProbe: View {
     @MainActor
     static func start(_ name: String) async -> String {
         if name == "update" { return await update() }
+        if LockCardScenario.isConnection(name) { return await startConnection(name) }
         guard let (attributes, state) = LockCardScenario.make(name) else { return "unknown scenario \(name)" }
-        for old in Activity<RideActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+        await endAll()
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return "failed: Live Activities are off" }
         do {
             // No stale date: the check wants the card to keep counting down while nothing updates it.
@@ -82,6 +117,36 @@ struct LockCardProbe: View {
         } catch {
             return "failed: \(error.localizedDescription)"
         }
+    }
+
+    // The card of "Will I make my connection?": one Live Activity, started from made-up buses.
+    @MainActor
+    static func startConnection(_ name: String) async -> String {
+        guard let (attributes, state) = LockCardScenario.makeConnection(name) else { return "unknown scenario \(name)" }
+        await endAll()
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return "failed: Live Activities are off" }
+        do {
+            // The stale date is the one the app gives it: two minutes after the report.
+            _ = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: state.staleDate),
+                                     pushType: nil)
+            return "started \(name)"
+        } catch {
+            // A stale date that has already passed may be refused; the card still words an old report as "Not updated".
+            guard state.staleDate.map({ $0 < Date() }) == true else { return "failed: \(error.localizedDescription)" }
+            do {
+                _ = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+                return "started \(name) without a stale date (\(error.localizedDescription))"
+            } catch {
+                return "failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    // Anything left from an earlier scenario, of either kind.
+    @MainActor
+    private static func endAll() async {
+        for old in Activity<RideActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+        for old in Activity<ConnectionActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
     }
 
     // What the app does when RTD sends a new answer: the same activity, a time 30 seconds later, a new report time.

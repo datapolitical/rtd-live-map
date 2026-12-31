@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Reads what ios/lock-screen.sh collected and says whether the Live Activity drew on the Lock Screen.
 
-Usage: lock-screen-check.py FOLDER [cards|minutes|all]
+Usage: lock-screen-check.py FOLDER [cards|connection|minutes|all]
 FOLDER holds the Lock Screen screenshots (dark-short.png ...), ocr.jsonl (the words in each, from lock-screen-ocr.swift)
 and, when the system kept any, copies of the activity archives it wrote (archive-*). "cards" checks that each state of the
-card draws; "minutes" checks the countdown after the screen was off, from the pictures; "all" does both. Prints one line
+card draws; "connection" checks each state of the connection card; "minutes" checks the countdown after the screen was
+off, from the pictures; "all" does all three. Prints one line
 per check:
   PASS name / FAIL name: why / NOTE what was seen.
 Exits 1 when any check fails.
@@ -80,6 +81,38 @@ if mode in ("cards", "all"):
             missing = [label for label, pattern in wanted if not has(lines, pattern)]
             verdict(not missing, f"lock screen {name}", "the card is missing " + ", ".join(missing) +
                     (" (nothing of the card is on the screen)" if len(missing) == len(wanted) else ""))
+
+
+# The card of "Will I make my connection?" (made-up buses 15 and 24 meeting at Colfax & York; see DebugLockCard.swift). Each
+# state must show its answer and the line under it, and must not show the words of another state: a card that is not updated
+# says so and gives no answer; the other bus having left says only that.
+CONNECTION = {
+    "plenty": ([("the answer", r"should make it"), ("time to spare", r"\b6 min to spare"), ("the stop", r"colfax"),
+                ("the other bus", r"\bleaves\b")], r"not updated|will be close|miss it|has left"),
+    "doubt": ([("the answer", r"will be close"), ("time to spare", r"no time to spare"), ("the stop", r"colfax"),
+               ("the other bus", r"\bleaves\b")], r"not updated|should make it|miss it|has left"),
+    "notupdated": ([("the answer", r"not updated"), ("when", r"as of \d"), ("the stop", r"colfax"),
+                    ("the other bus", r"\bleaves\b")], r"should make it|will be close|miss it|to spare|leaves in|has left"),
+    "left": ([("the answer", r"24 has left")], r"not updated|should make it|will be close|to spare|leaves in|colfax"),
+    "there": ([("the answer", r"you.{0,2}re there"), ("the wait", r"leaves in [4-7] min")],
+              r"not updated|should make it|will be close|to spare|has left"),
+}
+
+if mode in ("connection", "all"):
+    for appearance in ("dark", "light"):
+        for scenario, (wanted, unwanted) in CONNECTION.items():
+            name = f"{appearance}-connection-{scenario}"
+            lines = words(name)
+            if lines is None:
+                verdict(False, f"lock screen {name}", "no screenshot or no words read from it")
+                continue
+            note(f"{name}: " + " | ".join(lines))
+            missing = [label for label, pattern in wanted if not has(lines, pattern)]
+            wrong = [text for text in lines if re.search(unwanted, text, re.I)]
+            verdict(not missing and not wrong, f"lock screen {name}",
+                    ("the card is missing " + ", ".join(missing) if missing else "") +
+                    (" (nothing of the card is on the screen)" if missing and len(missing) == len(wanted) else "") +
+                    ("; it says what this state must not: " + " | ".join(wrong) if wrong else ""))
 
 
 # ---- the minutes after the screen was off ----------------------------------------------------------------------------

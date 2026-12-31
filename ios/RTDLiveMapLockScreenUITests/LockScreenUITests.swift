@@ -209,6 +209,14 @@ final class LockScreenUITests: XCTestCase {
 
     func testLight() { looks(at: states, .light, "light") }
 
+    // The card of "Will I make my connection?": plenty of time, in doubt, not updated (the report is old and iOS marks the
+    // card old), the other bus has left, and "You're there".
+    private let connectionStates = ["connection-plenty", "connection-doubt", "connection-notupdated", "connection-left", "connection-there"]
+
+    func testConnectionDark() { looks(at: connectionStates, .dark, "dark") }
+
+    func testConnectionLight() { looks(at: connectionStates, .light, "light") }
+
     // The screen goes off for a while and is woken, as a phone in a pocket is. Each look is a wake of the Lock Screen: one
     // picture about a second after waking, one a few seconds later, and the accessibility tree's words. steps.log gets
     // the minutes the clock says were left when each picture was taken; ios/lock-screen-check.py reads the minutes from

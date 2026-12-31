@@ -4,17 +4,19 @@
 # screenshots and fails when the card is blank or its minutes are wrong. The app's own sample gallery draws the same views
 # inside the app, which can look right when the Lock Screen does not; this is the check that looks at the Lock Screen.
 #   cards    dark and light; a short and a long destination; late, "Last known" and "Scheduled"; the Dynamic Island
+#   connection  the card of "Will I make my connection?": plenty of time, in doubt, not updated, the other bus has left and
+#            "You're there"; dark and light
 #   minutes  the screen is turned off for 45 and 150 seconds at a time (and once after the app sent an update), woken,
 #            photographed, and the minutes in the picture are compared with the clock
-#   all      both (the default)
-# They are separate jobs in CI because the second one spends most of its time waiting for the screen to be off.
+#   all      all three (the default)
+# They are separate jobs in CI because the last one spends most of its time waiting for the screen to be off.
 # Nothing here reads a real ride: the rides are made up in RTDLiveMap/Rides/DebugLockCard.swift.
-# Usage: ios/lock-screen.sh OUTPUT_FOLDER [cards|minutes|all]
+# Usage: ios/lock-screen.sh OUTPUT_FOLDER [cards|connection|minutes|all]
 set -uo pipefail
 cd "$(dirname "$0")"
 out="${1:?Give a folder for the screenshots and the report}"
 mode="${2:-all}"
-case "$mode" in cards|minutes|all) ;; *) echo "mode must be cards, minutes or all"; exit 2;; esac
+case "$mode" in cards|connection|minutes|all) ;; *) echo "mode must be cards, connection, minutes or all"; exit 2;; esac
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 export PREFER_NAME="${PREFER_NAME:-iPhone 17 Pro}"
@@ -47,7 +49,7 @@ fi
 export TEST_RUNNER_LOCKCARD_OUT="$out"
 
 layout_status=0
-if [[ "$mode" != minutes ]]; then
+if [[ "$mode" == cards || "$mode" == all ]]; then
   echo "== layout tests"
   xcodebuild "${project[@]}" -parallel-testing-enabled NO -only-testing:RTDLiveMapTests/LockScreenLayoutTests \
     -resultBundlePath "$out/layout.xcresult" CODE_SIGNING_ALLOWED=NO test-without-building > "$out/layout-test.log" 2>&1
@@ -58,12 +60,16 @@ fi
 
 echo "== lock screen tests"
 only=()
-if [[ "$mode" != minutes ]]; then
+if [[ "$mode" == cards || "$mode" == all ]]; then
   only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testDark
          -only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testLight
          -only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testIsland)
 fi
-if [[ "$mode" != cards ]]; then
+if [[ "$mode" == connection || "$mode" == all ]]; then
+  only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testConnectionDark
+         -only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testConnectionLight)
+fi
+if [[ "$mode" == minutes || "$mode" == all ]]; then
   only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testMinutesAfterScreenOff)
 fi
 touch "$work/marker"
