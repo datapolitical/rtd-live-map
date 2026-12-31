@@ -1231,28 +1231,27 @@ function scrollStopRowIntoView(seq) {
   else if (rowBottom > list.scrollTop + list.clientHeight) list.scrollTop = rowBottom - list.clientHeight;
 }
 
-// Brings a stop into the open part of the map — above the card — and zooms
-// in to street level if the map is further out than that. Leaves the map
-// alone when the stop is already in plain view.
+// Puts a stop in the middle of the open part of the map — above the card — and
+// zooms in to street level if the map is further out than that. Every pick
+// lands the same way, whether or not the stop was in view. Does nothing when
+// the stop is already there, or the map is already on its way to put it there.
 const STOP_FOCUS_MIN_ZOOM = 15;
-let stopFlight = null; // the zoom of the flight to a stop that is under way
+let stopFlight = null; // where the flight to a stop that is under way ends: { center, zoom }
 map.on("moveend", () => { stopFlight = null; });
 function focusStopOnMap(stop) {
   if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
   const size = map.getSize();
   const card = cardRect();
   const openBottom = card ? Math.max(card.top, 120) : size.y;
-  const at = map.latLngToContainerPoint([stop.lat, stop.lng]);
-  const margin = FOLLOW_MARGIN_PX;
-  const inView = at.x > margin && at.x < size.x - margin && at.y > margin / 2 && at.y < openBottom - margin / 2;
-  // While the map is on its way to another stop, what is in view now will not be when it gets there.
-  if (stopFlight === null && inView && map.getZoom() >= STOP_FOCUS_MIN_ZOOM - 1) return;
-  const zoom = Math.max(stopFlight ?? map.getZoom(), STOP_FOCUS_MIN_ZOOM);
+  // While the map is on its way to another stop, its zoom now is not the one it will have there.
+  const zoom = Math.max(stopFlight?.zoom ?? map.getZoom(), STOP_FOCUS_MIN_ZOOM);
   const target = L.point(size.x / 2, openBottom / 2);
   const offset = target.subtract(size.divideBy(2));
   const center = map.unproject(map.project([stop.lat, stop.lng], zoom).subtract(offset), zoom);
+  const there = stopFlight ?? { center: map.getCenter(), zoom: map.getZoom() };
+  if (there.zoom === zoom && map.project(there.center, zoom).distanceTo(map.project(center, zoom)) < 1) return;
   map.flyTo(center, zoom, { duration: 0.6 });
-  stopFlight = zoom; // last: starting a flight ends any other move, which says "moveend"
+  stopFlight = { center, zoom }; // last: starting a flight ends any other move, which says "moveend"
 }
 
 function backToBus() {
