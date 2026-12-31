@@ -74,6 +74,9 @@ struct TripsScreen: View {
 
 struct RidesSettingsScreen: View {
     @ObservedObject var hub: RidesHub
+    var scrollTo: String? = nil     // the id of a row to bring into view when the page opens (the screenshots use it)
+    @Environment(\.scenePhase) private var phase
+    @State private var now = Date()
     @State private var notifications = UNAuthorizationStatus.notDetermined
     @State private var confirmErase = false
     @State private var choosing = false
@@ -90,7 +93,21 @@ struct RidesSettingsScreen: View {
         return nil
     }
 
+    // The row the trip list ends above: the page can be opened scrolled to it, so the list shows in a screenshot.
+    static let afterTripAlerts = "afterTripAlerts"
+
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                .task {
+                    guard let scrollTo else { return }
+                    try? await Task.sleep(for: .milliseconds(400))
+                    proxy.scrollTo(scrollTo, anchor: .bottom)
+                }
+        }
+    }
+
+    private var form: some View {
         Form {
             Section {
                 Toggle("Keep my rides on this iPhone", isOn: $hub.settings.keepRides)
@@ -149,9 +166,12 @@ struct RidesSettingsScreen: View {
                 Text(alertsFooter)
             }
 
+            if hub.settings.notifications { tripAlertList }
+
             Section {
                 DatePicker("Quiet from", selection: clockBinding(\.quietStart), displayedComponents: .hourAndMinute)
                     .environment(\.timeZone, Denver.calendar.timeZone)
+                    .id(Self.afterTripAlerts)
                 DatePicker("Quiet until", selection: clockBinding(\.quietEnd), displayedComponents: .hourAndMinute)
                     .environment(\.timeZone, Denver.calendar.timeZone)
                 Stepper("A delay counts from \(hub.settings.delayMinutes) min", value: $hub.settings.delayMinutes, in: 2...20)
@@ -168,6 +188,14 @@ struct RidesSettingsScreen: View {
         .navigationTitle("Trip suggestions and alerts")
         .navigationBarTitleDisplayMode(.inline)
         .task { notifications = await AlertNotifier.status() }
+        .task {
+            // The list is worked out from the clock: it moves on at midnight, and when a trip's checking time is over.
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                now = Date()
+            }
+        }
+        .onChange(of: phase) { _, next in if next == .active { now = Date() } }
         .confirmationDialog("Delete everything the app kept about your rides?", isPresented: $confirmErase, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { hub.eraseEverything() }
             Button("Cancel", role: .cancel) {}
@@ -184,6 +212,27 @@ struct RidesSettingsScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(ImportWords.removeMessage)
+        }
+    }
+
+    // The trips the app will check for alerts and when, so "notify me" is never a mystery. It reads the plan the checks
+    // themselves run on (TripCheck.watched), so what is listed here is what is checked.
+    @ViewBuilder private var tripAlertList: some View {
+        let watched = hub.watchedTrips(now: now)
+        let checking = TripAlertWords.checking(notificationsDenied: notifications == .denied,
+                                               backgroundChecks: hub.settings.backgroundChecks, locationAlways: hub.location.always)
+        Section {
+            if watched.isEmpty {
+                Text(TripAlertWords.empty(TripAlertWords.emptyReason(learnTrips: hub.settings.learnTrips, trips: hub.trips)))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(watched) { item in
+                WatchedTripRow(item: item, settings: hub.settings)
+            }
+        } header: {
+            Text(TripAlertWords.header)
+        } footer: {
+            if !watched.isEmpty { Text(TripAlertWords.footer(delayMinutes: hub.settings.delayMinutes, checking: checking)) }
         }
     }
 
@@ -205,6 +254,27 @@ struct RidesSettingsScreen: View {
         case .denied: return "Notifications are turned off for this app in Settings."
         default: return ""
         }
+    }
+}
+
+// One trip the app will check: its route, its usual time and kind of day, its stop, and when the next check is. VoiceOver
+// reads the whole row as one thing.
+private struct WatchedTripRow: View {
+    let item: WatchedTrip
+    let settings: AlertSettings
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            RouteBadge(route: Route(label: item.trip.routeLabel, name: "", isRail: false, colorKey: item.trip.colorKey))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(TripAlertWords.usual(item.trip)).font(.headline)
+                Text(item.trip.stopName).font(.subheadline).foregroundStyle(.secondary)
+                Text(TripAlertWords.line(for: item, settings: settings)).font(.footnote).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 

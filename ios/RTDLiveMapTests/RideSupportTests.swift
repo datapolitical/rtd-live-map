@@ -544,6 +544,354 @@ final class TripCheckTests: XCTestCase {
     }
 }
 
+// The list on the settings page: every trip the app will check, and when. It is worked out by `TripCheck.watched` from the
+// same plan, and with the same eligibility rule, that `TripCheck.run` uses. Everything here is made up.
+final class WatchedTripsTests: XCTestCase {
+    // Wednesday 2026-12-30, 10:00 AM Denver. Thursday Dec 31 is a weekday, Friday Jan 1 is a holiday (Sunday service).
+    let now = Made.denver(2026, 12, 30, 10, 0)
+
+    private func trip(_ minute: Int, service: ServiceDay = .weekday, days: Int = 5, route: String = "15",
+                      stopId: String? = "S6") -> LearnedTrip {
+        LearnedTrip(route: route, routeLabel: route, colorKey: route, direction: "Eastbound", destination: "East Colfax",
+                    stopKey: stopId.map { "id:\($0)" } ?? "name:colfax & speer", stopName: "Colfax & Speer", stopId: stopId,
+                    stopPoint: nil, serviceDay: service, minuteOfDay: minute, days: days, score: 4,
+                    lastRide: now.addingTimeInterval(-86_400), recentDays: 4)
+    }
+
+    private func plan(_ trips: [LearnedTrip]) -> AlertPlan {
+        var plan = AlertPlan()
+        plan.settings.notifications = true
+        plan.trips = trips
+        return plan
+    }
+
+    private func clock(_ hour: Int, _ minute: Int = 0) -> Int { hour * 60 + minute }
+
+    private func first(_ plan: AlertPlan, at date: Date? = nil) throws -> WatchedTrip {
+        try XCTUnwrap(TripCheck.watched(plan, now: date ?? now).first)
+    }
+
+    private func day(_ item: WatchedTrip) -> String { Denver.key(item.expected) }
+
+    private func at(_ date: Date, _ hour: Int, _ minute: Int = 0) -> Date { Denver.date(on: date, minuteOfDay: hour * 60 + minute) }
+
+    // MARK: Which day is next
+
+    func testATripLaterTodayIsCheckedTodayFromAnHourBeforeUntilFiveMinutesAfter() throws {
+        let item = try first(plan([trip(clock(17, 10))]))
+        XCTAssertEqual(day(item), "2026-12-30")
+        XCTAssertEqual(item.window, CheckWindow(start: Made.denver(2026, 12, 30, 16, 10), end: Made.denver(2026, 12, 30, 17, 15)))
+        XCTAssertEqual(item.sending, [item.window])
+        XCTAssertNil(item.silence)
+    }
+
+    func testATripWhoseWindowIsOverTodayMovesToTheNextWeekday() throws {
+        let p = plan([trip(clock(8, 10))])
+        // The window ends at 8:15 AM and is still open at that minute.
+        XCTAssertEqual(day(try first(p, at: Made.denver(2026, 12, 30, 8, 15))), "2026-12-30")
+        let over = try first(p, at: Made.denver(2026, 12, 30, 8, 16))
+        XCTAssertEqual(day(over), "2026-12-31")
+        XCTAssertEqual(over.window, CheckWindow(start: Made.denver(2026, 12, 31, 7, 10), end: Made.denver(2026, 12, 31, 8, 15)))
+        // The window is over the moment it is over for `run` too.
+        XCTAssertTrue(TripCheck.isDue(expected: at(now, 8, 10), now: Made.denver(2026, 12, 30, 8, 15)))
+        XCTAssertFalse(TripCheck.isDue(expected: at(now, 8, 10), now: Made.denver(2026, 12, 30, 8, 16)))
+    }
+
+    func testSaturdayAndSundayTripsFindTheirOwnDays() throws {
+        let saturday = try first(plan([trip(clock(9, 40), service: .saturday)]))
+        XCTAssertEqual(day(saturday), "2027-01-02")
+        // Jan 1, 2027 is a holiday: Sunday service, so a Sunday trip is checked on a Friday.
+        let sunday = try first(plan([trip(clock(9, 40), service: .sunday)]))
+        XCTAssertEqual(day(sunday), "2027-01-01")
+    }
+
+    func testAHolidayIsSkippedByWeekdayTripsAndLandsOnSundayTrips() throws {
+        let afterNewYearsEve = Made.denver(2026, 12, 31, 18, 0)
+        // Fri Jan 1 is a holiday, Sat Jan 2 and Sun Jan 3 are the weekend: the next weekday is Monday Jan 4.
+        XCTAssertEqual(day(try first(plan([trip(clock(8, 10))]), at: afterNewYearsEve)), "2027-01-04")
+        let afterChristmasEve = Made.denver(2026, 12, 24, 18, 0)
+        XCTAssertEqual(day(try first(plan([trip(clock(8, 10))]), at: afterChristmasEve)), "2026-12-28")
+        XCTAssertEqual(day(try first(plan([trip(clock(8, 10), service: .sunday)]), at: afterChristmasEve)), "2026-12-25")
+        XCTAssertEqual(day(try first(plan([trip(clock(8, 10), service: .saturday)]), at: afterChristmasEve)), "2026-12-26")
+    }
+
+    func testAServiceCalendarOverrideMovesTheDay() throws {
+        var calendar = ServiceCalendar()
+        calendar.overrides["2026-12-31"] = .sunday
+        let items = TripCheck.watched(plan([trip(clock(8, 10))]), now: Made.denver(2026, 12, 30, 18, 0), calendar: calendar)
+        XCTAssertEqual(items.map(day), ["2027-01-04"])
+    }
+
+    func testNotTodayMovesTodaysTripToTheNextDay() throws {
+        var p = plan([trip(clock(17, 10))])
+        let t = p.trips[0]
+        p.dismissed = [DismissedTrip(key: t.tripKey, minuteOfDay: clock(17, 10), day: "2026-12-30")]
+        XCTAssertEqual(day(try first(p)), "2026-12-31")
+        // "Not today" said on another day does not matter.
+        p.dismissed = [DismissedTrip(key: t.tripKey, minuteOfDay: clock(17, 10), day: "2026-12-29")]
+        XCTAssertEqual(day(try first(p)), "2026-12-30")
+    }
+
+    func testABoardedTripMovesToTheNextDayButOnlyForTheDayItWasBoarded() throws {
+        var p = plan([trip(clock(17, 10))])
+        p.sentDay = "2026-12-30"
+        p.boarded = [p.trips[0].id]
+        XCTAssertEqual(day(try first(p)), "2026-12-31")
+        // A boarded list left over from yesterday is cleared by the new day, as `run` clears it.
+        p.sentDay = "2026-12-29"
+        XCTAssertEqual(day(try first(p)), "2026-12-30")
+    }
+
+    func testBlockedTripsAndTripsRiddenOnceAreNotListed() throws {
+        var p = plan([trip(clock(17, 10)), trip(clock(17, 20), route: "20"), trip(clock(12, 0), days: 1, route: "0"),
+                      trip(clock(13, 0), days: TripCheck.minimumDays, route: "A")])
+        // "Stop suggesting" within 30 minutes of 5:10 PM on route 15 leaves that trip out; route 20's 5:20 PM trip is another trip.
+        p.blocked = [BlockedTrip(key: p.trips[0].tripKey, minuteOfDay: clock(17, 25))]
+        let items = TripCheck.watched(p, now: now)
+        XCTAssertEqual(items.map(\.trip.route), ["A", "20"])
+    }
+
+    // MARK: Quiet hours
+
+    func testQuietHoursCutTheStartOfAWindowThatReachesBackIntoTheNight() throws {
+        // Quiet from 10 PM to 6 AM. A 6:30 AM trip is checked from 5:30, but only 6:00 to 6:35 can send.
+        let item = try first(plan([trip(clock(6, 30))]), at: Made.denver(2026, 12, 30, 7, 0))
+        XCTAssertEqual(item.window, CheckWindow(start: Made.denver(2026, 12, 31, 5, 30), end: Made.denver(2026, 12, 31, 6, 35)))
+        XCTAssertEqual(item.sending, [CheckWindow(start: Made.denver(2026, 12, 31, 6, 0), end: Made.denver(2026, 12, 31, 6, 35))])
+        XCTAssertNil(item.silence)
+    }
+
+    func testQuietHoursCutTheEndOfAWindow() throws {
+        let item = try first(plan([trip(clock(22, 30))]))
+        XCTAssertEqual(item.sending, [CheckWindow(start: Made.denver(2026, 12, 30, 21, 30), end: Made.denver(2026, 12, 30, 22, 0))])
+        XCTAssertNil(item.silence)
+    }
+
+    func testAWindowEntirelyInQuietHoursNeverSends() throws {
+        for minute in [clock(23, 0), clock(23, 58), clock(0, 30), clock(3, 0), clock(5, 0)] {
+            let item = try first(plan([trip(minute)]))
+            XCTAssertTrue(item.sending.isEmpty, "\(minute)")
+            XCTAssertEqual(item.silence, .quietHours, "\(minute)")
+        }
+    }
+
+    func testAWindowCutByQuietHoursThatRunAcrossMidnightIsChosenByTheRidersTimes() throws {
+        var p = plan([trip(clock(0, 30)), trip(clock(1, 30), route: "20")])
+        p.settings.quietStart = clock(23)
+        p.settings.quietEnd = clock(1)
+        // 12:30 AM: the window is cut at midnight (0:00 to 0:35), all of it inside 11 PM to 1 AM.
+        // 1:30 AM: the window is 0:30 to 1:35, and 1:00 to 1:35 is outside quiet hours.
+        let items = TripCheck.watched(p, now: now)
+        let late = try XCTUnwrap(items.first { $0.trip.route == "15" })
+        XCTAssertEqual(late.window, CheckWindow(start: Made.denver(2026, 12, 31, 0, 0), end: Made.denver(2026, 12, 31, 0, 35)))
+        XCTAssertEqual(late.silence, .quietHours)
+        let early = try XCTUnwrap(items.first { $0.trip.route == "20" })
+        XCTAssertEqual(early.sending, [CheckWindow(start: Made.denver(2026, 12, 31, 1, 0), end: Made.denver(2026, 12, 31, 1, 35))])
+    }
+
+    func testQuietHoursInTheMiddleOfAWindowLeaveTwoParts() throws {
+        var p = plan([trip(clock(18, 0))])
+        p.settings.quietStart = clock(17, 30)
+        p.settings.quietEnd = clock(17, 40)
+        let item = try first(p)
+        XCTAssertEqual(item.sending, [CheckWindow(start: Made.denver(2026, 12, 30, 17, 0), end: Made.denver(2026, 12, 30, 17, 30)),
+                                      CheckWindow(start: Made.denver(2026, 12, 30, 17, 40), end: Made.denver(2026, 12, 30, 18, 5))])
+        XCTAssertEqual(TripAlertWords.line(for: item, settings: p.settings), "Next check: Wed, Dec 30, 5:00 to 5:30 PM and 5:40 to 6:05 PM")
+    }
+
+    func testEqualQuietTimesMeanNoQuietHours() throws {
+        var p = plan([trip(clock(23, 0))])
+        p.settings.quietStart = clock(22)
+        p.settings.quietEnd = clock(22)
+        let item = try first(p)
+        XCTAssertEqual(item.sending, [item.window])
+        XCTAssertNil(item.silence)
+    }
+
+    func testTheCutMatchesTheAlertEngineMinuteByMinute() {
+        let quietTimes = [(clock(22), clock(6)), (clock(23), clock(1)), (clock(13), clock(14)), (clock(17, 30), clock(17, 40)), (clock(7), clock(7))]
+        for (start, end) in quietTimes {
+            for minute in stride(from: 0, to: 24 * 60, by: 25) {
+                var p = plan([trip(minute)])
+                p.settings.quietStart = start
+                p.settings.quietEnd = end
+                guard let item = TripCheck.watched(p, now: now).first else { return XCTFail("no item") }
+                var t = item.window.start
+                while t < item.window.end {
+                    let sends = item.sending.contains { $0.start <= t && t < $0.end }
+                    XCTAssertEqual(sends, !AlertEngine.inQuietHours(t, start: start, end: end), "\(start)-\(end) trip \(minute) at \(t)")
+                    t = t.addingTimeInterval(60)
+                }
+            }
+        }
+    }
+
+    // MARK: A trip with no stop
+
+    func testATripWithNoStopIdIsListedAsNeverChecked() async throws {
+        for missing in [nil, ""] as [String?] {
+            let item = try first(plan([trip(clock(17, 10), stopId: missing)]))
+            XCTAssertEqual(item.silence, .noStop)
+            XCTAssertEqual(TripAlertWords.line(for: item, settings: AlertSettings()), "Never checked: the app has no RTD stop number for this stop.")
+            // The stop feed is never asked: with no stop id there is nothing to send, and the client answers nil at once.
+            let answer = await CardFeedClient.observe(stopKey: item.trip.stopKey, stopIds: [item.trip.stopId].compactMap { $0 })
+            XCTAssertNil(answer)
+        }
+        // A trip with a stop is not marked.
+        XCTAssertNil(try first(plan([trip(clock(17, 10))])).silence)
+    }
+
+    // MARK: Order
+
+    func testTheListIsSoonestFirst() {
+        let items = TripCheck.watched(plan([
+            trip(clock(9, 0), service: .saturday, route: "D"),
+            trip(clock(6, 30), route: "C"),
+            trip(clock(17, 10), route: "B"),
+            trip(clock(12, 0), route: "A")]), now: now)
+        // Today 11:00 (12:00 trip), today 4:10 PM, Thursday 6:00 AM (cut by quiet hours), Saturday 8:00 AM.
+        XCTAssertEqual(items.map(\.trip.route), ["A", "B", "C", "D"])
+    }
+
+    // MARK: The list and the checks agree
+
+    func testRunAsksExactlyAboutTheTripsTheListSaysAreInTheirWindow() async {
+        let trips = [trip(clock(8, 10), route: "1"), trip(clock(8, 30), route: "2"), trip(clock(17, 10), route: "3"),
+                     trip(clock(23, 58), route: "4"), trip(clock(0, 30), route: "5"), trip(clock(9, 0), service: .saturday, route: "6"),
+                     trip(clock(10, 0), service: .sunday, route: "7"), trip(clock(12, 0), days: 1, route: "8"),
+                     trip(clock(12, 5), route: "9", stopId: nil), trip(clock(14, 0), route: "10"), trip(clock(15, 0), route: "11"),
+                     trip(clock(16, 0), route: "12"), trip(clock(2, 30), route: "13"), trip(clock(6, 30), route: "14"),
+                     trip(clock(22, 30), route: "15"), trip(clock(1, 5), service: .saturday, route: "16"),
+                     trip(clock(18, 0), days: TripCheck.minimumDays, route: "17")]
+        // 10 is blocked, 11 is dismissed on whichever day is being tried, 12 is boarded on it.
+        let blocked = BlockedTrip(key: trips[9].tripKey, minuteOfDay: clock(14, 10))
+        // Weekday, a holiday, Saturday, Sunday, and the days clocks change.
+        let days = [Made.denver(2026, 12, 30), Made.denver(2027, 1, 1), Made.denver(2027, 1, 2), Made.denver(2027, 1, 3),
+                    Made.denver(2027, 3, 14), Made.denver(2027, 11, 7)]
+        var sawOne = 0
+        for dayStart in days {
+            var p = plan(trips)
+            p.blocked = [blocked]
+            p.dismissed = [DismissedTrip(key: trips[10].tripKey, minuteOfDay: clock(15, 0), day: Denver.key(dayStart))]
+            p.sentDay = Denver.key(dayStart)
+            p.boarded = [trips[11].id]
+            for minute in stride(from: 0, to: 24 * 60, by: 5) {
+                let t = Denver.date(on: dayStart, minuteOfDay: minute)
+                var asked = Set<String>()
+                _ = await TripCheck.run(p, now: t) { trip in asked.insert(trip.id); return nil }
+                let listed = TripCheck.watched(p, now: t)
+                    .filter { Denver.key($0.expected) == Denver.key(t) && $0.isChecking(at: t) }
+                    .map(\.trip.id)
+                XCTAssertEqual(asked, Set(listed), "\(Denver.key(t)) \(minute)")
+                if !asked.isEmpty { sawOne += 1 }
+            }
+        }
+        XCTAssertGreaterThan(sawOne, 100)
+    }
+
+    // MARK: The words
+
+    func testTheRowReadsLikeTheAppsOtherWords() throws {
+        let weekday = try first(plan([trip(clock(17, 10))]), at: Made.denver(2026, 12, 30, 18, 0))
+        XCTAssertEqual(TripAlertWords.usual(weekday.trip), "Weekdays around 5:10 PM")
+        XCTAssertEqual(TripAlertWords.line(for: weekday, settings: AlertSettings()), "Next check: Thu, Dec 31, 4:10 to 5:15 PM")
+        XCTAssertEqual(TripAlertWords.usual(trip(clock(9, 40), service: .saturday)), "Saturdays around 9:40 AM")
+        XCTAssertEqual(TripAlertWords.usual(trip(clock(9, 40), service: .sunday)), "Sundays and holidays around 9:40 AM")
+        let noon = try first(plan([trip(clock(12, 10))]))
+        XCTAssertEqual(TripAlertWords.line(for: noon, settings: AlertSettings()), "Next check: Wed, Dec 30, 11:10 AM to 12:15 PM")
+        let cut = try first(plan([trip(clock(6, 30))]), at: Made.denver(2026, 12, 30, 7, 0))
+        XCTAssertEqual(TripAlertWords.line(for: cut, settings: AlertSettings()), "Next check: Thu, Dec 31, 6:00 to 6:35 AM")
+    }
+
+    func testARowInQuietHoursSaysSoAndThatNothingIsSent() throws {
+        let item = try first(plan([trip(clock(23, 0))]))
+        XCTAssertEqual(TripAlertWords.line(for: item, settings: AlertSettings()),
+                       "Wed, Dec 30, 10:00 to 11:05 PM falls in your quiet hours (10:00 PM to 6:00 AM), so nothing is sent.")
+    }
+
+    func testTheFooterSaysWhatTheCodeDoes() {
+        let rule = " You get a notification only if the bus is 7 or more minutes late, canceled or skipping your stop. Quiet hours are left out."
+        XCTAssertEqual(TripAlertWords.footer(delayMinutes: 7, checking: .denied),
+                       "Nothing will be sent: notifications are turned off for this app in iPhone Settings.")
+        XCTAssertEqual(TripAlertWords.footer(delayMinutes: 7, checking: .whileOpen),
+                       "The app checks at these times only while it is open." + rule)
+        XCTAssertEqual(TripAlertWords.footer(delayMinutes: 7, checking: .closedToo),
+                       "The app checks at these times while it is open. When it is closed, it checks only if you arrive near one of these stops or travel a long way." + rule)
+    }
+
+    func testTheFooterVariantFollowsTheSettings() {
+        typealias W = TripAlertWords
+        XCTAssertEqual(W.checking(notificationsDenied: true, backgroundChecks: true, locationAlways: true), .denied)
+        XCTAssertEqual(W.checking(notificationsDenied: false, backgroundChecks: false, locationAlways: true), .whileOpen)
+        XCTAssertEqual(W.checking(notificationsDenied: false, backgroundChecks: true, locationAlways: false), .whileOpen)
+        XCTAssertEqual(W.checking(notificationsDenied: false, backgroundChecks: true, locationAlways: true), .closedToo)
+    }
+
+    func testTheEmptyStateTakesItsNumbersFromTheRules() {
+        let text = TripAlertWords.empty(.notYet)
+        XCTAssertTrue(text.hasPrefix("None yet. Record the same trip from the same stop on \(TripCheck.minimumDays) different days"), text)
+        XCTAssertTrue(text.contains("Weekdays, Saturdays and Sundays count separately."), text)
+        XCTAssertTrue(text.contains("Imported rides"), text)
+        XCTAssertEqual(TripAlertWords.emptyReason(learnTrips: false, trips: []), .learningOff)
+        XCTAssertEqual(TripAlertWords.emptyReason(learnTrips: true, trips: []), .notYet)
+        XCTAssertEqual(TripAlertWords.emptyReason(learnTrips: true, trips: [trip(clock(8), days: 1)]), .notYet)
+        XCTAssertEqual(TripAlertWords.emptyReason(learnTrips: true, trips: [trip(clock(8), days: 2)]), .allStopped)
+    }
+
+    // The empty state's claims about which rides make a trip, checked against TripLearning itself.
+    func testTheEmptyStateIsTrueToTripLearning() {
+        let days = Made.weekdays(before: now, count: 2)
+        func listed(_ rides: [Ride]) -> Int { TripLearning.learn(from: rides, now: now).filter { $0.days >= TripCheck.minimumDays }.count }
+        let wait = TripLearning.clusterGapMinutes
+        let usual = clock(8, 10)
+        func rides(_ minutes: [Int], stop: String = "Colfax & Speer", stopId: String = "S6", route: String = "15",
+                   direction: String = "Eastbound", origin: RideOrigin = .tapped) -> [Ride] {
+            zip(days, minutes).map { day, minute in
+                Made.ride(route: route, at: Denver.date(on: day, minuteOfDay: minute), stop: stop, stopId: stopId,
+                          direction: direction, origin: origin)
+            }
+        }
+        // Two different days, same route, direction and stop, within the gap: a trip.
+        XCTAssertEqual(listed(rides([usual, usual + wait])), 1)
+        // Further apart than that: two trips, each ridden once.
+        XCTAssertEqual(listed(rides([usual, usual + wait + 1])), 0)
+        // A different stop, route or direction on the second day: not the same trip.
+        let moved = [rides([usual, usual])[0], rides([usual, usual], stop: "Colfax & Grant", stopId: "S7")[1]]
+        XCTAssertEqual(listed(moved), 0)
+        let mixed = [rides([usual, usual])[0], rides([usual, usual], route: "20")[1]]
+        XCTAssertEqual(listed(mixed), 0)
+        let turned = [rides([usual, usual])[0], rides([usual, usual], direction: "Westbound")[1]]
+        XCTAssertEqual(listed(turned), 0)
+        // The same day twice is one day.
+        let once = [rides([usual, usual])[0], rides([usual + 5, usual])[0]]
+        XCTAssertEqual(listed(once), 0)
+        // Imported rides do not count, and neither does a ride with no stop or with a guessed route.
+        XCTAssertEqual(listed(rides([usual, usual], origin: .imported)), 0)
+        var noStop = rides([usual, usual])
+        noStop[1].boardingStop = nil
+        XCTAssertEqual(listed(noStop), 0)
+        var guessed = rides([usual, usual])
+        guessed[1].routeGuessed = true
+        XCTAssertEqual(listed(guessed), 0)
+        // A weekday ride and a Saturday ride are different kinds of day.
+        let saturday = Made.ride(at: Made.denver(2026, 12, 26, 8, 10))
+        XCTAssertEqual(listed([rides([usual, usual])[0], saturday]), 0)
+    }
+
+    func testNothingTheListSaysNamesATool() {
+        let item = WatchedTrip(trip: trip(clock(17, 10)), expected: now, window: CheckWindow(start: now, end: now), sending: [], silence: .noStop)
+        var words = [TripAlertWords.header, TripAlertWords.line(for: item, settings: AlertSettings()), TripAlertWords.usual(item.trip)]
+        for reason in [TripAlertWords.Empty.learningOff, .allStopped, .notYet] { words.append(TripAlertWords.empty(reason)) }
+        for checking in [TripAlertWords.Checking.denied, .whileOpen, .closedToo] { words.append(TripAlertWords.footer(delayMinutes: 5, checking: checking)) }
+        for text in words {
+            let lower = text.lowercased()
+            XCTAssertFalse(lower.contains("myride"), text)
+            XCTAssertFalse(lower.contains("web page"), text)
+            XCTAssertFalse(lower.contains("masabi"), text)
+        }
+    }
+}
+
 // When a card ends without the app able to update it: the clock alone, a feed that answers late or not at all, a late
 // vehicle whose time keeps moving, the removal time handed to iOS, and what a relaunch does.
 final class RideEndingTests: XCTestCase {

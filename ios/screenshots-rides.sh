@@ -46,6 +46,9 @@ for mode in light dark; do
   shoot 3-day "$mode" 4 -SampleScreen day
   shoot 4-statistics "$mode" "${SETTLE_SECONDS:-10}" -SampleScreen stats
   shoot 5-alert-settings "$mode" 4 -SampleScreen alerts
+  # The trips the app will check for alerts and when (three made-up trips, then none), the page opened on that list.
+  shoot 5g-trip-alert-list "$mode" 5 -SampleScreen tripalerts
+  shoot 5h-trip-alert-list-empty "$mode" 5 -SampleScreen tripalertsempty
   # Bringing in a ride list: what the file holds before anything is added, and a day of imported rides.
   shoot 5b-import-preview "$mode" 4 -SampleScreen import
   shoot 5c-import-day "$mode" 4 -SampleScreen importday
