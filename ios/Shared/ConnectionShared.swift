@@ -180,6 +180,14 @@ struct ConnectionActivityState: Codable, Hashable {
         if state == .there { shown.wait = max(0, Connection.jsRound(leave - date.timeIntervalSince1970)) }
         return shown
     }
+
+    // The whole minutes "The 24 leaves in N min" says when the card is drawn at `date`; nil when the line is not there (only
+    // "You're there" has it). Plain text: it is as true as the moment it was drawn, so the app sends the card again each time
+    // this number changes (ConnectionCardPlan.worthSending).
+    func waitMinutes(at date: Date) -> Int? {
+        guard state == .there else { return nil }
+        return Int((max(0, Connection.jsRound(leave - date.timeIntervalSince1970)) / 60).rounded(.down))
+    }
 }
 
 // The words and numbers on the card at one moment. Old data is never worded as current.

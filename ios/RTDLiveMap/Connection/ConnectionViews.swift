@@ -210,7 +210,8 @@ private struct ConnectionWatchStage: View {
     private func footButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14).padding(.vertical, 6)
                 .frame(minHeight: 44)
                 .overlay(Capsule().stroke(Color.secondary, lineWidth: 1))
                 .contentShape(Capsule())

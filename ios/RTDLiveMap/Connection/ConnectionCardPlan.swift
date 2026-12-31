@@ -17,16 +17,18 @@ struct ConnectionCardPlan: Equatable {
 
     private(set) var up: String?                  // the pair whose card is on the Lock Screen
     private(set) var last: ConnectionActivityState?
+    private(set) var sentAt: Date?                // when `last` was sent: the moment the card was drawn with it
     var dismissed: String?                        // the rider swiped this pair's card away: not started again
     var finished: String?                         // this pair's card ended because the other bus left
 
     // Where the pair stands now: what to do with the card. `key` is nil when nothing is followed; `state` is nil while there
     // is no answer to give (the card then ages into "Not updated" by its own stale date).
-    mutating func step(key: String?, state: ConnectionActivityState?) -> [ConnectionCardAction] {
+    mutating func step(key: String?, state: ConnectionActivityState?, at now: Date = Date()) -> [ConnectionCardAction] {
         guard let key else {
             let had = up != nil
             up = nil
             last = nil
+            sentAt = nil
             dismissed = nil
             finished = nil
             return had ? [.end] : []
@@ -36,6 +38,7 @@ struct ConnectionCardPlan: Equatable {
             actions.append(.end)
             up = nil
             last = nil
+            sentAt = nil
         }
         if let dismissed, dismissed != key { self.dismissed = nil }
         if let finished, finished != key { self.finished = nil }
@@ -44,10 +47,12 @@ struct ConnectionCardPlan: Equatable {
             if state.state == .left {
                 up = nil
                 last = nil
+                sentAt = nil
                 finished = key
                 actions.append(.endLeft(state))
-            } else if Self.worthSending(last, state) {
+            } else if Self.worthSending(last, state, sentAt: sentAt, at: now) {
                 last = state
+                sentAt = now
                 actions.append(.update(state))
             }
             return actions
@@ -58,6 +63,7 @@ struct ConnectionCardPlan: Equatable {
         }
         up = key
         last = state
+        sentAt = now
         actions.append(.start(state))
         return actions
     }
@@ -67,12 +73,14 @@ struct ConnectionCardPlan: Equatable {
         if let up { dismissed = up }
         up = nil
         last = nil
+        sentAt = nil
     }
 
     // The app ended the card itself for iOS to remove: the pair is still followed, and a card comes back when the app does.
     mutating func handedOff() {
         up = nil
         last = nil
+        sentAt = nil
     }
 
     // The other bus has left and the card was ended for it.
@@ -80,6 +88,7 @@ struct ConnectionCardPlan: Equatable {
         if let up { finished = up }
         up = nil
         last = nil
+        sentAt = nil
     }
 
     // The card could not start: not tried again for this pair.
@@ -87,20 +96,30 @@ struct ConnectionCardPlan: Equatable {
         if let up { dismissed = up }
         up = nil
         last = nil
+        sentAt = nil
     }
 
     // A card found on a relaunch is the one for this pair.
     mutating func adopted(key: String, state: ConnectionActivityState) {
         up = key
         last = state
+        sentAt = nil      // when it was drawn is not known
     }
 
     // A change in the answer is sent at once; the same answer again only when its report is a good deal newer, so the
-    // stale date keeps moving without an update every few seconds.
-    static func worthSending(_ last: ConnectionActivityState?, _ next: ConnectionActivityState) -> Bool {
+    // stale date keeps moving without an update every few seconds. "You're there" also says how many minutes are left before
+    // the other bus goes, in plain text that is only as new as the moment the card was drawn: so it is sent again as soon as
+    // that number is not the one the card shows (`sentAt` is when it was drawn, `now` is when this is asked). With that, the
+    // line is at most as old as the time between two looks at the relay, which is under a minute while the app can run.
+    static func worthSending(_ last: ConnectionActivityState?, _ next: ConnectionActivityState, sentAt: Date? = nil,
+                             at now: Date = Date()) -> Bool {
         guard let last else { return true }
         if last.state != next.state || last.who != next.who || last.arrive != next.arrive || last.leave != next.leave
             || last.notUpdated != next.notUpdated { return true }
+        if next.state == .there {
+            guard let sentAt else { return true }
+            if last.waitMinutes(at: sentAt) != next.waitMinutes(at: now) { return true }
+        }
         guard let before = last.reportedAt, let after = next.reportedAt else { return last.reportedAt != next.reportedAt }
         return after.timeIntervalSince(before) >= pushEvery
     }

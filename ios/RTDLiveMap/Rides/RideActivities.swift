@@ -13,6 +13,23 @@ extension UIColor {
     }
 }
 
+// Which Live Activity may replace which. A vehicle the rider follows by hand replaces the card of a followed connection
+// ("Will I make my connection?"). A card the app starts by itself for a usual trip, or that iOS starts at a set time, has no
+// vehicle: it is not started or scheduled while a connection is followed, and when one turns up anyway it does not end the
+// connection's card.
+enum AutomaticCards {
+    static func mayStart(connectionFollowed: Bool) -> Bool { !connectionFollowed }
+
+    static func maySchedule(connectionFollowed: Bool) -> Bool { !connectionFollowed }
+
+    static func isAutomatic(_ followed: RideActivities.Followed) -> Bool { followed.vehicleId.isEmpty }
+
+    static func replacesConnection(followed: RideActivities.Followed?) -> Bool {
+        guard let followed else { return false }
+        return !isAutomatic(followed)
+    }
+}
+
 // The Live Activity the rider started, if any. One at a time. The app updates it while it can run. When nothing keeps
 // the app running (the phone is locked and background following is off) the app ends the card first, with a removal time
 // for iOS to keep (`handOff`), and starts a new one when the rider comes back (`resumeIfHandedOff`). A card nobody can

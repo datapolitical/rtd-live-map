@@ -1,4 +1,6 @@
 import XCTest
+import SwiftUI
+import UIKit
 @testable import RTDLiveMap
 
 // The Lock Screen card of "Will I make my connection?": when it starts, is replaced and ends, that it says the same words as
@@ -130,6 +132,106 @@ final class ConnectionActivityTests: XCTestCase {
         plan.handedOff()
         let state = coming(made, reported: t0 + 600)
         XCTAssertEqual(plan.step(key: info(made).key, state: state), [.start(state)], "the rider did not stop following")
+    }
+
+    // MARK: "You're there": the minutes the other bus has left are plain text
+
+    private func there(leaving seconds: Double = 400) -> ConnectionNow {
+        ConnectionNow(state: .there, who: nil, arrive: t0 - 20, leave: t0 + seconds, spare: 378, wait: nil)
+    }
+
+    func testYoureThereIsSentAgainWhenTheMinutesItSaysChangeAndNotBefore() {
+        let made = pair(arrive: t0 - 20, leave: t0 + 400)
+        let key = info(made).key
+        func state(reported: Double) -> ConnectionActivityState {
+            ConnectionActivityState(there(), reportedAt: Date(timeIntervalSince1970: reported))
+        }
+        var plan = ConnectionCardPlan()
+        let first = state(reported: t0)
+        XCTAssertEqual(plan.step(key: key, state: first, at: date), [.start(first)])
+        XCTAssertEqual(first.waitMinutes(at: date), 6, "400 seconds: 6 min")
+        XCTAssertEqual(plan.step(key: key, state: state(reported: t0 + 30), at: date.addingTimeInterval(30)), [],
+                       "370 seconds left: still 6 min, and the report is not much newer")
+        XCTAssertEqual(first.waitMinutes(at: date.addingTimeInterval(40)), 6, "360 seconds is still 6 min")
+        let newer = state(reported: t0 + 30)
+        XCTAssertEqual(plan.step(key: key, state: newer, at: date.addingTimeInterval(41)), [.update(newer)],
+                       "359 seconds: the card would now say 5 min, so it is sent although the report is the same")
+        XCTAssertEqual(plan.step(key: key, state: newer, at: date.addingTimeInterval(60)), [], "5 min is what the card says")
+        XCTAssertEqual(plan.step(key: key, state: newer, at: date.addingTimeInterval(101)), [.update(newer)], "299 seconds: 4 min")
+        XCTAssertNil(ConnectionActivityState(ConnectionActivityPolicy.pickedNow(made), reportedAt: date).waitMinutes(at: date),
+                     "only You're there has the line")
+    }
+
+    func testACardWhoseDrawingTimeIsNotKnownIsSentOnceWhenTheRiderIsThere() {
+        let made = pair(arrive: t0 - 20, leave: t0 + 400)
+        let state = ConnectionActivityState(there(), reportedAt: date)
+        XCTAssertTrue(ConnectionCardPlan.worthSending(state, state, sentAt: nil, at: date))
+        XCTAssertFalse(ConnectionCardPlan.worthSending(state, state, sentAt: date, at: date))
+        var plan = ConnectionCardPlan()
+        plan.adopted(key: info(made).key, state: state)
+        XCTAssertEqual(plan.step(key: info(made).key, state: state, at: date), [.update(state)])
+        XCTAssertEqual(plan.step(key: info(made).key, state: state, at: date), [])
+    }
+
+    // The app looks every couple of seconds while it is open and every 30 while the phone is locked. At every moment of the
+    // wait the minutes the card shows (drawn when it was last sent) are never lower than the clock says and never more than
+    // one higher.
+    func testWhileUpdatesArriveTheMinutesAreNeverMoreThanOneTooHigh() {
+        let made = pair(arrive: t0 - 20, leave: t0 + 400)
+        let key = info(made).key
+        for step in [2, 30] {
+            var plan = ConnectionCardPlan()
+            var shownState: ConnectionActivityState?
+            var shownAt = date
+            var sends = 0
+            for second in stride(from: 0, through: 399, by: step) {
+                // The clock moves one second at a time; the app looks every `step` seconds.
+                for tick in second..<min(second + step, 400) {
+                    let clock = date.addingTimeInterval(Double(tick))
+                    if tick == second {
+                        let state = ConnectionActivityState(there(), reportedAt: clock.addingTimeInterval(-3))
+                        for action in plan.step(key: key, state: state, at: clock) {
+                            switch action {
+                            case .start(let sent), .update(let sent):
+                                shownState = sent
+                                shownAt = clock
+                                sends += 1
+                            default:
+                                break
+                            }
+                        }
+                    }
+                    guard let drawn = shownState else { return XCTFail("no card was started") }
+                    let card = ConnectionCardText.make(info: info(made), state: drawn, isStale: false, now: shownAt)
+                    let read = card.sub.split(separator: " ").compactMap { Int($0) }.first ?? 0
+                    let truth = Int(max(0, 400 - Double(tick)) / 60)
+                    XCTAssertGreaterThanOrEqual(read, truth, "every \(step) s, second \(tick)")
+                    XCTAssertLessThanOrEqual(read - truth, 1, "every \(step) s, second \(tick): the card says \(card.sub)")
+                }
+            }
+            XCTAssertLessThan(sends, 40, "an update at each minute and now and then, not at every look")
+        }
+    }
+
+    func testTheLeavesInLineIsGoneWhenTheCardSaysNotUpdated() {
+        let made = pair(arrive: t0 - 20, leave: t0 + 400)
+        let fresh = ConnectionActivityState(there(), reportedAt: date.addingTimeInterval(-5))
+        let live = ConnectionCardText.make(info: info(made), state: fresh, isStale: false, now: date)
+        XCTAssertEqual(live.word, "You're there")
+        XCTAssertEqual(live.sub, "The 24 leaves in 6 min")
+        let old = ConnectionActivityState(there(), reportedAt: date.addingTimeInterval(-121))
+        let cards = [
+            ("the system marked it old", ConnectionCardText.make(info: info(made), state: fresh, isStale: true, now: date)),
+            ("the report is over two minutes old", ConnectionCardText.make(info: info(made), state: old, isStale: false, now: date)),
+            ("the app ended it", ConnectionCardText.make(info: info(made), state: ConnectionActivityPolicy.handedOff(fresh), isStale: false, now: date))
+        ]
+        for (why, card) in cards {
+            XCTAssertEqual(card.word, "Not updated", why)
+            XCTAssertTrue(card.sub.hasPrefix("As of "), why)
+            XCTAssertFalse(card.spoken.contains("leaves in"), "\(why): \(card.spoken)")
+            XCTAssertFalse(card.sub.contains(" min"), why)
+            XCTAssertFalse(card.current, why)
+        }
     }
 
     // MARK: The state to show
@@ -442,5 +544,92 @@ final class ConnectionActivityTests: XCTestCase {
         XCTAssertEqual(cards.vehicle, 1)
         cards.note?("Live Activities are turned off for this app. You can turn them on in Settings.")
         XCTAssertEqual(connection.cardNote, "Live Activities are turned off for this app. You can turn them on in Settings.")
+    }
+}
+
+// Which card may replace which: only a vehicle the rider follows by hand replaces the connection's card. A card the app starts
+// for a usual trip, or that iOS starts at a set time, never does, and none is started or scheduled while a connection is followed.
+@MainActor
+final class AutomaticCardTests: XCTestCase {
+    private func followed(vehicle: String) -> RideActivities.Followed {
+        RideActivities.Followed(kind: vehicle.isEmpty ? .departure : .vehicle, vehicleId: vehicle, tripId: "T-1",
+                                stopSequence: nil, place: vehicle.isEmpty ? "stop-7" : nil, routeLabel: "15", destination: "Union Station")
+    }
+
+    func testNoCardIsStartedOrScheduledByTheAppWhileAConnectionIsFollowed() {
+        XCTAssertFalse(AutomaticCards.mayStart(connectionFollowed: true))
+        XCTAssertFalse(AutomaticCards.maySchedule(connectionFollowed: true))
+        XCTAssertTrue(AutomaticCards.mayStart(connectionFollowed: false))
+        XCTAssertTrue(AutomaticCards.maySchedule(connectionFollowed: false))
+    }
+
+    func testOnlyAVehicleTheRiderFollowsByHandReplacesTheConnectionCard() {
+        XCTAssertTrue(AutomaticCards.replacesConnection(followed: followed(vehicle: "bus-42")), "the rider's own choice")
+        XCTAssertFalse(AutomaticCards.replacesConnection(followed: followed(vehicle: "")),
+                       "a usual trip's card, or one iOS started at a set time, has no vehicle")
+        XCTAssertFalse(AutomaticCards.replacesConnection(followed: nil))
+        XCTAssertTrue(AutomaticCards.isAutomatic(followed(vehicle: "")))
+        XCTAssertFalse(AutomaticCards.isAutomatic(followed(vehicle: "bus-42")))
+    }
+}
+
+// A button wider than the card must wrap, not make the whole card wider than the screen (the largest text size).
+@MainActor
+final class ConnectionLayoutTests: XCTestCase {
+    private final class Seen {
+        var size = CGSize.zero
+    }
+
+    // Asks its one child how big it is when offered a phone's width.
+    private struct Probe: Layout {
+        let seen: Seen
+        let width: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let view = subviews.first else { return .zero }
+            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            seen.size = size
+            return CGSize(width: width, height: max(size.height, 1))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        }
+    }
+
+    private func measure<Content: View>(width: CGFloat, @ViewBuilder _ content: () -> Content) -> CGSize {
+        let seen = Seen()
+        let host = UIHostingController(rootView: Probe(seen: seen, width: width) { content() })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        host.view.layoutIfNeeded()
+        window.isHidden = true
+        return seen.size
+    }
+
+    func testAButtonWiderThanTheRowWrapsInsteadOfWideningTheCard() {
+        let long = measure(width: 300) {
+            FlowLayout(spacing: 8) {
+                Text("Next 20: 1:20 AM").font(.system(size: 60, weight: .semibold)).padding(.horizontal, 14)
+                Text("Change").font(.system(size: 60, weight: .semibold)).padding(.horizontal, 14)
+            }
+        }
+        XCTAssertLessThanOrEqual(long.width, 300.5, "never wider than the width it was offered, here \(long.width)")
+        XCTAssertGreaterThan(long.height, 140, "the long label is on more than one line, here \(long.height)")
+    }
+
+    func testShortButtonsKeepTheirOwnWidthAndShareARow() {
+        let short = measure(width: 300) {
+            FlowLayout(spacing: 8) {
+                Text("Show both").font(.subheadline).padding(.horizontal, 14)
+                Text("Change").font(.subheadline).padding(.horizontal, 14)
+            }
+        }
+        XCTAssertLessThan(short.width, 250, "not stretched to the row, here \(short.width)")
+        XCTAssertLessThan(short.height, 40, "both on one line, here \(short.height)")
     }
 }

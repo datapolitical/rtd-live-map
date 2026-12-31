@@ -250,11 +250,13 @@ struct MapScreen: View {
             if cards {
                 connection.useCards(ConnectionActivities(location: rides.location, diagnostics: rides.diagnostics,
                                                          vehicleCardUp: { rides.activities.followed != nil },
+                                                         handCardUp: { AutomaticCards.replacesConnection(followed: rides.activities.followed) },
                                                          endVehicleCard: { rides.stopFollowing() }))
             }
+            rides.connectionFollowed = { connection.pair != nil }
             connection.attach(live: model, browse: browse)
         }
-        .onReceive(rides.activities.$followed) { if $0 != nil { connection.vehicleCardStarted() } }
+        .onReceive(rides.activities.$followed) { if AutomaticCards.replacesConnection(followed: $0) { connection.vehicleCardStarted() } }
         .onOpenURL { url in if let target = ConnectionLink.parse(url) { connection.opened(mine: target.mine, theirs: target.theirs) } }
         .onChange(of: locator.command?.token) { _, _ in
             if let point = locator.command { command = point }

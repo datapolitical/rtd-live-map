@@ -25,7 +25,8 @@ protocol ConnectionCards: AnyObject {
 // left. One card at a time: starting this one ends a followed vehicle's card, and following a vehicle ends this one (the
 // pair is still followed in the app). If the rider swipes the card away it is not started again for that pair. What the
 // card should do at each moment is ConnectionCardPlan; the words on it are ConnectionCardText, the same ones the app's
-// own card uses.
+// own card uses. A card the app starts by itself for a usual trip, or that iOS starts at a set time, does not end this one:
+// only a vehicle the rider follows by hand does (AutomaticCards).
 @MainActor
 final class ConnectionActivities: ConnectionCards {
     private var plan = ConnectionCardPlan()
@@ -40,8 +41,10 @@ final class ConnectionActivities: ConnectionCards {
     private var lastInfo: ConnectionInfo?
     private(set) var pair: ConnectionPair?
     private(set) var lastState: ConnectionActivityState?
+    private var lastSentAt: Date?             // when `lastState` was sent, so the minutes in "You're there" can be kept true
     private let defaults: UserDefaults
     private let vehicleCardUp: () -> Bool
+    private let handCardUp: () -> Bool
     private let endVehicleCard: () -> Void
     private let allowed: () -> Bool
     private var background: ConnectionBackground?
@@ -50,11 +53,14 @@ final class ConnectionActivities: ConnectionCards {
     var hasCard: Bool { plan.up != nil }
     var enabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
+    // `vehicleCardUp`: any followed card is up (starting this one ends it). `handCardUp`: one the rider started by hand is up,
+    // which is the only kind that replaces this card (the same as `vehicleCardUp` when not given).
     init(location: RiderLocation, diagnostics: Diagnostics, defaults: UserDefaults = .standard,
-         vehicleCardUp: @escaping () -> Bool, endVehicleCard: @escaping () -> Void) {
+         vehicleCardUp: @escaping () -> Bool, handCardUp: (() -> Bool)? = nil, endVehicleCard: @escaping () -> Void) {
         self.defaults = defaults
         self.memory = ConnectionCardMemory.load(defaults)
         self.vehicleCardUp = vehicleCardUp
+        self.handCardUp = handCardUp ?? vehicleCardUp
         self.endVehicleCard = endVehicleCard
         self.allowed = { location.allowed }
         self.background = ConnectionBackground(cards: self, location: location, diagnostics: diagnostics)
@@ -120,6 +126,7 @@ final class ConnectionActivities: ConnectionCards {
         case .update(let state):
             guard let activity else { return }
             lastState = state
+            lastSentAt = Date()
             Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
         case .end:
             endNow()
@@ -140,6 +147,7 @@ final class ConnectionActivities: ConnectionCards {
                                             content: ActivityContent(state: state, staleDate: state.staleDate), pushType: nil)
             track(made)
             lastState = state
+            lastSentAt = Date()
             memory.handoffKey = nil
             memory.handoffRemoval = nil
         } catch {
@@ -194,8 +202,10 @@ final class ConnectionActivities: ConnectionCards {
     // A fresh answer found while the phone is locked.
     func pushFromBackground(pair next: ConnectionPair, state: ConnectionActivityState) {
         pair = next
-        guard let activity, ConnectionCardPlan.worthSending(lastState, state) else { return }
+        let now = Date()
+        guard let activity, ConnectionCardPlan.worthSending(lastState, state, sentAt: lastSentAt, at: now) else { return }
         lastState = state
+        lastSentAt = now
         Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
     }
 
@@ -240,12 +250,13 @@ final class ConnectionActivities: ConnectionCards {
         let found = all.map {
             ConnectionFound(id: $0.id, key: $0.attributes.info.key, live: $0.activityState == .active || $0.activityState == .stale)
         }
-        let decision = ConnectionActivityPolicy.adopt(key: key, found: found, vehicleCardUp: vehicleCardUp(), memory: memory, now: Date())
+        let decision = ConnectionActivityPolicy.adopt(key: key, found: found, vehicleCardUp: handCardUp(), memory: memory, now: Date())
         if decision.dismiss, let key { plan.dismissed = key }
         for card in all {
             if card.id == decision.keep, let key {
                 track(card)
                 lastState = card.content.state
+                lastSentAt = nil
                 plan.adopted(key: key, state: card.content.state)
             } else if decision.end.contains(card.id) {
                 Task { await card.end(nil, dismissalPolicy: .immediate) }

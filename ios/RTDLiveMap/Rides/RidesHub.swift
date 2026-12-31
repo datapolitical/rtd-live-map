@@ -58,6 +58,9 @@ final class RidesHub: ObservableObject {
 
     let store: RideStore
     let activities = RideActivities()
+    // Whether a "Will I make my connection?" pair is being followed (set where both exist: RTDLiveMapApp). While it is, no
+    // card is started or scheduled by the app for a usual trip (AutomaticCards).
+    var connectionFollowed: () -> Bool = { false }
     let location = RiderLocation()
     let diagnostics = Diagnostics()
     lazy var background = BackgroundFollow(activities: activities, location: location, diagnostics: diagnostics)
@@ -624,7 +627,8 @@ final class RidesHub: ObservableObject {
                 if followed.vehicleId.isEmpty, followed.place == match.trip.stopKey { activities.push(state) }
                 continue
             }
-            guard predicted.timeIntervalSince(now) <= 30 * 60, !activities.endedTripIds.contains(match.departure.tripId) else { continue }
+            guard predicted.timeIntervalSince(now) <= 30 * 60, !activities.endedTripIds.contains(match.departure.tripId),
+                  AutomaticCards.mayStart(connectionFollowed: connectionFollowed()) else { continue }
             activities.start(Self.attributes(for: match.trip, tripId: match.departure.tripId, scheduled: false), state: state)
             break
         }
@@ -641,7 +645,8 @@ final class RidesHub: ObservableObject {
     // iOS 26 can start an activity at a set time. Asked for while the app is open, once per usual trip a day.
     private func scheduleAutomatic() {
         #if compiler(>=6.2)
-        guard settings.automaticActivities, store.isReady, activities.enabled else { return }
+        guard settings.automaticActivities, store.isReady, activities.enabled,
+              AutomaticCards.maySchedule(connectionFollowed: connectionFollowed()) else { return }
         if #available(iOS 26.0, *) {
             let now = Date()
             let service = ServiceCalendar().serviceDay(on: now)

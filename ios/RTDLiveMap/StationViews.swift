@@ -229,37 +229,48 @@ private struct GridHeightKey: PreferenceKey {
 }
 
 // Left to right, onto a new line when the next one does not fit. Unlike a lazy grid it reports the height it needs, so a
-// box around a short list is only as tall as its rows.
+// box around a short list is only as tall as its rows. One that is wider than the whole row (a long label at a large text
+// size) is given the row's width instead of its own, so its text wraps and the layout is never wider than it was offered.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
     var rowSpacing: CGFloat?        // between lines; the same as spacing when not given
+
+    private struct Placed {
+        var origin: CGPoint
+        var proposal: ProposedViewSize
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         place(subviews, width: proposal.width ?? .infinity).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let origins = place(subviews, width: bounds.width).origins
-        for (index, origin) in origins.enumerated() {
-            subviews[index].place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+        let placed = place(subviews, width: bounds.width).placed
+        for (index, item) in placed.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + item.origin.x, y: bounds.minY + item.origin.y), proposal: item.proposal)
         }
     }
 
-    private func place(_ subviews: Subviews, width: CGFloat) -> (origins: [CGPoint], size: CGSize) {
-        var origins: [CGPoint] = []
+    private func place(_ subviews: Subviews, width: CGFloat) -> (placed: [Placed], size: CGSize) {
+        var placed: [Placed] = []
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            var proposal = ProposedViewSize.unspecified
+            var size = view.sizeThatFits(proposal)
+            if width.isFinite, size.width > width {
+                proposal = ProposedViewSize(width: width, height: nil)
+                size = view.sizeThatFits(proposal)
+            }
             if x > 0, x + size.width > width {
                 x = 0
                 y += rowHeight + (rowSpacing ?? spacing)
                 rowHeight = 0
             }
-            origins.append(CGPoint(x: x, y: y))
+            placed.append(Placed(origin: CGPoint(x: x, y: y), proposal: proposal))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
             widest = max(widest, x - spacing)
         }
-        return (origins, CGSize(width: widest, height: y + rowHeight))
+        return (placed, CGSize(width: widest, height: y + rowHeight))
     }
 }
