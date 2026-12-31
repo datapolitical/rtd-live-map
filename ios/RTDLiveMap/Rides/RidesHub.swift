@@ -591,6 +591,11 @@ final class RidesHub: ObservableObject {
         return plan
     }
 
+    // The trips the checks will look at, and when, for the settings page: worked out from the same plan the checks run on.
+    func watchedTrips(now: Date = Date()) -> [WatchedTrip] {
+        TripCheck.watched(currentPlan(), now: now)
+    }
+
     private var wantsPlan: Bool { settings.notifications || settings.automaticActivities || settings.backgroundChecks }
 
     private func updatePlanFile() {

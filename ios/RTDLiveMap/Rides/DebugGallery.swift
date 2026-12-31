@@ -72,6 +72,65 @@ extension SampleRides {
     }
 }
 
+extension SampleRides {
+    static let louisiana = stop("Louisiana & Pearl Station", "S120", 39.6932, -104.9809)
+
+    // Three usual trips that need no clock to read: a weekday evening bus, a Saturday morning bus and an early weekday train,
+    // each ridden on three different days at the same minute. The early one has part of its checking time in quiet hours.
+    static func tripAlertRides(now: Date) -> [Ride] {
+        var rides = [Ride]()
+        let calendar = ServiceCalendar()
+        func days(_ service: ServiceDay) -> [Date] {
+            var found = [Date]()
+            var back = 1
+            while found.count < 3 && back < 60 {
+                let day = Denver.addDays(now, -back)
+                back += 1
+                if calendar.serviceDay(on: day) == service { found.append(day) }
+            }
+            return found
+        }
+        for (index, day) in days(.weekday).enumerated() {
+            rides.append(ride(Denver.date(on: day, minuteOfDay: 17 * 60 + 10), "15", "15", "62\(10 + index)",
+                              "Eastbound", "East Colfax", broadwayColfax))
+            rides.append(ride(Denver.date(on: day, minuteOfDay: 6 * 60 + 30), "A", "A", "41\(10 + index)",
+                              "Westbound", "Union Station", louisiana))
+        }
+        for (index, day) in days(.saturday).enumerated() {
+            rides.append(ride(Denver.date(on: day, minuteOfDay: 9 * 60 + 40), "0", "0", "63\(10 + index)",
+                              "Southbound", "Broadway Station", broadway))
+        }
+        return rides
+    }
+}
+
+extension RidesHub {
+    // A hub with alerts on whose usual trips are the three above, or none at all. The rides are added after the hub exists,
+    // so it learns them the way it does when a rider records one.
+    static func sampleTripAlerts(empty: Bool) -> RidesHub {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "rides-sample-trip-alerts\(empty ? "-empty" : "")", directoryHint: .isDirectory)
+        let store = RideStore(disk: RideDisk(folder: folder))
+        var settings = AlertSettings()
+        settings.keepRides = true
+        settings.learnTrips = true
+        settings.notifications = true
+        let hub = RidesHub(store: store, settings: settings, observer: { _, _ in nil })
+        store.seedForSamples(empty ? [] : SampleRides.tripAlertRides(now: Date()))
+        return hub
+    }
+}
+
+// The Trip suggestions and alerts page opened on the list of trips the app will check: three made-up trips, or none.
+struct TripAlertsGallery: View {
+    @StateObject private var hub: RidesHub
+
+    init(empty: Bool) { _hub = StateObject(wrappedValue: RidesHub.sampleTripAlerts(empty: empty)) }
+
+    var body: some View {
+        NavigationStack { RidesSettingsScreen(hub: hub, scrollTo: RidesSettingsScreen.afterTripAlerts) }
+    }
+}
+
 extension RidesHub {
     static func sample() -> RidesHub {
         let folder = FileManager.default.temporaryDirectory.appending(path: "rides-sample", directoryHint: .isDirectory)
@@ -85,7 +144,7 @@ extension RidesHub {
     }
 }
 
-// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|calendar|day|stats|alerts|import|importday|importsettings|importformat`.
+// Screens that are hard to reach in a screenshot run: `-SampleScreen liveactivity|liveactivity2|liveactivity3|liveactivity4|calendar|day|stats|alerts|tripalerts|tripalertsempty|import|importday|importsettings|importformat`.
 struct RidesGallery: View {
     static var requested: String? { UserDefaults.standard.string(forKey: "SampleScreen") }
 
@@ -102,6 +161,8 @@ struct RidesGallery: View {
         case "day": NavigationStack { DayScreen(hub: hub, key: Denver.key(Denver.addDays(Date(), -2))) }
         case "stats": NavigationStack { StatsScreen(hub: hub) }
         case "alerts": NavigationStack { RidesSettingsScreen(hub: hub) }
+        case "tripalerts": TripAlertsGallery(empty: false)
+        case "tripalertsempty": TripAlertsGallery(empty: true)
         case "import": ImportGallery(page: .preview)
         case "importday": ImportGallery(page: .day)
         case "importsettings": ImportGallery(page: .settings)
