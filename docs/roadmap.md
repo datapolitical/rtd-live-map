@@ -1,6 +1,6 @@
 # Roadmap
 
-What is being worked on, what comes next, and what was decided against. Updated 2026-12-24.
+What is being worked on, what comes next, and what was decided against. Updated 2026-12-30.
 [parity.md](parity.md) lists every feature the map has today.
 
 ## Added in December 2026
@@ -25,6 +25,8 @@ costs nothing to look at for somebody who does not use it.
 
 ## In the relay (rtd-system-map)
 
+- **How right RTD's predictions are.** A table, kept on Cloudflare, of what RTD predicted for a stop and when the bus really got there. With it
+  "Will I make my connection?" can say how likely it is; until then it says the minutes to spare and what that usually means.
 - **Trip numbers with no route.** Some vehicles report a trip that RTD answers nothing about. The map says so on their cards (#43).
 
 Merging a change there does not put it live. The relay is deployed by hand, from mini: see "Deploy the Live relay" in that

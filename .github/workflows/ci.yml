@@ -420,6 +420,29 @@ jobs:
           name: find-stop-results
           path: find-stop-results/
 
+  # "Will I make my connection?": both buses picked, followed, late, missed, reached, and kept over a reload.
+  connection:
+    timeout-minutes: 12
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 # as in the webkit job
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.66.1
+      - run: node scripts/connection-check.mjs connection-results
+        env:
+          PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: connection-results
+          path: connection-results/
+
   # A saved page naming an old tile set (what a returning phone holds after a tile rebuild) must still draw tiles.
   stale-tiles:
     timeout-minutes: 15

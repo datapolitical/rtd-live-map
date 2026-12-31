@@ -138,6 +138,11 @@
       <button type="button" class="vehicle-card-close" id="stop-card-close" aria-label="Close">&times;</button>
     </div>
 
+    <div class="departure-card stop-card" id="connect-card" role="group" aria-label="Your connection" hidden>
+      <div class="stop-card-body"></div>
+      <button type="button" class="vehicle-card-close" id="connect-card-close" aria-label="Close">&times;</button>
+    </div>
+
     <div class="vehicle-card" id="vehicle-card" hidden>
       <button type="button" class="vehicle-card-close" id="vehicle-card-close" aria-label="Close">&times;</button>
       <button type="button" class="vehicle-card-bar" id="vehicle-card-bar" aria-expanded="false" aria-controls="vehicle-card-body">
@@ -146,6 +151,9 @@
       </button>
       <div class="vehicle-card-photo" id="vehicle-card-photo" hidden>
         <button type="button" class="stop-photo-button" id="stop-photo-open">Show me the stop</button>
+      </div>
+      <div class="vehicle-card-connect" id="vehicle-card-connect" hidden>
+        <button type="button" class="stop-photo-button" id="connect-open">Will I make my connection?</button>
       </div>
       <div class="vehicle-card-body" id="vehicle-card-body"></div>
     </div>
