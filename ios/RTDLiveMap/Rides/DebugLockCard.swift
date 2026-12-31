@@ -30,11 +30,9 @@ enum LockCardScenario {
         case "short":
             return (attributes("20", to: "Union Station"), live(590))
         case "later":
-            // Twenty minutes to go: the screen-off check stays under the card for about eleven, and never reaches "now".
-            return (attributes("20", to: "Union Station"), live(1200))
-        case "candidates":
-            // The ways of counting the minutes down, side by side on one card (RideTimerCandidates, Debug only).
-            return (attributes(RideTimerCandidates.marker, to: "Timer test"), live(1200))
+            // Sixteen minutes to go: the screen-off check stays under the card for about ten, so its last looks are at about
+            // seven minutes (where the first bad readings were seen), and it never reaches "now".
+            return (attributes("20", to: "Union Station"), live(960))
         case "long":
             return (attributes("20", to: longName),
                     live(590, stop: RideWords.shorten("Northwest Something Parkway & Extraordinarily Long Boulevard Station",

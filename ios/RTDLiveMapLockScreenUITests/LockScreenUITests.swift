@@ -125,9 +125,9 @@ final class LockScreenUITests: XCTestCase {
         return app
     }
 
-    // True while the card (the real one, or the timer candidates) is on the Lock Screen.
+    // True while the ride card is on the Lock Screen.
     private func cardIsUp() -> Bool {
-        let pattern = ".*(Union Station|[0-9]+ min|timerInterval).*"
+        let pattern = ".*(Union Station|[0-9]+ min).*"
         return springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch.exists
     }
 
@@ -141,7 +141,7 @@ final class LockScreenUITests: XCTestCase {
             for child in item.children { walk(child) }
         }
         walk(tree)
-        let pattern = "[0-9]+ min|[0-9]:[0-9][0-9]|Union Station|from now|long ago|short words|timerInterval|timer style"
+        let pattern = "[0-9]+ min|[0-9]:[0-9][0-9]|Union Station"
         return labels.filter { $0.range(of: pattern, options: .regularExpression) != nil }.joined(separator: " | ")
     }
 
@@ -214,7 +214,7 @@ final class LockScreenUITests: XCTestCase {
     // the minutes the clock says were left when each picture was taken; ios/lock-screen-check.py reads the minutes from
     // the picture and compares. Nothing updates the card between the looks, except in the last one, which comes after the
     // app sent an update (what it does whenever RTD sends a new answer).
-    private let minutesScenario = "candidates"
+    private let minutesScenario = "later"
 
     private func look(_ name: String) {
         sleep(1)

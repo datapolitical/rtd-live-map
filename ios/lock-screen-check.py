@@ -87,7 +87,7 @@ if mode in ("cards", "all"):
 # about a second after waking and another a few seconds later. For each picture steps.log says how many seconds the clock
 # had left (the app's own due time minus the time of the picture). The minutes are read from the PICTURE (what a person
 # sees); the accessibility tree's words are printed beside them and are not what is judged. Rounded down, within one
-# minute is right.
+# minute is right: more than one off fails.
 real_card = False
 shots = []          # (picture, seconds left)
 words_seen = {}
@@ -102,50 +102,18 @@ if mode in ("minutes", "all") and os.path.exists(steps):
             words_seen[found.group(1)] = found.group(2)
 
 
-def line_row(entry):
-    return entry["y"] + entry["h"] / 2
-
-
-def row_time(lines, label_pattern):
-    """The time written on the row whose label matches: the text to the right of it on the same line of the picture, or
-    the end of the label's own line when the reader joined them. None when the row is not found."""
-    for entry in lines:
-        if not re.search(label_pattern, entry["text"], re.I):
-            continue
-        same = [other for other in lines if other is not entry and abs(line_row(other) - line_row(entry)) < 0.012
-                and other["x"] > entry["x"]]
-        if same:
-            return " ".join(other["text"] for other in sorted(same, key=lambda other: other["x"]))
-        joined = re.search(r"(\d+\s*m\w*|\d+:\d\d)\s*$", entry["text"])
-        if joined:
-            return joined.group(1)
-    return None
-
-
 def minutes_in(text):
     found = re.match(r"\s*(\d{1,3})\s*m", text or "", re.I)
     return int(found.group(1)) if found else None
 
 
-def seconds_in(text):
-    found = re.match(r"\s*(\d{1,3}):(\d\d)\b", text or "")
-    return int(found.group(1)) * 60 + int(found.group(2)) if found else None
-
-
 def big_minutes(lines):
-    """The real card's big text: the right-hand line that starts with a number of minutes."""
+    """The card's big text: the right-hand line that starts with a number of minutes ("16 min")."""
     options = [entry for entry in lines if entry["x"] > 0.45 and minutes_in(entry["text"]) is not None
                and not re.search(r"late|early|ago", entry["text"], re.I)]
     return options[0]["text"] if options else None
 
 
-CANDIDATES = [("A", r"from\s*now", "A: from now (today's code)"),
-              ("B", r"long\s*ago", "B: from long ago"),
-              ("Bs", r"short\s*words", "B with the short words"),
-              ("C", r"interval", "C: timerInterval"),
-              ("D", r"timer\s*style", "D: timer style"),
-              ("E", r"drawn", "E: drawn / due")]
-table = []
 for picture, left in shots:
     lines = words(picture)
     if lines is None:
@@ -153,43 +121,23 @@ for picture, left in shots:
         continue
     true_minutes = int(max(left, 0) // 60)
     page_lines = pages[picture + ".png"]["lines"]
-    rows = {key: row_time(page_lines, pattern) for key, pattern, _ in CANDIDATES}
-    on_screen = " | ".join(lines)
-    if any(rows.values()):
-        table.append((picture, left, rows))
+    text = big_minutes(page_lines)
+    if has(lines, r"union station"):
+        real_card = True
+    shown = minutes_in(text)
+    clock = next((entry["text"] for entry in page_lines if re.fullmatch(r"\d{1,2}:\d\d", entry["text"].strip()) and entry["y"] < 0.4), "?")
+    name = f"minutes at {picture} ({left:.0f} s left, {true_minutes} true)"
+    if shown is None:
+        verdict(False, name, "no minutes could be read from the picture: " + " | ".join(lines))
     else:
-        text = big_minutes(page_lines)
-        if has(lines, r"union station"):
-            real_card = True
-        shown = minutes_in(text)
-        name = f"minutes at {picture} ({left:.0f} s left, {true_minutes} true)"
-        if shown is None:
-            verdict(False, name, "no minutes could be read from the picture: " + on_screen)
-        else:
-            verdict(abs(shown - true_minutes) <= 1, name, f"the card shows {shown}, the clock says {true_minutes}")
-            note(f"{picture}: shown {shown}, true {true_minutes}; accessibility words: {words_seen.get(picture.rsplit('-', 1)[0], '?')}")
-
-if table:
-    note("candidates, read from the pictures (true = seconds left by the clock, minutes rounded down)")
-    for picture, left, rows in table:
-        cells = []
-        for key, _, label in CANDIDATES:
-            text = rows[key]
-            if key == "E":
-                cells.append(f"E={text!r}")
-            elif key in ("C", "D"):
-                seconds = seconds_in(text)
-                cells.append(f"{key}={text!r}" + ("" if seconds is None else f" ({seconds - left:+.0f} s)"))
-            else:
-                shown = minutes_in(text)
-                cells.append(f"{key}={text!r}" + ("" if shown is None else f" ({shown - int(max(left, 0) // 60):+d})"))
-        clock = next((entry["text"] for entry in pages[picture + ".png"]["lines"] if re.fullmatch(r"\d{1,2}:\d\d", entry["text"].strip())
-                      and entry["y"] < 0.4), "?")
-        note(f"{picture}: true {left:.0f} s = {int(max(left, 0) // 60)} min (Lock Screen clock {clock}); " + "; ".join(cells))
-        note(f"   accessibility words: {words_seen.get(picture.rsplit('-', 1)[0], '?')}")
-    verdict(True, "candidate rows were read from the pictures")
-elif mode in ("minutes", "all") and not shots:
-    verdict(False, "screen-off pictures", "steps.log has no pictures with a clock reading")
+        verdict(abs(shown - true_minutes) <= 1, name, f"the card shows {shown}, the clock says {true_minutes}")
+        note(f"{picture}: shown {text!r}, true {left:.0f} s = {true_minutes} min (Lock Screen clock {clock}); "
+             f"accessibility words: {words_seen.get(picture.rsplit('-', 1)[0], '?')}")
+if mode in ("minutes", "all"):
+    if not shots:
+        verdict(False, "screen-off pictures", "steps.log has no pictures with a clock reading")
+    elif not real_card:
+        verdict(False, "screen-off pictures show the card", "no picture shows the ride card (Union Station)")
 
 
 # ---- the activity archive the system keeps ----------------------------------------------------------------------------

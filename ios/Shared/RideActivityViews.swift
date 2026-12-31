@@ -38,15 +38,15 @@ struct RideBadgeSmall: View {
     }
 }
 
-// The big number: whole minutes in words ("8 minutes", "now"), never m:ss. From iOS 18 the system keeps the minutes ticking
+// The big number: whole minutes in words ("8 min", "now"), never m:ss. From iOS 18 the system keeps the minutes ticking
 // down by itself between updates (SystemFormatStyle.Timer at minute precision); before that the app pushes an update each
 // time the minute changes. Words ("Scheduled", "Last known", "Canceled", "Arrived") are plain text.
 //
 // The card's width must never come from the ticking text. iOS measures a Live Activity in another process, where a Text
 // that ticks by itself has no width that can be laid out, and a row that is fixed to the width of its contents (fixedSize)
 // turns that into a size that is not a number: the whole card is then drawn blank. So the ticking text is laid over plain
-// text that sets the width (the same words as they read now; the count only falls, so it never gets wider), and the
-// ticking text takes whatever size it is given.
+// text that sets the width ("88 min": wider than any count a ride shows), and the ticking text takes whatever size it is
+// given.
 struct RideBigText: View {
     let text: RideCardText
     var font: Font = .title2.weight(.bold)
@@ -66,95 +66,38 @@ struct RideBigText: View {
 }
 
 // Whole minutes left until `target`, counting down on their own.
+//
+// The range the timer counts down in starts at Date.distantPast, never at the moment the view is drawn. A range that
+// starts "now" is a new range each time iOS draws the card again (a locked iPhone wakes, an update arrives), and the
+// system has to work out how far along it is; a range that never moves has one answer at any moment: the time left until
+// `target`, rounded down. ios/lock-screen.sh turns the screen off for 45 and 150 seconds at a time, wakes it and compares
+// the minutes in the picture with the clock; this is the form it checks.
+//
+// The short words ("9 min") come from .sizeDependent, which gives the short form when the box is as narrow as the short
+// form needs: the plain text under the live text is as wide as "88 min", and no wider.
 @available(iOS 18.0, *)
 struct RideTickingMinutes: View {
     let target: Date
-    var fixedStart: Date? = nil     // experiment (B): a start that never moves, instead of the moment the view is drawn
-    var short = false               // experiment: the system's short words, in a box as wide as "88 min"
 
-    // The system's minute timer. Its range starts at `start`: it counts down the time left and reads "0 minutes" at the end.
-    static func style(to target: Date, from start: Date) -> SystemFormatStyle.Timer {
-        SystemFormatStyle.Timer(countingDownIn: Swift.min(start, target)..<target, showsHours: false, maxFieldCount: 1,
+    static func style(to target: Date) -> SystemFormatStyle.Timer {
+        SystemFormatStyle.Timer(countingDownIn: Swift.min(Date.distantPast, target)..<target, showsHours: false, maxFieldCount: 1,
                                 maxPrecision: .seconds(60))
     }
 
     var body: some View {
-        let now = Date()
-        let style = Self.style(to: target, from: fixedStart ?? now)
-        // Plain text that is as wide as the live text can get: how it reads now, and how it reads at zero ("1 minute"
-        // gains a letter when it becomes "0 minutes").
-        ZStack(alignment: .trailing) {
-            if short {
-                Text("88 min")
-            } else {
-                Text(style.format(now))
-                Text(style.format(target))
+        Text("88 min")
+            .fixedSize(horizontal: true, vertical: false)
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay(alignment: .trailing) {
+                Text(.currentDate, format: Self.style(to: target))
+                    .textVariant(.sizeDependent)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .hidden()
-        .accessibilityHidden(true)
-        .overlay(alignment: .trailing) { live(style) }
-    }
-
-    @ViewBuilder
-    private func live(_ style: SystemFormatStyle.Timer) -> some View {
-        if short {
-            Text(.currentDate, format: style)
-                .textVariant(.sizeDependent)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(1)
-        } else {
-            Text(.currentDate, format: style)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-        }
     }
 }
-
-#if DEBUG
-// Debug only. Ways of counting the minutes down, drawn together on one Live Activity so ios/lock-screen.sh can turn the
-// screen off, wake the Lock Screen and compare each with the clock (ios/lock-screen-check.py reads the rows by their words).
-// Started by the scenario "candidates" in RTDLiveMap/Rides/DebugLockCard.swift; the shipping card never draws this.
-struct RideTimerCandidates: View {
-    static let marker = "TIMERS"
-    let target: Date
-
-    private func row<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 8) {
-            Text(label).foregroundStyle(.secondary).lineLimit(1)
-            Spacer(minLength: 8)
-            content()
-        }
-    }
-
-    var body: some View {
-        let now = Date()
-        VStack(alignment: .leading, spacing: 3) {
-            if #available(iOS 18.0, *) {
-                row("A  from now") { RideTickingMinutes(target: target) }
-                row("B  from long ago") { RideTickingMinutes(target: target, fixedStart: Date.distantPast) }
-                row("B  short words") { RideTickingMinutes(target: target, fixedStart: Date.distantPast, short: true) }
-            }
-            row("C  timerInterval") {
-                Text(timerInterval: Swift.min(now, target)...target, countsDown: true, showsHours: false)
-                    .multilineTextAlignment(.trailing).frame(width: 100, alignment: .trailing)
-            }
-            row("D  timer style") {
-                Text(target, style: .timer).multilineTextAlignment(.trailing).frame(width: 100, alignment: .trailing)
-            }
-            // Plain text: when this view was last drawn, and when the card counts to, for a person to set beside the clock.
-            row("E  drawn / due") {
-                Text("\(now.formatted(.dateTime.hour().minute().second())) / \(target.formatted(.dateTime.hour().minute().second()))")
-            }
-        }
-        .font(.footnote.weight(.semibold))
-        .lineLimit(1)
-        .padding(.horizontal, 16).padding(.vertical, 10)
-    }
-}
-#endif
 
 enum RideTint {
     static func color(_ tone: RideActivityDisplay.Tone) -> Color {
@@ -180,19 +123,6 @@ struct RideLockScreenView: View {
     var now = Date()
 
     var body: some View {
-        #if DEBUG
-        if info.routeLabel == RideTimerCandidates.marker, let target = state.predicted {
-            RideTimerCandidates(target: target)
-        } else {
-            card
-        }
-        #else
-        card
-        #endif
-    }
-
-    @ViewBuilder
-    private var card: some View {
         let text = RideCardText.make(info: info, state: state, isStale: isStale, now: now)
         HStack(alignment: .top, spacing: 10) {
             RideBadgeSmall(info: info)
