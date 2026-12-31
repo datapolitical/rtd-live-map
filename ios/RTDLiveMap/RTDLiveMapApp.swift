@@ -3,6 +3,7 @@ import CoreLocation
 
 @main
 struct RTDLiveMapApp: App {
+    @UIApplicationDelegateAdaptor(RidesAppDelegate.self) private var appDelegate
     @StateObject private var live: LiveModel
     @StateObject private var browse: BrowseModel
 
@@ -28,7 +29,19 @@ struct RTDLiveMapApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { MapScreen(model: live, browse: browse) }
+        WindowGroup {
+            #if DEBUG
+            if let scenario = LockCardScenario.requested {
+                LockCardProbe(name: scenario)
+            } else if let screen = RidesGallery.requested {
+                RidesGallery(screen: screen)
+            } else {
+                MapScreen(model: live, browse: browse)
+            }
+            #else
+            MapScreen(model: live, browse: browse)
+            #endif
+        }
     }
 }
 
@@ -128,12 +141,15 @@ struct MapScreen: View {
     @ObservedObject var model: LiveModel
     @ObservedObject var browse: BrowseModel
     @StateObject private var locator = Locator()
+    @StateObject private var rides = RidesHub.standard()
+    @StateObject private var connection = ConnectionModel()
     @Environment(\.scenePhase) private var phase
     @State private var command: MapCommand?
     @State private var showSearch = false
     @State private var showSettings = false
     @State private var sampleFind = ""
     @State private var expanded = MapScreen.startsOpen
+    @State private var roomHeight: CGFloat = 800
     @State private var openFix = OpenFix()
     @State private var handTouched = false
 
@@ -164,19 +180,22 @@ struct MapScreen: View {
             ZStack(alignment: .topLeading) {
                 TimelineView(.periodic(from: .now, by: 10)) { clock in
                     let now = clock.date.timeIntervalSince1970
-                    TransitMap(scene: browse.scene(fleet: model.fleet, now: now), routes: model.fleet?.routes ?? [:],
+                    TransitMap(scene: connection.focused(rides.marked(browse.scene(fleet: model.fleet, now: now)), fleet: model.fleet, now: now),
+                               routes: model.fleet?.routes ?? [:],
                                selection: model.selection, selectedLine: model.selected?.line ?? "",
                                stops: tripStops, pickedStop: model.state.stop, following: model.state.following,
                                command: command, now: now,
                                showLocation: phase == .active && locator.authorized,
                                example: model.link == .example,
-                               pick: { browse.pickVehicle($0) },
+                               pick: { if !connection.picked($0) { browse.pickVehicle($0) } },
                                pickStop: { pickStop($0, fromMap: true) },
                                pickHub: { browse.tapHub($0) },
                                dismiss: { model.select(nil) },
                                riderMoved: {
                                    model.riderMoved()
                                    browse.handMoved()
+                                   connection.handMoved()
+                                   rides.touched()
                                    handTouched = true
                                },
                                viewChanged: { browse.mapMoved($0) },
@@ -187,7 +206,9 @@ struct MapScreen: View {
                     HStack(alignment: .top) {
                         FeedStatus(model: model)
                         Spacer(minLength: 4)
+                        RidesButton(hub: rides).hiddenFor(connection)
                         Button {
+                            rides.touched()
                             locator.locate()
                         } label: {
                             Group {
@@ -199,8 +220,9 @@ struct MapScreen: View {
                         }
                         .accessibilityLabel("Center on my location")
                         .disabled(locator.locating)
+                        .hiddenFor(connection)
                     }
-                    StationStrip(browse: browse, live: model)
+                    StationStrip(browse: browse, live: model).hiddenFor(connection)
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
@@ -209,11 +231,35 @@ struct MapScreen: View {
             Divider()
             panel
         }
+        .background(GeometryReader { Color.clear.preference(key: RoomHeightKey.self, value: $0.size.height) })
+        .onPreferenceChange(RoomHeightKey.self) { if $0 > 0 { roomHeight = $0 } }
         .onChange(of: phase, initial: true) { _, next in
             if next == .active { model.activate() }
             else if next == .background { model.enterBackground() }
             browse.setActive(next == .active)
+            connection.setActive(next == .active)
+            if next == .background { connection.wentToBackground() }
         }
+        .onChange(of: connection.command?.token) { _, _ in
+            if let point = connection.command { command = point }
+        }
+        .task {
+            // The Lock Screen card of a followed pair; the sample screens (no network) have none.
+            var cards = true
+            #if DEBUG
+            cards = model.link != .example
+            #endif
+            if cards {
+                connection.useCards(ConnectionActivities(location: rides.location, diagnostics: rides.diagnostics,
+                                                         vehicleCardUp: { rides.activities.followed != nil },
+                                                         handCardUp: { AutomaticCards.replacesConnection(followed: rides.activities.followed) },
+                                                         endVehicleCard: { rides.stopFollowing() }))
+            }
+            rides.connectionFollowed = { connection.pair != nil }
+            connection.attach(live: model, browse: browse)
+        }
+        .onReceive(rides.activities.$followed) { if AutomaticCards.replacesConnection(followed: $0) { connection.vehicleCardStarted() } }
+        .onOpenURL { url in if let target = ConnectionLink.parse(url) { connection.opened(mine: target.mine, theirs: target.theirs) } }
         .onChange(of: locator.command?.token) { _, _ in
             if let point = locator.command { command = point }
         }
@@ -221,12 +267,13 @@ struct MapScreen: View {
             // The first reading after open: the same rule as the web's page (see OpenFix). `command` is non-nil once
             // anything else has moved the map.
             guard let point = locator.openFix else { return }
-            if openFix.moves(riderMoved: handTouched, framed: command != nil) { command = point }
+            if openFix.moves(riderMoved: handTouched, framed: command != nil || rides.banner != nil) { command = point }
         }
         .task { if Self.asksOnOpen { locator.startOnOpen() } }
         .onChange(of: browse.command?.token, initial: true) { _, _ in
             if let next = browse.command { command = next }
         }
+        .modifier(RidesLayer(hub: rides, model: model, site: browse.site, pick: { browse.pickVehicle($0) }, command: $command))
         .onChange(of: model.selection) { _, _ in expanded = false }
         .alert("Location unavailable", isPresented: $locator.denied) {
             Button("OK", role: .cancel) {}
@@ -249,8 +296,24 @@ struct MapScreen: View {
                 showSearch = true
             }
             if SampleSite.flag("-SampleSettings") { showSettings = true }
+            SampleConnection.start(connection, live: model, browse: browse)
             #endif
         }
+        .environment(\.connection, connection)
+    }
+
+    // How much of the room the connection panel may take before it scrolls. The sample pictures at the largest text size can ask
+    // for more (`-SampleTallPanel`) so that the buttons at the foot of the panel ("Next 20") are in the picture; the app never does.
+    private var connectionPanelShare: CGFloat {
+        #if DEBUG
+        if SampleSite.flag("-SampleTallPanel") { return 0.9 }
+        #endif
+        return 0.55
+    }
+
+    // The connection card is what the panel shows only when nothing else has taken its place.
+    private var connectionPanel: Bool {
+        connection.showsCard && model.selection == nil && browse.stop == nil && browse.departurePick == nil && browse.filter == nil
     }
 
     // MARK: The panel along the bottom
@@ -266,10 +329,11 @@ struct MapScreen: View {
                                 },
                                 pickStop: { pickStop($0, fromMap: false) },
                                 backToBus: { returnToBus() },
-                                openStop: { browse.openStop(number: $0) })
+                                openStop: { browse.openStop(number: $0) },
+                                maxHeight: roomHeight * 0.55)
                 } else {
                     HStack {
-                        Text("Vehicle \(id) is no longer on the map.").font(.subheadline)
+                        Text("Vehicle \(Vehicle.plainNumber(id)) is no longer on the map.").font(.subheadline)
                         Spacer()
                         CloseButton { model.select(nil) }
                     }
@@ -280,7 +344,10 @@ struct MapScreen: View {
                 DepartureCard(browse: browse, live: model)
             } else if browse.filter != nil {
                 RouteBar(browse: browse, live: model)
+            } else if connection.showsCard {
+                ConnectionCard(model: connection, maxHeight: roomHeight * connectionPanelShare)
             }
+            RidesBanners(hub: rides)
             if let notice = browse.notice {
                 Text(notice).font(.footnote).foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -290,9 +357,10 @@ struct MapScreen: View {
                         browse.notice = nil
                     }
             }
-            if !expanded || model.selection == nil || model.selected == nil {
+            if (!expanded || model.selection == nil || model.selected == nil) && !connectionPanel {
                 HStack(spacing: 10) {
                     Button {
+                        rides.touched()
                         sampleFind = ""
                         showSearch = true
                     } label: {
@@ -383,6 +451,12 @@ extension LiveModel {
     }
 }
 
+// The height the map screen has; the vehicle card's share of it is taken from this.
+private struct RoomHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 // Shown only while the map is not live (reconnecting, last known, waiting, sample vehicles); a tap refreshes. While it is live
 // the feed's age and a refresh are in Settings, under Debug information. Solid, so the map's labels do not show through.
 private struct FeedStatus: View {
@@ -395,7 +469,7 @@ private struct FeedStatus: View {
                 Button { if model.link != .example { model.refresh() } } label: {
                     HStack(spacing: 8) {
                         Circle().fill(value.color).frame(width: 9, height: 9)
-                        Text(value.text).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        Text(value.text).font(.subheadline.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                         if model.link != .example { Image(systemName: "arrow.clockwise").font(.caption.bold()) }
                     }
                     .foregroundStyle(.primary)

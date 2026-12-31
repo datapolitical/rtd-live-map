@@ -25,7 +25,7 @@ permissions:
 jobs:
   simulator:
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node --test test/ios-contract.test.mjs test/ios-rules.test.mjs
@@ -43,10 +43,135 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      # The rides screens, the Live Activity views and a predicted trip, from made-up rides.
+      - name: Screenshots of the rides screens
+        run: bash ios/screenshots-rides.sh "$RUNNER_TEMP/screenshots-rides"
+      - name: Save the rides screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-screenshots-rides
+          path: ${{ runner.temp }}/screenshots-rides
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The Live Activity on a locked simulator: starts a real one from made-up data, locks the simulator, wakes the Lock Screen
+  # and reads what is on it, in dark and light, for each state of the card. A card that iOS draws blank passes every other
+  # check here, because the sample gallery draws the same views inside the app. Runs beside the other jobs, so it adds no
+  # waiting, only its own minutes.
+  lock-screen:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lock Screen check
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen" cards
+      - name: Save the Lock Screen screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen
+          path: ${{ runner.temp }}/lock-screen
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The card of "Will I make my connection?" on the same locked simulator: plenty of time, in doubt, the other bus has left
+  # and "You're there", in dark and light. A separate job so the first one stays short.
+  lock-screen-connection:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Connection card on the Lock Screen
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-connection" connection
+      - name: Save the Lock Screen screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-connection
+          path: ${{ runner.temp }}/lock-screen-connection
+          retention-days: 7
+          if-no-files-found: warn
+
+  # "Not updated", said by the app itself. The probe follows a made-up pair with the app's own code and a relay feed that stops
+  # answering; the screen goes off, nothing sends the card, and the card must say "Not updated" about two minutes after the
+  # last answer because the app's code sent it. (iOS did not redraw a card at its stale date on the simulator, so the app does
+  # not wait for that.) Dark and light; most of its time is spent waiting.
+  lock-screen-silent:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Not updated, said by the app
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-silent" silent
+      - name: Save the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-silent
+          path: ${{ runner.temp }}/lock-screen-silent
+          retention-days: 7
+          if-no-files-found: warn
+
+  # What iOS does with a card whose app is gone. The card starts with a stale date 130 seconds ahead, the app is terminated, the
+  # screen goes off, and the Lock Screen is photographed at about 1, 3, 5 and 8 minutes. Each card must still be current at the
+  # first picture and must say it is old (not updated, or the clock time) at the last two: a card nobody can update never keeps
+  # saying "You should make it" or counting minutes. One job for each card.
+  lock-screen-dead-connection:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The connection card after its app was closed
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-dead-connection" dead-connection
+      - name: Save the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-dead-connection
+          path: ${{ runner.temp }}/lock-screen-dead-connection
+          retention-days: 7
+          if-no-files-found: warn
+
+  lock-screen-dead-ride:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The followed ride's card after its app was closed
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-dead-ride" dead-ride
+      - name: Save the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-dead-ride
+          path: ${{ runner.temp }}/lock-screen-dead-ride
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The minutes on the Lock Screen after the screen has been off: a phone in a pocket. The simulator's screen is turned off
+  # for 45 and 150 seconds at a time, woken, photographed, and the minutes in the picture are compared with the clock.
+  # A separate job because most of its time is spent waiting.
+  lock-screen-minutes:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Minutes after the screen was off
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-minutes" minutes
+      - name: Save the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-minutes
+          path: ${{ runner.temp }}/lock-screen-minutes
+          retention-days: 7
+          if-no-files-found: warn
+
   # The Debug app and the tests compile without waiting for a simulator: the sample-data code and the unit tests are
   # Debug-only, so the device build below never sees them.
   compile-debug:
-    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'ios/live-map' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'ios/live-map' || github.head_ref == 'ios/my-rides') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
@@ -61,7 +186,7 @@ jobs:
 
   # A device build can run even when the simulator pool is busy. Signing stays local.
   iphone-package:
-    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'ios/live-map' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'ios/live-map' || github.head_ref == 'ios/my-rides') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
@@ -80,6 +205,25 @@ jobs:
           test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
           xcrun lipo "$app/RTDLiveMap" -verify_arch arm64
           test ! -e "$app/embedded.mobileprovision"
+          # The home screen icon: the compiled asset catalog and the entry iOS reads.
+          test -f "$app/Assets.car"
+          test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = AppIcon
+          ls "$app"/AppIcon*.png
+
+          # The Live Activity extension must be inside the app, under the app's own bundle id, with the right
+          # extension point and no provisioning profile of its own.
+          appex="$app/PlugIns/RTDLiveMapWidgets.appex"
+          test -d "$appex"
+          app_id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+          appex_id=$(plutil -extract CFBundleIdentifier raw "$appex/Info.plist")
+          case "$appex_id" in "$app_id".*) ;; *) echo "extension id $appex_id is not under $app_id"; exit 1;; esac
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$appex/Info.plist")" = com.apple.widgetkit-extension
+          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          test "$(plutil -extract CFBundleVersion raw "$appex/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$app/Info.plist")"
+          test ! -e "$appex/embedded.mobileprovision"
+          # The stop widget carries its own stop list and route colours.
+          test -f "$appex/stops.json"
+          test -f "$appex/RouteColors.json"
 
           cd "$work"
           mkdir Payload
@@ -87,6 +231,7 @@ jobs:
           ipa=RTDLiveMap-unsigned.ipa
           /usr/bin/zip -qry "$ipa" Payload
           unzip -tq "$ipa"
+          unzip -l "$ipa" | grep -q "Payload/RTDLiveMap.app/PlugIns/RTDLiveMapWidgets.appex/Info.plist"
           shasum -a 256 "$ipa" >> "$GITHUB_STEP_SUMMARY"
           echo "ipa=$work/$ipa" >> "$GITHUB_OUTPUT"
 

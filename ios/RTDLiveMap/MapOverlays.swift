@@ -50,6 +50,10 @@ enum MapInk {
     static let hub = Paint.color("F5A623")     // the stations' outline (map.js hub-catchment style)
     static let found = Paint.color("FFD83D")   // the ring on a found stop
     static let gold = Paint.color("FFCF3F")    // minutes on a bus
+    // The same minutes as text on a light panel: pale gold on near-white is unreadable, so light mode gets a dark gold
+    // (6.5:1 on white, 5.8:1 on the palest grey panel); dark mode keeps the map's gold.
+    static let goldDark = Paint.color("7A5800")
+    static let goldText = UIColor { $0.userInterfaceStyle == .dark ? MapInk.gold : MapInk.goldDark }
 }
 
 // The count of vehicles in a station, or in a yard, as one marker.

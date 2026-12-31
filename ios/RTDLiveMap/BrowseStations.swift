@@ -20,6 +20,22 @@ struct StripSection: Identifiable, Equatable {
     var id: String { hub.id }
 }
 
+// One line of the strip. Folded names sit side by side, as on the web (a name that does not fit goes to the next line);
+// an open box has a line of its own.
+struct StripLine: Identifiable, Equatable {
+    let sections: [StripSection]
+    var id: String { sections.map(\.id).joined(separator: "+") }
+
+    static func lines(_ sections: [StripSection]) -> [StripLine] {
+        var groups: [[StripSection]] = []
+        for section in sections {
+            if section.folded, groups.last?.last?.folded == true { groups[groups.count - 1].append(section) }
+            else { groups.append([section]) }
+        }
+        return groups.map { StripLine(sections: $0) }
+    }
+}
+
 struct HubGroups {
     var assign: [String: Hub] = [:]
     var counts: [String: Int] = [:]

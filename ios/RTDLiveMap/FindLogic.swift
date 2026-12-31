@@ -215,9 +215,9 @@ enum Find {
         }
     }
 
-    // A vehicle's fleet number; "" for the long ids some feeds name vehicles by.
+    // A vehicle's fleet number (a train's id without its "~tag"); "" for the long ids some feeds name vehicles by.
     static func fleetNumber(_ vehicle: Vehicle) -> String {
-        let id = vehicle.id
+        let id = vehicle.number
         guard (1...8).contains(id.count), id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return "" }
         return id
     }

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Ride list</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.comma-separated-values-text</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.chrisfnicholson.RTDLiveMap.ride</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>rtdlivemap</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Your position, kept on this iPhone, shows the blue dot, the minutes on the buses coming to your nearby stops, and centers the map on you when you open the app. If you follow a bus or train on your Lock Screen, the app keeps using your approximate position, with the screen locked, until the vehicle reaches your stop, so the updates keep coming. If you turn on ride suggestions, it also notices when you are riding along with one bus or train.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Only if you turn on background checks: lets the app notice when you arrive at a stop you usually board at, even when it is closed, so it can warn you about a delay. Your location stays on this iPhone.</string>
+</dict>
+</plist>

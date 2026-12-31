@@ -24,7 +24,7 @@ struct Hub: Equatable {
     }
 
     // map.js hubMapLabel.
-    var mapLabel: String { id == "union" ? "DUS" : (id == "civic" ? "Civic" : (id == "decatur" ? "Decatur" : name)) }
+    var mapLabel: String { id == "union" ? "Union" : (id == "civic" ? "Civic" : (id == "decatur" ? "Decatur" : name)) }
 
     // The two stations where the rider can see what leaves next.
     var hasDepartures: Bool { id == "union" || id == "civic" }

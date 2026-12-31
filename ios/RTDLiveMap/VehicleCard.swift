@@ -39,7 +39,9 @@ struct VehicleCard: View {
     let pickStop: (Int) -> Void
     let backToBus: () -> Void
     let openStop: (String) -> Void
+    var maxHeight: CGFloat = .infinity     // taller than this and the card scrolls; nothing on it is removed
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.rides) private var rides
     @State private var shown: ShownPhoto?
 
     private var destination: String {
@@ -48,15 +50,21 @@ struct VehicleCard: View {
     }
 
     var body: some View {
+        CappedScroll(limit: maxHeight) { content }
+            .sheet(item: $shown) { StopPhotoSheet(photo: $0.photo) }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 RouteBadge(route: route, guess: item.isGuess)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(destination).font(.headline).lineLimit(2)
-                    Text((item.isGuess ? "Likely route · " : "") + (route.isRail ? "Train " : "Vehicle ") + item.id)
+                    Text((item.isGuess ? "Likely route · " : "") + (route.isRail ? "Train " : "Vehicle ") + item.number)
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
+                ConnectionButton(item: item, rail: route.isRail)
                 Button(action: recenter) {
                     Image(systemName: "scope").font(.title3).frame(width: 44, height: 44)
                 }.accessibilityLabel("Center on vehicle")
@@ -82,8 +90,8 @@ struct VehicleCard: View {
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let rides { RideActionsRow(hub: rides, item: item, route: route) }
         }
-        .sheet(item: $shown) { StopPhotoSheet(photo: $0.photo) }
     }
 
     private func clockText(_ stop: Arrival) -> String {
@@ -119,25 +127,28 @@ struct VehicleCard: View {
                     }
                     .frame(minHeight: 44)
                 }
-                if picked != nil {
-                    Button(action: backToBus) {
-                        Label("Back to bus", systemImage: "bus").fontWeight(.semibold).frame(minHeight: 44)
+                // Side by side where they fit (a wide phone gets one line, the smallest two), so the card stays short.
+                FlowLayout(spacing: 16, rowSpacing: 0) {
+                    if picked != nil {
+                        Button(action: backToBus) {
+                            Label("Back to bus", systemImage: "bus").fontWeight(.semibold).frame(minHeight: 44)
+                        }
+                        .accessibilityHint("Show the vehicle on the map again")
                     }
-                    .accessibilityHint("Show the vehicle on the map again")
-                }
-                // The picked stop's photo, fetched only when it is asked for (the web's "Show me the stop").
-                if let picked, let stopPhoto = site.photos.value?.photo(for: picked.stopId) {
-                    Button { shown = ShownPhoto(photo: stopPhoto) } label: {
-                        Label("Show me the stop", systemImage: "photo").fontWeight(.semibold).frame(minHeight: 44)
+                    // The picked stop's photo, fetched only when it is asked for (the web's "Show me the stop").
+                    if let picked, let stopPhoto = site.photos.value?.photo(for: picked.stopId) {
+                        Button { shown = ShownPhoto(photo: stopPhoto) } label: {
+                            Label("Show me the stop", systemImage: "photo").fontWeight(.semibold).frame(minHeight: 44)
+                        }
+                        .accessibilityHint("Open a photo of this stop")
                     }
-                    .accessibilityHint("Open a photo of this stop")
-                }
-                // The stop on the list the rider picked: everything that comes there, not just this bus.
-                if let picked, !picked.stopId.isEmpty {
-                    Button { openStop(picked.stopId) } label: {
-                        Label("All arrivals here", systemImage: "list.bullet").fontWeight(.semibold).frame(minHeight: 44)
+                    // The stop on the list the rider picked: everything that comes there, not just this bus.
+                    if let picked, !picked.stopId.isEmpty {
+                        Button { openStop(picked.stopId) } label: {
+                            Label("All arrivals here", systemImage: "list.bullet").fontWeight(.semibold).frame(minHeight: 44)
+                        }
+                        .accessibilityHint("Open this stop's card with every bus coming")
                     }
-                    .accessibilityHint("Open this stop's card with every bus coming")
                 }
                 if expanded {
                     ScrollView {
@@ -173,4 +184,45 @@ struct VehicleCard: View {
             }
         }
     }
+}
+
+// A column as tall as its content up to a limit, and a scroll view past it. Used where a panel that is too tall would
+// squeeze the map to nothing on the smallest phones.
+struct CappedScroll<Content: View>: View {
+    let limit: CGFloat
+    let content: Content
+    @State private var natural: CGFloat = 0
+
+    init(limit: CGFloat, @ViewBuilder content: () -> Content) {
+        self.limit = limit
+        self.content = content()
+    }
+
+    private static var contentId: String { "capped-scroll-content" }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                content
+                    .background(GeometryReader { Color.clear.preference(key: NaturalHeightKey.self, value: $0.size.height) })
+                    .id(Self.contentId)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: natural > 0 ? min(natural, limit) : min(limit, 320))
+            .onPreferenceChange(NaturalHeightKey.self) { natural = $0 }
+            #if DEBUG
+            // The sample pictures at the largest text size (`-SampleScrollToEnd`) show the foot of the panel, where its buttons are.
+            .task {
+                guard CommandLine.arguments.contains("-SampleScrollToEnd") else { return }
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                proxy.scrollTo(Self.contentId, anchor: .bottom)
+            }
+            #endif
+        }
+    }
+}
+
+private struct NaturalHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

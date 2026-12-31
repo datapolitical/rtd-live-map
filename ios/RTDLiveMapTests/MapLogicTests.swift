@@ -333,6 +333,68 @@ final class MapLogicTests: XCTestCase {
         XCTAssertTrue(text.contains("PM"), text)
     }
 
+    // MARK: A train's plain number (the relay names a train "number~tag")
+
+    func testATrainIdWithATagGivesThePlainNumber() {
+        XCTAssertEqual(vehicle("7001~x9", route: "A").number, "7001")
+        XCTAssertEqual(Vehicle.plainNumber("7001~x9"), "7001")
+        XCTAssertEqual(Vehicle.plainNumber("7001~x9~y"), "7001")
+        // The id itself is not touched: it is still the key for every lookup.
+        XCTAssertEqual(vehicle("7001~x9", route: "A").id, "7001~x9")
+    }
+
+    func testThePublicFeedsLongTrainIdGivesThePlainNumber() {
+        XCTAssertEqual(Vehicle.plainNumber("20261230_101E_31"), "31")
+        XCTAssertEqual(Vehicle.plainNumber("20261230_113G_113G_21"), "21")
+        XCTAssertEqual(Vehicle.plainNumber("20261230_101E_31~x9"), "31")
+        XCTAssertEqual(vehicle("20261230_101E_31", route: "E").number, "31")
+        XCTAssertEqual(vehicle("20261230_101E_31", route: "E").id, "20261230_101E_31")
+        // Not that form: unchanged.
+        XCTAssertEqual(Vehicle.plainNumber("2026123_101E_31"), "2026123_101E_31")
+        XCTAssertEqual(Vehicle.plainNumber("20261230_31"), "20261230_31")
+        XCTAssertEqual(Vehicle.plainNumber("20261230-101E-31"), "20261230-101E-31")
+        XCTAssertEqual(Vehicle.plainNumber("2026123x_101E_31"), "2026123x_101E_31")
+        XCTAssertEqual(Vehicle.plainNumber("6142"), "6142")
+    }
+
+    func testABusIdIsUnchanged() {
+        XCTAssertEqual(vehicle("6142").number, "6142")
+        XCTAssertEqual(Vehicle.plainNumber("6142"), "6142")
+        XCTAssertEqual(Vehicle.plainNumber(""), "")
+        XCTAssertEqual(Vehicle.plainNumber("0a1b2c3d-1111-2222-3333-444455556666"), "0a1b2c3d-1111-2222-3333-444455556666")
+    }
+
+    func testSearchingATrainNumberFindsTheTrainAndTheRowKeepsTheRawId() {
+        let routes = ["A": Route(label: "A", name: "Made-up line", isRail: true, colorKey: "A"),
+                      "B": Route(label: "B", name: "Other made-up line", isRail: true, colorKey: "B"),
+                      "15": Route(label: "15", name: "East Colfax Avenue", isRail: false, colorKey: "15")]
+        // Two trains on different lines sharing a number, and a bus.
+        let vehicles = [vehicle("7001~x9", route: "A"), vehicle("7001~y2", route: "B"), vehicle("6142", route: "15")]
+        let found = Find.searchBuses(vehicles, "7001", routes: routes)
+        XCTAssertEqual(Set(found.map(\.vehicleId)), ["7001~x9", "7001~y2"])
+        XCTAssertEqual(found.map(\.number), ["7001", "7001"])
+        XCTAssertEqual(found.map(\.kind), ["Train", "Train"])
+        XCTAssertEqual(Set(found.map(\.routeId)), ["A", "B"])
+        // A prefix finds the same trains, and the bus is found as before.
+        XCTAssertEqual(Set(Find.searchBuses(vehicles, "70", routes: routes).map(\.vehicleId)), ["7001~x9", "7001~y2"])
+        XCTAssertEqual(Find.searchBuses(vehicles, "6142", routes: routes).map(\.vehicleId), ["6142"])
+        // The rows the search sheet shows key on the raw id, so a tap still finds the vehicle in the fleet.
+        let rows = Find.results(query: "7001", routes: routes, vehicles: vehicles)
+        XCTAssertEqual(Set(rows.map(\.key)), ["bus:7001~x9", "bus:7001~y2"])
+    }
+
+    func testSearchingFindsATrainInTheLongFormAndKeepsItsRawId() {
+        let routes = ["E": Route(label: "E", name: "Made-up line", isRail: true, colorKey: "E"),
+                      "G": Route(label: "G", name: "Other made-up line", isRail: true, colorKey: "G")]
+        let vehicles = [vehicle("20261230_101E_31", route: "E"), vehicle("20261230_113G_113G_21", route: "G")]
+        let found = Find.searchBuses(vehicles, "31", routes: routes)
+        XCTAssertEqual(found.map(\.vehicleId), ["20261230_101E_31"])
+        XCTAssertEqual(found.map(\.number), ["31"])
+        XCTAssertEqual(found.map(\.kind), ["Train"])
+        XCTAssertEqual(Find.searchBuses(vehicles, "21", routes: routes).map(\.vehicleId), ["20261230_113G_113G_21"])
+        XCTAssertEqual(Find.results(query: "31", routes: routes, vehicles: vehicles).map(\.key), ["bus:20261230_101E_31"])
+    }
+
     #if DEBUG
     // The sample the screenshots use has to contain what they are meant to show.
     func testSampleFleetHasEveryKindOfMarker() throws {

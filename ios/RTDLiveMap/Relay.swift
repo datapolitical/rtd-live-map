@@ -118,7 +118,11 @@ enum Relay {
         else { reference = "" }
         return Arrival(id: seq, stop: name.isEmpty ? "Unnamed stop" : name, time: stamp.map(seconds),
                        predicted: predicted != nil, stopId: reference,
-                       latitude: number(row["lat"]), longitude: number(row["lng"]))
+                       latitude: number(row["lat"]), longitude: number(row["lng"]),
+                       scheduled: (number(row["scheduledArrival"]) ?? number(row["scheduledDeparture"])).map(seconds),
+                       status: row["status"] as? String ?? "",
+                       predictedArrival: number(row["predictedArrival"]).map(seconds),
+                       predictedDeparture: number(row["predictedDeparture"]).map(seconds))
     }
 
     // This nonisolated async entry point keeps decompression, JSON parsing and

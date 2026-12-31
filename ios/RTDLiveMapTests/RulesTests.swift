@@ -405,4 +405,21 @@ final class RulesTests: XCTestCase {
             return BadgeSlide.stackOrder(items, offsets: slid.offsets).sorted { $0.key < $1.key }.map { [$0.key, $0.value] as [Any] }
         }
     }
+
+    // MARK: The station strip
+
+    func testFoldedStationsShareALine() {
+        func section(_ index: Int, folded: Bool) -> StripSection {
+            StripSection(hub: Hub.all[index], vehicles: [], departures: nil, folded: folded, foldedByOther: false, open: !folded)
+        }
+        func ids(_ sections: [StripSection]) -> [[String]] { StripLine.lines(sections).map { $0.sections.map(\.id) } }
+        XCTAssertEqual(ids([section(0, folded: true), section(1, folded: true)]), [["union", "civic"]])
+        XCTAssertEqual(ids([section(0, folded: false), section(1, folded: true), section(2, folded: true)]), [["union"], ["civic", "decatur"]])
+        XCTAssertEqual(ids([section(0, folded: true), section(1, folded: false), section(2, folded: true)]), [["union"], ["civic"], ["decatur"]])
+        XCTAssertEqual(ids([]), [])
+    }
+
+    func testStationSignsOnTheMap() {
+        XCTAssertEqual(Hub.all.map(\.mapLabel), ["Union", "Civic", "Decatur"])
+    }
 }
