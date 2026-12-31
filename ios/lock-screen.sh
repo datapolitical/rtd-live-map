@@ -1,15 +1,20 @@
 #!/bin/bash
 # The Lock Screen check. Builds the Debug app and a UI test, starts a real Live Activity on an iPhone simulator from
-# made-up data, locks the simulator, wakes the Lock Screen and takes a screenshot of it (dark and light; a short and a
-# long destination; late, "Last known" and "Scheduled"), then again more than two minutes later with nothing updating the
-# card, and the Dynamic Island. It reads the words in the screenshots and fails when the card is blank or the minutes
-# do not go down. The app's own sample gallery draws the same views inside the app, which can look right when the Lock
-# Screen does not; this is the check that looks at the Lock Screen.
+# made-up data, locks the simulator, wakes the Lock Screen and takes a screenshot of it. It reads the words in the
+# screenshots and fails when the card is blank or its minutes are wrong. The app's own sample gallery draws the same views
+# inside the app, which can look right when the Lock Screen does not; this is the check that looks at the Lock Screen.
+#   cards    dark and light; a short and a long destination; late, "Last known" and "Scheduled"; the Dynamic Island
+#   minutes  the screen is turned off for 45 and 150 seconds at a time (and once after the app sent an update), woken,
+#            photographed, and the minutes in the picture are compared with the clock
+#   all      both (the default)
+# They are separate jobs in CI because the second one spends most of its time waiting for the screen to be off.
 # Nothing here reads a real ride: the rides are made up in RTDLiveMap/Rides/DebugLockCard.swift.
-# Usage: ios/lock-screen.sh OUTPUT_FOLDER
+# Usage: ios/lock-screen.sh OUTPUT_FOLDER [cards|minutes|all]
 set -uo pipefail
 cd "$(dirname "$0")"
 out="${1:?Give a folder for the screenshots and the report}"
+mode="${2:-all}"
+case "$mode" in cards|minutes|all) ;; *) echo "mode must be cards, minutes or all"; exit 2;; esac
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 export PREFER_NAME="${PREFER_NAME:-iPhone 17 Pro}"
@@ -41,18 +46,30 @@ fi
 # The tests write their screenshots and notes here (xcodebuild passes TEST_RUNNER_ variables to the test process).
 export TEST_RUNNER_LOCKCARD_OUT="$out"
 
-echo "== layout tests"
-xcodebuild "${project[@]}" -parallel-testing-enabled NO -only-testing:RTDLiveMapTests/LockScreenLayoutTests \
-  -resultBundlePath "$out/layout.xcresult" CODE_SIGNING_ALLOWED=NO test-without-building > "$out/layout-test.log" 2>&1
-layout_status=$?
-grep -E "Test Case .*(passed|failed)|error:|XCTAssert" "$out/layout-test.log" | head -40
-echo "layout tests exit status $layout_status"
+layout_status=0
+if [[ "$mode" != minutes ]]; then
+  echo "== layout tests"
+  xcodebuild "${project[@]}" -parallel-testing-enabled NO -only-testing:RTDLiveMapTests/LockScreenLayoutTests \
+    -resultBundlePath "$out/layout.xcresult" CODE_SIGNING_ALLOWED=NO test-without-building > "$out/layout-test.log" 2>&1
+  layout_status=$?
+  grep -E "Test Case .*(passed|failed)|error:|XCTAssert" "$out/layout-test.log" | head -40
+  echo "layout tests exit status $layout_status"
+fi
 
 echo "== lock screen tests"
+only=()
+if [[ "$mode" != minutes ]]; then
+  only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testDark
+         -only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testLight
+         -only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testIsland)
+fi
+if [[ "$mode" != cards ]]; then
+  only+=(-only-testing:RTDLiveMapLockScreenUITests/LockScreenUITests/testMinutesAfterScreenOff)
+fi
 touch "$work/marker"
 sleep 1
-xcodebuild "${project[@]}" -parallel-testing-enabled NO -only-testing:RTDLiveMapLockScreenUITests \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
+xcodebuild "${project[@]}" -parallel-testing-enabled NO "${only[@]}" \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 1200 \
   -resultBundlePath "$out/ui.xcresult" CODE_SIGNING_ALLOWED=NO test-without-building > "$out/ui-test.log" 2>&1
 ui_status=$?
 grep -E "Test Case .*(passed|failed)|error:|XCTAssert" "$out/ui-test.log" | head -60
@@ -84,7 +101,7 @@ check_status=1
 if swiftc -O lock-screen-ocr.swift -o "$work/ocr" > "$out/ocr-build.log" 2>&1; then
   shopt -s nullglob
   "$work/ocr" "$out"/*.png > "$out/ocr.jsonl" 2> "$out/ocr-errors.log"
-  python3 -I lock-screen-check.py "$out" | tee "$out/report.txt"
+  python3 -I lock-screen-check.py "$out" "$mode" | tee "$out/report.txt"
   check_status=${PIPESTATUS[0]}
 else
   tail -30 "$out/ocr-build.log"

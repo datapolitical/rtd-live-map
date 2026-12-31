@@ -5,10 +5,16 @@ import XCTest
 // simulator, wakes the Lock Screen and saves a screenshot of it. ios/lock-screen.sh then reads the screenshots and
 // the activity archive the system keeps, and fails when the card is blank.
 //
+// Another test turns the screen off for minutes at a time, wakes it, and takes pictures of the card to compare its minutes
+// with the clock: a phone in a pocket is exactly that case.
+//
 // Locking uses a private XCUIDevice call. That is fine here: this is test code, it never ships, and the app itself
 // calls nothing private.
 final class LockScreenUITests: XCTestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    // The time the card counts to, from the app's own words ("started later due 1767174000.5").
+    private var due: Date?
 
     private lazy var folder: String = {
         let path = ProcessInfo.processInfo.environment["LOCKCARD_OUT"] ?? NSTemporaryDirectory() + "lockcard"
@@ -37,11 +43,15 @@ final class LockScreenUITests: XCTestCase {
     }
 
     private func save(_ name: String) {
+        let before = Date()
         let shot = XCUIScreen.main.screenshot()
+        let taken = Date(timeIntervalSince1970: (before.timeIntervalSince1970 + Date().timeIntervalSince1970) / 2)
         let path = folder + "/" + name + ".png"
         do {
             try shot.pngRepresentation.write(to: URL(fileURLWithPath: path))
             note("saved \(name).png")
+            // What the clock says is left when the picture was taken: ios/lock-screen-check.py compares it with the card.
+            if let due { note("shot \(name).png remaining \(String(format: "%.1f", due.timeIntervalSince(taken))) s") }
         } catch {
             note("could not save \(name).png: \(error)")
         }
@@ -104,29 +114,46 @@ final class LockScreenUITests: XCTestCase {
         app.launch()
         let status = app.staticTexts["lockcard.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 30), "the check page did not open for \(scenario)")
-        let started = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'started'"), object: status)
+        let started = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'started' OR label BEGINSWITH 'updated'"),
+                                                object: status)
         XCTAssertEqual(XCTWaiter().wait(for: [started], timeout: 30), .completed,
                        "the Live Activity did not start for \(scenario): \(status.label)")
         note("\(scenario): \(status.label)")
+        if let found = status.label.range(of: "due [0-9.]+", options: .regularExpression) {
+            due = Date(timeIntervalSince1970: Double(status.label[found].dropFirst(4)) ?? 0)
+        }
         return app
     }
 
-    // What the Lock Screen's accessibility tree says the big text is, e.g. "9 minutes" (nil while the card is not there).
+    // What the Lock Screen's accessibility tree says the card's minutes are, e.g. "9 minutes" (nil while the card is not there).
     private func bigText() -> String? {
-        let found = springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ minutes?|now")).firstMatch
+        let found = springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ min(ute)?s?|now")).firstMatch
         return found.exists ? found.label : nil
+    }
+
+    // True while the card (the real one, or the timer candidates) is on the Lock Screen.
+    private func cardIsUp() -> Bool {
+        let pattern = ".*(Union Station|[0-9]+ min|timerInterval).*"
+        return springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch.exists
+    }
+
+    // The words the accessibility tree gives for the card, to set beside what the picture shows.
+    private func cardWords() -> String {
+        let pattern = ".*([0-9]+ min|[0-9]:[0-9][0-9]|Union Station|from now|long ago|short words|timerInterval|timer style).*"
+        let found = springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).allElementsBoundByIndex
+        return found.map { $0.label }.joined(separator: " | ")
     }
 
     // Waits for the card to be on the Lock Screen (answering the Live Activities question if it comes first).
     @discardableResult
-    private func waitForBigText(_ seconds: TimeInterval) -> String? {
+    private func waitForCard(_ seconds: TimeInterval) -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             allowIfAsked()
-            if let text = bigText() { return text }
+            if cardIsUp() { return true }
             sleep(2)
         }
-        return bigText()
+        return cardIsUp()
     }
 
     // The side button: puts a locked iPhone to sleep, or wakes it to the Lock Screen.
@@ -181,33 +208,47 @@ final class LockScreenUITests: XCTestCase {
 
     func testLight() { looks(at: states, .light, "light") }
 
-    // Nothing updates the card between the looks: the minutes must go down by themselves. Each look is a wake of the Lock
-    // Screen after the screen slept for a while; the big text is read from the accessibility tree and written to steps.log
-    // with the seconds since the start, which ios/lock-screen-check.py compares with the clock.
-    func testCountsDown() {
-        start("short", .dark)
-        let began = Date()
-        func reading(_ name: String) {
-            let seconds = Int(Date().timeIntervalSince(began))
-            note("reading \(name) \(seconds) s after the start: \(bigText() ?? "none")")
-        }
-        sleep(3)
+    // The screen goes off for a while and is woken, as a phone in a pocket is. Each look is a wake of the Lock Screen: one
+    // picture about a second after waking, one a few seconds later, and the accessibility tree's words. steps.log gets
+    // the minutes the clock says were left when each picture was taken; ios/lock-screen-check.py reads the minutes from
+    // the picture and compares. Nothing updates the card between the looks, except in the last one, which comes after the
+    // app sent an update (what it does whenever RTD sends a new answer).
+    private let minutesScenario = "candidates"
+
+    private func look(_ name: String) {
+        sleep(1)
+        save(name + "-a")
+        sleep(5)
+        save(name + "-b")
+        note("words \(name): " + cardWords())
+        copyArchives(name)
+        allowIfAsked()
+    }
+
+    private func sleepThenLook(_ name: String, seconds: UInt32) {
         pressLock()          // asleep
-        sleep(3)
+        sleep(seconds)
         pressLock()          // awake on the Lock Screen
-        waitForBigText(25)
-        save("tick-0")
-        reading("look-0")
-        copyArchives("tick-0")
-        for (index, wait) in [40, 40, 45].enumerated() {
-            pressLock()      // asleep again, as a phone in a pocket is
-            sleep(UInt32(wait))
-            pressLock()
-            sleep(3)
-            waitForBigText(10)
-            reading("look-\(index + 1)")
-        }
-        save("tick-1")
+        look(name)
+    }
+
+    func testMinutesAfterScreenOff() {
+        start(minutesScenario, .dark)
+        sleep(3)
+        // The Lock Screen's question about Live Activities comes first and is answered, so it never covers the card.
+        pressLock()
+        sleep(3)
+        pressLock()
+        XCTAssertTrue(waitForCard(40), "the card did not appear on the Lock Screen")
+        look("awake")
+        sleepThenLook("off45", seconds: 45)
+        sleepThenLook("off150", seconds: 150)
+        sleepThenLook("off150-again", seconds: 150)
+        // The app sends an update, then the screen goes off again.
+        unlock()
+        start("update", .dark)
+        sleep(3)
+        sleepThenLook("update-off150", seconds: 150)
         unlock()
     }
 

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Reads what ios/lock-screen.sh collected and says whether the Live Activity drew on the Lock Screen.
 
-Usage: lock-screen-check.py FOLDER
+Usage: lock-screen-check.py FOLDER [cards|minutes|all]
 FOLDER holds the Lock Screen screenshots (dark-short.png ...), ocr.jsonl (the words in each, from lock-screen-ocr.swift)
-and, when the system kept any, copies of the activity archives it wrote (archive-*). Prints one line per check:
+and, when the system kept any, copies of the activity archives it wrote (archive-*). "cards" checks that each state of the
+card draws; "minutes" checks the countdown after the screen was off, from the pictures; "all" does both. Prints one line
+per check:
   PASS name / FAIL name: why / NOTE what was seen.
 Exits 1 when any check fails.
 """
@@ -16,6 +18,7 @@ import struct
 import sys
 
 folder = sys.argv[1]
+mode = sys.argv[2] if len(sys.argv) > 2 else "all"
 failures = []
 
 
@@ -65,42 +68,128 @@ EXPECT = {
     "scheduled": [("destination", r"billings"), ("scheduled", r"scheduled")],
 }
 
-for appearance in ("dark", "light"):
-    for scenario, wanted in EXPECT.items():
-        name = f"{appearance}-{scenario}"
-        lines = words(name)
-        if lines is None:
-            verdict(False, f"lock screen {name}", "no screenshot or no words read from it")
-            continue
-        note(f"{name}: " + " | ".join(lines))
-        missing = [label for label, pattern in wanted if not has(lines, pattern)]
-        verdict(not missing, f"lock screen {name}", "the card is missing " + ", ".join(missing) +
-                (" (nothing of the card is on the screen)" if len(missing) == len(wanted) else ""))
+if mode in ("cards", "all"):
+    for appearance in ("dark", "light"):
+        for scenario, wanted in EXPECT.items():
+            name = f"{appearance}-{scenario}"
+            lines = words(name)
+            if lines is None:
+                verdict(False, f"lock screen {name}", "no screenshot or no words read from it")
+                continue
+            note(f"{name}: " + " | ".join(lines))
+            missing = [label for label, pattern in wanted if not has(lines, pattern)]
+            verdict(not missing, f"lock screen {name}", "the card is missing " + ", ".join(missing) +
+                    (" (nothing of the card is on the screen)" if len(missing) == len(wanted) else ""))
 
 
-# ---- the minutes go down by themselves -----------------------------------------------------------------------------------
-# The test wakes the Lock Screen several times, with the screen asleep in between and nothing updating the card, and writes
-# what the big text said ("9 minutes") and the seconds since the Live Activity started to steps.log. The made-up ride
-# arrives 590 seconds after the start (RTDLiveMap/Rides/DebugLockCard.swift).
-ARRIVES_AFTER = 590
-readings = []
+# ---- the minutes after the screen was off ----------------------------------------------------------------------------
+# The test (testMinutesAfterScreenOff) turns the screen off for 45 and 150 seconds at a time, wakes it, and takes a picture
+# about a second after waking and another a few seconds later. For each picture steps.log says how many seconds the clock
+# had left (the app's own due time minus the time of the picture). The minutes are read from the PICTURE (what a person
+# sees); the accessibility tree's words are printed beside them and are not what is judged. Rounded down, within one
+# minute is right.
+real_card = False
+shots = []          # (picture, seconds left)
+words_seen = {}
 steps = os.path.join(folder, "steps.log")
-if os.path.exists(steps):
+if mode in ("minutes", "all") and os.path.exists(steps):
     for line in open(steps):
-        found = re.search(r"reading (\S+) (\d+) s after the start: (.*)$", line)
+        found = re.search(r"shot (\S+)\.png remaining (-?[0-9.]+) s", line)
+        if found and re.search(r"-[ab]$", found.group(1)):
+            shots.append((found.group(1), float(found.group(2))))
+        found = re.search(r"words (\S+): (.*)$", line)
         if found:
-            number = re.match(r"\s*(\d+)", found.group(3))
-            readings.append((found.group(1), int(found.group(2)), int(number.group(1)) if number else None))
-for name, seconds, minutes in readings:
-    expected = (ARRIVES_AFTER - seconds) // 60
-    gap = "" if minutes is None else ("" if abs(minutes - expected) <= 1 else
-                                      f"  <-- WARNING: the clock says about {expected}, a difference of {minutes - expected}")
-    note(f"countdown {name} at {seconds} s: {minutes if minutes is not None else 'no minutes on the screen'} (clock: {expected}){gap}")
-shown = [(seconds, minutes) for _, seconds, minutes in readings if minutes is not None]
-verdict(bool(shown), "countdown shows minutes on the Lock Screen", "no 'N minutes' text was found on the Lock Screen")
-if len(shown) >= 2:
-    verdict(shown[-1][1] < shown[0][1], "countdown is lower at the last look, nothing updated it",
-            f"first look {shown[0][1]} at {shown[0][0]} s, last look {shown[-1][1]} at {shown[-1][0]} s")
+            words_seen[found.group(1)] = found.group(2)
+
+
+def line_row(entry):
+    return entry["y"] + entry["h"] / 2
+
+
+def row_time(lines, label_pattern):
+    """The time written on the row whose label matches: the text to the right of it on the same line of the picture, or
+    the end of the label's own line when the reader joined them. None when the row is not found."""
+    for entry in lines:
+        if not re.search(label_pattern, entry["text"], re.I):
+            continue
+        same = [other for other in lines if other is not entry and abs(line_row(other) - line_row(entry)) < 0.012
+                and other["x"] > entry["x"]]
+        if same:
+            return " ".join(other["text"] for other in sorted(same, key=lambda other: other["x"]))
+        joined = re.search(r"(\d+\s*m\w*|\d+:\d\d)\s*$", entry["text"])
+        if joined:
+            return joined.group(1)
+    return None
+
+
+def minutes_in(text):
+    found = re.match(r"\s*(\d{1,3})\s*m", text or "", re.I)
+    return int(found.group(1)) if found else None
+
+
+def seconds_in(text):
+    found = re.match(r"\s*(\d{1,3}):(\d\d)\b", text or "")
+    return int(found.group(1)) * 60 + int(found.group(2)) if found else None
+
+
+def big_minutes(lines):
+    """The real card's big text: the right-hand line that starts with a number of minutes."""
+    options = [entry for entry in lines if entry["x"] > 0.45 and minutes_in(entry["text"]) is not None
+               and not re.search(r"late|early|ago", entry["text"], re.I)]
+    return options[0]["text"] if options else None
+
+
+CANDIDATES = [("A", r"from\s*now", "A: from now (today's code)"),
+              ("B", r"long\s*ago", "B: from long ago"),
+              ("Bs", r"short\s*words", "B with the short words"),
+              ("C", r"interval", "C: timerInterval"),
+              ("D", r"timer\s*style", "D: timer style"),
+              ("E", r"drawn", "E: drawn / due")]
+table = []
+for picture, left in shots:
+    lines = words(picture)
+    if lines is None:
+        verdict(False, f"look {picture}", "no words could be read from the picture")
+        continue
+    true_minutes = int(max(left, 0) // 60)
+    page_lines = pages[picture + ".png"]["lines"]
+    rows = {key: row_time(page_lines, pattern) for key, pattern, _ in CANDIDATES}
+    on_screen = " | ".join(lines)
+    if any(rows.values()):
+        table.append((picture, left, rows))
+    else:
+        text = big_minutes(page_lines)
+        if has(lines, r"union station"):
+            real_card = True
+        shown = minutes_in(text)
+        name = f"minutes at {picture} ({left:.0f} s left, {true_minutes} true)"
+        if shown is None:
+            verdict(False, name, "no minutes could be read from the picture: " + on_screen)
+        else:
+            verdict(abs(shown - true_minutes) <= 1, name, f"the card shows {shown}, the clock says {true_minutes}")
+            note(f"{picture}: shown {shown}, true {true_minutes}; accessibility words: {words_seen.get(picture.rsplit('-', 1)[0], '?')}")
+
+if table:
+    note("candidates, read from the pictures (true = seconds left by the clock, minutes rounded down)")
+    for picture, left, rows in table:
+        cells = []
+        for key, _, label in CANDIDATES:
+            text = rows[key]
+            if key == "E":
+                cells.append(f"E={text!r}")
+            elif key in ("C", "D"):
+                seconds = seconds_in(text)
+                cells.append(f"{key}={text!r}" + ("" if seconds is None else f" ({seconds - left:+.0f} s)"))
+            else:
+                shown = minutes_in(text)
+                cells.append(f"{key}={text!r}" + ("" if shown is None else f" ({shown - int(max(left, 0) // 60):+d})"))
+        clock = next((entry["text"] for entry in pages[picture + ".png"]["lines"] if re.fullmatch(r"\d{1,2}:\d\d", entry["text"].strip())
+                      and entry["y"] < 0.4), "?")
+        note(f"{picture}: true {left:.0f} s = {int(max(left, 0) // 60)} min (Lock Screen clock {clock}); " + "; ".join(cells))
+        note(f"   accessibility words: {words_seen.get(picture.rsplit('-', 1)[0], '?')}")
+    verdict(True, "candidate rows were read from the pictures")
+elif mode in ("minutes", "all") and not shots:
+    verdict(False, "screen-off pictures", "steps.log has no pictures with a clock reading")
 
 
 # ---- the activity archive the system keeps ----------------------------------------------------------------------------
@@ -158,7 +247,7 @@ if names:
         note(report)
         # The system measures the card in another process. A live card whose layout came out with an infinite size is
         # drawn blank; plain-text cards and fixed cards have none.
-        live = re.match(r"archive-(dark|light)-(short|long|late)-|archive-tick-0-", name)
+        live = re.match(r"archive-(dark|light)-(short|long|late)-", name) or (real_card and name.startswith("archive-awake-"))
         if live:
             infinite = raw_counts(data)["inf64"]
             verdict(infinite == 0, f"the system's drawn copy of {name.split('-w=')[0]} has no infinite size",

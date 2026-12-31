@@ -4,15 +4,16 @@ import ActivityKit
 
 // Starts a real Live Activity from made-up data, so the Lock Screen check (ios/lock-screen.sh) can lock the simulator and
 // look at the card the way iOS draws it. The gallery draws the same views inside the app, which can look fine while the
-// Lock Screen does not. `-LockCardScenario NAME` opens a plain page that ends any activity left over and starts NAME.
+// Lock Screen does not. `-LockCardScenario NAME` opens a plain page that ends any activity left over and starts NAME;
+// `-LockCardScenario update` instead moves the running activity's time by 30 seconds, as an update from the app would.
 // Nothing here is a real vehicle, stop or rider.
 enum LockCardScenario {
     static var requested: String? { UserDefaults.standard.string(forKey: "LockCardScenario") }
 
     static let longName = "Extraordinarily Long Boulevard & Northwest Something Parkway Station"
 
-    // The names the check knows. Times are relative to `now`. Every report time is in the future, so the card stays
-    // current for the whole check, which waits a few minutes between its two looks at the countdown.
+    // The names the check knows. Times are relative to `now`. Every report time is far in the future, so the card stays
+    // current for the whole check, which waits many minutes between its looks at the countdown.
     static func make(_ name: String, now: Date = Date()) -> (RideActivityAttributes, RideActivityState)? {
         func at(_ seconds: Double) -> Date { now.addingTimeInterval(seconds) }
         func attributes(_ label: String, to destination: String, rail: Bool = false) -> RideActivityAttributes {
@@ -22,12 +23,18 @@ enum LockCardScenario {
                                           tripId: "lockcard-sample", stopSequence: nil, scheduledStart: false, place: nil)
         }
         func live(_ seconds: Double, late: Double = 0, stop: String = "16th & California", away: Int? = 3) -> RideActivityState {
-            RideActivityState(scheduled: at(seconds - late * 60), predicted: at(seconds), reportedAt: at(600), basis: .live,
+            RideActivityState(scheduled: at(seconds - late * 60), predicted: at(seconds), reportedAt: at(3000), basis: .live,
                               stopName: stop, role: .picked, stopsAway: away)
         }
         switch name {
         case "short":
             return (attributes("20", to: "Union Station"), live(590))
+        case "later":
+            // Twenty minutes to go: the screen-off check stays under the card for about eleven, and never reaches "now".
+            return (attributes("20", to: "Union Station"), live(1200))
+        case "candidates":
+            // The ways of counting the minutes down, side by side on one card (RideTimerCandidates, Debug only).
+            return (attributes(RideTimerCandidates.marker, to: "Timer test"), live(1200))
         case "long":
             return (attributes("20", to: longName),
                     live(590, stop: RideWords.shorten("Northwest Something Parkway & Extraordinarily Long Boulevard Station",
@@ -62,18 +69,38 @@ struct LockCardProbe: View {
         .task { status = await Self.start(name) }
     }
 
+    // The words the check reads back: "started NAME due SECONDS" (the time the card counts to, as seconds since 1970), so
+    // the check compares what the screen says with the app's own time and not with a guess about when the test began.
     @MainActor
     static func start(_ name: String) async -> String {
+        if name == "update" { return await update() }
         guard let (attributes, state) = LockCardScenario.make(name) else { return "unknown scenario \(name)" }
         for old in Activity<RideActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return "failed: Live Activities are off" }
         do {
             // No stale date: the check wants the card to keep counting down while nothing updates it.
             _ = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: nil)
-            return "started \(name)"
+            return "started \(name)" + dueWords(state)
         } catch {
             return "failed: \(error.localizedDescription)"
         }
+    }
+
+    // What the app does when RTD sends a new answer: the same activity, a time 30 seconds later, a new report time.
+    @MainActor
+    static func update() async -> String {
+        guard let activity = Activity<RideActivityAttributes>.activities.first else { return "failed: no activity to update" }
+        var state = activity.content.state
+        state.scheduled = state.scheduled?.addingTimeInterval(30)
+        state.predicted = state.predicted?.addingTimeInterval(30)
+        state.reportedAt = Date().addingTimeInterval(3000)
+        await activity.update(ActivityContent(state: state, staleDate: nil))
+        return "updated" + dueWords(state)
+    }
+
+    private static func dueWords(_ state: RideActivityState) -> String {
+        guard let due = state.predicted else { return "" }
+        return " due \(String(format: "%.1f", due.timeIntervalSince1970))"
     }
 }
 #endif
