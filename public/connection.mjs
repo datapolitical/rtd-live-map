@@ -38,11 +38,15 @@ export function walkSeconds(from, to) {
   return Math.round(Math.max(to.station ? STATION_S : CROSS_S, walk));
 }
 
+const ALONG_M = 60; // a route this close at ALONG_STOPS of the stops ahead runs along the same street
+const ALONG_STOPS = 4;
+
 /**
- * Where each other route and direction can be caught from the stops ahead: [{ route, stop, place }], in the order somebody gets there.
- * Of the places a route has within MAX_TRANSFER_M the closest wins, and of those alike the first one reached. `places` and `routes` are near-stops.json's.
+ * Where each other route and direction can be caught from the stops ahead: [{ route, stop, place, along }], in the order somebody gets there, with
+ * those that run along the same street (`along`: seldom what anybody changes to) after the ones that cross it. Of the places a route has within MAX_TRANSFER_M the closest wins, and of those alike the first one reached. `places` and `routes` are near-stops.json's.
  */
 export function connectingStops({ ahead, places, routes, own }) {
+  const beside = new Map(); // the same -> the stops ahead it also calls at
   const best = new Map(); // route index * 2 + direction -> { route, stop, place, at, away }
   const skip = new Set([own, ...FREE_ROUTES]);
   const names = routes.map(riderRoute);
@@ -55,13 +59,15 @@ export function connectingStops({ ahead, places, routes, own }) {
       for (const code of place.codes) {
         const route = names[code >> 1];
         if (!route || skip.has(route)) continue;
+        if (away <= ALONG_M) beside.set(code, (beside.get(code) ?? new Set()).add(at));
         const before = best.get(code);
         if (before && away > before.away - (at > before.at ? SAME_CORNER_M : 0)) continue;
         best.set(code, { route, stop, place, at, away });
       }
     }
   });
-  return [...best.values()].sort((a, b) => a.at - b.at || a.away - b.away || a.route.localeCompare(b.route, "en", { numeric: true }));
+  const along = (code) => (beside.get(code)?.size ?? 0) >= ALONG_STOPS;
+  return [...best].map(([code, r]) => ({ ...r, along: along(code) })).sort((a, b) => a.along - b.along || a.at - b.at || a.away - b.away || a.route.localeCompare(b.route, "en", { numeric: true }));
 }
 
 /** The stop ids to watch for these connections (only `route`'s when one is picked), the first reached first, at most the relay's limit. */
@@ -73,13 +79,13 @@ export function idsToWatch(reach, route = null) {
 
 /**
  * What can be caught, from the relay's `stops` message: [{ route, head, deps: [{ trip, route, head, stopId, time, spare, walk, stop, place, live }] }],
- * one line per route and destination in the order somebody gets to them, those with only a long wait last. Null while there is no fresh message. `stops` is stops.json, decoded.
+ * one line per route and destination in the order somebody gets to them, those along the same street and then those with only a long wait last. Null while there is no fresh message. `stops` is stops.json, decoded.
  */
 export function connections({ reach, message, nowMs, stops, trip: own, route = null, liveTrips = new Set() }) {
   const nowS = relayNowS(message, nowMs);
   if (nowS === null) return null;
   const byTrip = new Map(); // a bus that calls at two of the places is listed once, where it is easiest to catch
-  for (const { route: name, stop, place } of reach) {
+  for (const { route: name, stop, place, along = false } of reach) {
     if (route && name !== route) continue;
     for (const id of place.ids) {
       const entry = message.stops[id];
@@ -90,7 +96,7 @@ export function connections({ reach, message, nowMs, stops, trip: own, route = n
         const spare = Math.round(time - stop.eta / 1000 - walk);
         const before = byTrip.get(trip);
         if (spare < -MISS_SHOWN_S || (before && (before.spare >= 0 || spare <= before.spare))) continue;
-        byTrip.set(trip, { trip, route: name, head: what.head, stopId: id, time, spare, walk, stop, place, live: liveTrips.has(trip) });
+        byTrip.set(trip, { trip, route: name, head: what.head, stopId: id, time, spare, walk, stop, place, along, live: liveTrips.has(trip) });
       }
     }
   }
@@ -104,7 +110,8 @@ export function connections({ reach, message, nowMs, stops, trip: own, route = n
   for (const { stop } of reach) if (!(reached.get(stop.stopName) <= stop.eta)) reached.set(stop.stopName, stop.eta);
   const at = (group) => reached.get(group.deps[0].stop.stopName);
   const wait = (group) => !group.deps.some((d) => d.spare < LONG_S); // nothing but a long wait: after everything else
-  return [...groups.values()].sort((a, b) => wait(a) - wait(b) || at(a) - at(b) || a.deps[0].time - b.deps[0].time);
+  const along = (group) => group.deps.every((d) => d.along);
+  return [...groups.values()].sort((a, b) => wait(a) - wait(b) || along(a) - along(b) || at(a) - at(b) || a.deps[0].time - b.deps[0].time);
 }
 
 /**
@@ -167,11 +174,13 @@ export function connectionNow(pair, message, nowMs) {
   return result("coming");
 }
 
+const SURE_S = 180; // to spare: "should make it"
+
 /** How a spare reads: the words, the shorter words for a list, and the tone (good, close or bad). The one place the bands are. */
 export function verdictOf(spare) {
   const minutes = Math.floor(Math.abs(spare) / 60);
   const left = spare < 0 ? `about ${Math.max(1, Math.round(-spare / 60))} min short` : minutes ? `${minutes} min to spare` : "no time to spare";
-  if (spare >= 180) return { text: "You should make it", left, tone: "good" };
+  if (spare >= SURE_S) return { text: "You should make it", left, tone: "good" };
   if (spare >= 60) return { text: "You'll probably make it", left, tone: "good" };
   if (spare >= CLOSE_S) return { text: "It will be close", left: spare < 0 ? "no time to spare" : left, tone: "close" };
   return { text: "You'll probably miss it", left, tone: "bad" };
@@ -233,10 +242,11 @@ export function mineHtml(near, look, { located = false, problem = "" } = {}) {
   return `${head("Which bus are you on?", how)}${problem ? note(problem) : ""}${rows.length ? `<div class="dep-list">${rows.join("")}</div>` : ""}`;
 }
 
-/** "Which one do you want to catch?": the routes ahead as buttons, then what is coming. `list` as connections() gives it; undefined while it is on its way. */
-export function theirsHtml({ mine, routes = [], route = null, list, problem = "" }, look) {
+/** "What do you want to catch?": the routes ahead as buttons, then what is coming. `list` as connections() gives it; undefined while it is on its way.
+ * `guessed`: the page took the only bus beside them for theirs, so there is a way to say it is not. */
+export function theirsHtml({ mine, routes = [], route = null, list, problem = "", guessed = false }, look) {
   const on = `You're on the ${hubEscape(mine.route)}${mine.head ? ` to ${hubEscape(mine.head)}` : ""}.`;
-  const top = head("What do you want to catch?", `${on} Pick it here or tap it on the map.`);
+  const top = head("What do you want to catch?", `${on} ${guessed ? '<button type="button" class="connect-not" data-connect-not>Not your bus?</button>' : "Pick it here or tap it on the map."}`);
   const chips = routes.length > 1
     ? `<div class="connect-routes" role="group" aria-label="Routes ahead">${routes.map((r) => `<button type="button" class="connect-route" data-connect-route="${hubEscape(r)}" aria-pressed="${r === route}">${badge(r, look)}</button>`).join("")}</div>`
     : "";
@@ -257,8 +267,9 @@ export function theirsHtml({ mine, routes = [], route = null, list, problem = ""
 
 const walkWords = (seconds) => (seconds >= 45 ? `${Math.max(1, Math.round(seconds / 60))} min walk` : "");
 
-/** The pair being followed: the answer, then both buses at the stop. `next` from nextAfter; `reporting`: the other bus is on the map. */
-export function watchHtml({ pair, now, next = null, reporting = true }, look) {
+/** The pair being followed: the answer, then when each bus is at the stop, and no more than that. `next` from nextAfter, shown only when this one is
+ * in doubt; `reporting`: the other bus is on the map; `late`: no live times for a while; `moved`: the map was moved off the two buses by hand. */
+export function watchHtml({ pair, now, next = null, reporting = true, late = false, moved = false }, look) {
   const { mine, theirs, at } = pair;
   const other = `The ${theirs.route}`;
   const { text, left, tone } = verdictOf(now.spare);
@@ -269,17 +280,39 @@ export function watchHtml({ pair, now, next = null, reporting = true }, look) {
     left: [`${other} has left`, "", "plain"],
     skipped: [now.who === "mine" ? `Your ${mine.rail ? "train" : "bus"} won't stop there` : `${other} isn't coming`, now.who === "mine" ? "RTD skips this stop" : "RTD skips this stop or canceled it", "bad"],
     unknown: ["Can't tell right now", `RTD gives no time for ${now.who === "mine" ? `your ${mine.rail ? "train" : "bus"}` : `the ${theirs.route}`}`, "plain"],
-    waiting: ["Waiting for live times…", "", "plain"]
+    waiting: late ? ["No live times right now", "Still trying", "plain"] : ["Updating…", "Getting live times", "plain"]
   }[now.state];
-  const timed = now.state === "coming" || now.state === "there";
+  const timed = now.state === "coming" || now.state === "there" || (now.state === "waiting" && !late); // waiting: the last known, dimmed, for a moment
   const leg = (bus, what, time) => `<div class="connect-leg">${badge(bus.route, look)}<span class="connect-what">${what}</span><span class="connect-time">${time}</span></div>`;
   const walk = walkWords(pair.walk);
-  const to = hubEscape(theirs.head);
-  const how = [pair.to.gate && ` ${hubEscape(pair.to.gate)}`, now.state !== "there" && walk && `, ${walk}`, timed && !reporting && ", not on the map yet"].filter(Boolean).join("");
+  const how = [pair.to.gate && ` ${hubEscape(pair.to.gate)}`, now.state !== "there" && walk && ` · ${walk}`, timed && !reporting && " · not on the map yet"].filter(Boolean).join("");
   const legs = [
-    leg(mine, `${now.state === "there" ? "got" : "gets"} you to ${hubEscape(at.stopName)}`, now.state === "there" ? "" : timed ? clock(now.arrive) : "–"),
-    leg(theirs, how ? `leaves${how}${to ? ` · to ${to}` : ""}` : `leaves${to ? ` for ${to}` : ""}`, timed ? clock(now.leave) : "–")
+    ...(now.state === "there" || now.state === "left" ? [] : [leg(mine, `gets to ${hubEscape(at.stopName)}`, timed ? clock(now.arrive) : "–")]),
+    ...(now.state === "left" ? [] : [leg(theirs, `leaves${how}`, timed ? clock(now.leave) : "–")])
   ];
-  const foot = `${next ? `<button type="button" class="stop-photo-button" data-connect-trip="${hubEscape(next.trip)}">Next ${hubEscape(theirs.route)}: ${clock(next.time)}</button>` : ""}<button type="button" class="stop-photo-button" data-connect-other>Other connections</button>`;
-  return `<div class="connect-answer connect-${colour}" role="status"><span class="connect-word">${hubEscape(word)}</span>${sub ? `<span class="connect-sub">${hubEscape(sub)}</span>` : ""}</div>${legs.join("")}<div class="connect-foot">${foot}</div>`;
+  const sure = now.state === "coming" && now.spare >= SURE_S;
+  const foot = [
+    next && !sure && `<button type="button" class="stop-photo-button" data-connect-trip="${hubEscape(next.trip)}">Next ${hubEscape(theirs.route)}: ${clock(next.time)}</button>`,
+    moved && now.state !== "left" && '<button type="button" class="stop-photo-button" data-connect-show>Show both</button>',
+    '<button type="button" class="stop-photo-button" data-connect-other>Change</button>'
+  ].filter(Boolean).join("");
+  return `<div class="connect-answer connect-${colour}" data-state="${now.state}" role="status"><span class="connect-word">${hubEscape(word)}</span>${sub ? `<span class="connect-sub">${hubEscape(sub)}</span>` : ""}</div><div class="${now.state === "waiting" ? "connect-old" : ""}">${legs.join("")}</div><div class="connect-foot">${foot}</div>`;
+}
+
+// --- On the map -------------------------------------------------------------------------------
+
+/** The part of a line ([lat, lng] points) still ahead of a bus at `at` ({ lat, lng }): from the bus, through the points after the piece it is nearest to. */
+export function lineAhead(line, at) {
+  if (line.length < 2) return [];
+  const east = Math.cos((at.lat * Math.PI) / 180);
+  const xy = ([lat, lng]) => [(lng - at.lng) * east, lat - at.lat];
+  let best = Infinity, next = 1;
+  for (let i = 1; i < line.length; i += 1) {
+    const [ax, ay] = xy(line[i - 1]), [bx, by] = xy(line[i]);
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    const away = Math.hypot(ax + t * dx, ay + t * dy);
+    if (away < best) { best = away; next = i; }
+  }
+  return [[at.lat, at.lng], ...line.slice(next)];
 }

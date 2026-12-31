@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { nearVehicles } from "../public/arrival.mjs";
-import { KEPT_KEY, connectingStops, connectionNow, connections, idsToWatch, keptPair, keptText, meetingOf, mineHtml, nextAfter, stopsAhead, theirsHtml, verdictOf, walkSeconds, watchHtml } from "../public/connection.mjs";
+import { KEPT_KEY, connectingStops, connectionNow, connections, idsToWatch, keptPair, keptText, meetingOf, mineHtml, lineAhead, nextAfter, stopsAhead, theirsHtml, verdictOf, walkSeconds, watchHtml } from "../public/connection.mjs";
 import { decodeStops } from "../public/stops.mjs";
 
 const NOW = 1_700_000_000;
@@ -141,16 +141,25 @@ test("kept over a reload, until it is over; anything else under the name is not 
 
 test("the cards: names are escaped, and each state says what it is", () => {
   const card = (state, extra = {}) => text(watchHtml({ pair: pair({ walk: 60 }), now: { arrive: NOW + 300, leave: NOW + 520, spare: 178, ...state }, ...extra }, look));
-  assert.match(card({ state: "coming" }), /^You'll probably make it 2 min to spare 15 gets you to York &lt;St&gt; \S+ [AP]M 24 leaves, 1 min walk · to University \S+ [AP]M Other connections$/);
-  assert.match(text(watchHtml({ pair: pair({ to: { ...pair().to, gate: "Gate C" } }), now: { state: "coming", arrive: NOW, leave: NOW + 90, spare: 90 } }, look)), /24 leaves Gate C · to University/);
-  assert.match(text(watchHtml({ pair: pair(), now: { state: "coming", arrive: NOW, leave: NOW + 90, spare: 90 } }, look)), /24 leaves for University/);
+  assert.match(card({ state: "coming" }), /^You'll probably make it 2 min to spare 15 gets to York &lt;St&gt; \S+ [AP]M 24 leaves · 1 min walk \S+ [AP]M Change$/);
+  assert.match(text(watchHtml({ pair: pair({ to: { ...pair().to, gate: "Gate C" } }), now: { state: "coming", arrive: NOW, leave: NOW + 90, spare: 90 } }, look)), /24 leaves Gate C \S+ [AP]M/);
+  assert.match(text(watchHtml({ pair: pair(), now: { state: "coming", arrive: NOW, leave: NOW + 90, spare: 90 } }, look)), /24 leaves \S+ [AP]M/);
   assert.match(card({ state: "coming" }, { reporting: false }), /not on the map yet/);
-  assert.match(card({ state: "coming" }, { next: { trip: "201", time: NOW + 900 } }), /Next 24: /);
-  assert.match(card({ state: "there", wait: 200 }), /^You're there The 24 leaves in 3 min/);
-  assert.match(card({ state: "left" }), /^The 24 has left/);
+  const next = { trip: "201", time: NOW + 900 };
+  assert.match(card({ state: "coming" }, { next }), /Next 24: /);
+  assert.doesNotMatch(card({ state: "coming", spare: 200 }, { next }), /Next 24/, "with time enough the one after is not in the way");
+  assert.doesNotMatch(card({ state: "coming" }), /Show both/);
+  assert.match(card({ state: "coming" }, { moved: true }), /Show both/);
+  assert.match(card({ state: "there", wait: 200 }), /^You're there The 24 leaves in 3 min 24 leaves \S+ [AP]M Change$/, "their own bus is no longer listed");
+  assert.match(card({ state: "left" }), /^The 24 has left Change$/);
   assert.match(card({ state: "skipped", who: "mine" }), /^Your bus won't stop there/);
   assert.match(card({ state: "skipped", who: "theirs" }), /^The 24 isn't coming/);
-  for (const state of ["unknown", "waiting", "left", "skipped"]) assert.doesNotMatch(card({ state, who: "mine" }), /make it|to spare|\d [AP]M/, state);
+  assert.match(card({ state: "waiting" }), /^Updating… Getting live times 15 gets to .* [AP]M 24 leaves .* [AP]M Change$/, "opened again: the last known times, and no answer yet");
+  assert.match(watchHtml({ pair: pair(), now: { state: "waiting", arrive: NOW, leave: NOW } }, look), /connect-old/);
+  assert.doesNotMatch(card({ state: "waiting" }), /make it|to spare/);
+  assert.match(card({ state: "waiting" }, { late: true }), /^No live times right now/);
+  assert.doesNotMatch(card({ state: "waiting" }, { late: true }), /\d [AP]M/);
+  for (const state of ["unknown", "left", "skipped"]) assert.doesNotMatch(card({ state, who: "mine" }), /make it|to spare|\d [AP]M/, state);
   const group = { route: "24", head: "Smith <Rd>", deps: [{ trip: "210", route: "24", head: "Smith <Rd>", time: NOW + 500, spare: -60, stop: ahead[1] }, { trip: "211", route: "24", head: "Smith <Rd>", time: NOW + 900, spare: 300, stop: ahead[1] }] };
   const one = theirsHtml({ mine: pair().mine, routes: ["24", "40"], list: [group] }, look);
   assert.equal(one.match(/data-connect-trip/g).length, 1, "one line per destination: the one there is time for");
@@ -158,5 +167,23 @@ test("the cards: names are escaped, and each state says what it is", () => {
   assert.ok(!one.includes("<Rd>"));
   assert.equal(theirsHtml({ mine: pair().mine, routes: ["24", "40"], route: "24", list: [group] }, look).match(/data-connect-trip/g).length, 2, "a picked route shows the ones after it too");
   assert.match(text(theirsHtml({ mine: pair().mine, list: null }, look)), /aren't available right now/);
+  assert.doesNotMatch(one, /data-connect-not/);
+  assert.match(theirsHtml({ mine: pair().mine, list: [group], guessed: true }, look), /data-connect-not/, "a bus the page guessed can be refused");
   assert.match(text(mineHtml([], look, { located: false })), /Tap it on the map/);
+});
+
+test("the line on the map: only what a bus has still to drive", () => {
+  const line = [[39.7, -105], [39.71, -105], [39.72, -105], [39.72, -104.99]];
+  assert.deepEqual(lineAhead(line, { lat: 39.714, lng: -105.0001 }), [[39.714, -105.0001], [39.72, -105], [39.72, -104.99]]);
+  assert.deepEqual(lineAhead(line, { lat: 39.69, lng: -105 }), [[39.69, -105], ...line.slice(1)], "not on its way yet");
+  assert.deepEqual(lineAhead(line, { lat: 39.72, lng: -104.98 }), [[39.72, -104.98], line[3]], "past the end");
+  assert.deepEqual(lineAhead([[39.7, -105]], { lat: 39.7, lng: -105 }), []);
+});
+
+test("a route along the same street comes after the ones that cross it", () => {
+  const street = [0, 1, 2, 3, 4].map((i) => ({ stopId: `s${i}`, stopName: `Stop ${i}`, stopSequence: i + 2, lat: 39.74, lng: -105 + i * 0.01, eta: MS + (i + 1) * 60_000 }));
+  const places = street.map((s, i) => ({ lat: s.lat, lng: s.lng, ids: [s.stopId], codes: i === 3 ? [0, 2] : [0] }));
+  const reach = connectingStops({ ahead: street, places, routes: ["15", "40"], own: "15L" });
+  assert.deepEqual(reach.map((r) => [r.route, r.stop.stopId, r.along]), [["40", "s3", false], ["15", "s0", true]]);
+  assert.equal(connectingStops({ ahead: street.slice(2), places, routes: ["15", "40"], own: "15L" })[0].route, "15", "a short stretch in common is no matter");
 });

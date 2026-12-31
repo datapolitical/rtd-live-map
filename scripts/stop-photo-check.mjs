@@ -128,14 +128,13 @@ async function scenario({ scheme, width, photoId, geolocation = true, listWithou
     await page.waitForTimeout(400);
   };
   const cardHeight = () => page.evaluate(() => document.getElementById("vehicle-card").getBoundingClientRect().height);
-  const connectHeight = () => page.evaluate(() => document.getElementById("vehicle-card-connect").getBoundingClientRect().height);
   const buttonShown = () => page.evaluate(() => { const b = document.getElementById("stop-photo-open"); return !document.getElementById("vehicle-card-photo").hidden && b.offsetParent !== null; });
   const closeCard = async () => { await page.click("#vehicle-card-close"); await page.waitForFunction(() => document.getElementById("vehicle-card").hidden); };
   const dialogOpen = () => page.evaluate(() => !document.getElementById("stop-photo").hidden);
   const active = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
   const mapView = () => page.evaluate(() => { const m = window.__leafletMap; const c = m.getCenter(); return [m.getZoom(), +c.lat.toFixed(6), +c.lng.toFixed(6)].join(","); });
   const shot = (name) => page.screenshot({ path: `${out}/${name}-${width}-${scheme}.png`, animations: "disabled", timeout: 20_000 });
-  return { page, context, centre, log, tap, cardHeight, connectHeight, buttonShown, closeCard, dialogOpen, active, mapView, shot, state };
+  return { page, context, centre, log, tap, cardHeight, buttonShown, closeCard, dialogOpen, active, mapView, shot, state };
 }
 
 async function waitVehiclesAndBubble(s, tag) {
@@ -175,7 +174,7 @@ for (const scheme of ["dark", "light"]) for (const width of [375, 402]) {
   // buses without a button
   await s.tap("C");
   if (await s.buttonShown()) fail(tag("a button on a bus with no prediction"));
-  const heightWithout = await s.cardHeight() - (await s.connectHeight()); // the bar alone: beside the bus, "Will I make my connection?" is under it
+  const heightWithout = await s.cardHeight();
   await s.closeCard();
   await s.tap("E");
   if (await s.buttonShown()) fail(tag("a button on a guessed route"));
@@ -185,7 +184,6 @@ for (const scheme of ["dark", "light"]) for (const width of [375, 402]) {
   await s.tap("A");
   await page.waitForSelector("#vehicle-card-photo:not([hidden])", { timeout: 10_000 }).catch(() => fail(tag("no button on the bus coming to a stop with a photo")));
   const heightWith = await s.cardHeight();
-  if (await s.connectHeight()) fail(tag("the folded card has two buttons"));
   console.log(tag(`card height ${heightWithout.toFixed(1)} px without the button, ${heightWith.toFixed(1)} px with it (+${(heightWith - heightWithout).toFixed(1)})`));
   if (!(heightWith > heightWithout) || heightWith - heightWithout > 40) fail(tag(`the button changes the card height by ${(heightWith - heightWithout).toFixed(1)} px`));
   const btn = await page.evaluate(() => { const b = document.getElementById("stop-photo-open"); const r = b.getBoundingClientRect(); return { tag: b.tagName, text: b.textContent.trim(), h: r.height, r: r.right, vw: window.innerWidth }; });

@@ -3,7 +3,7 @@
 // location before the first draw: the map appears at once, vehicles arrive
 // with the relay's first message, and the map moves when a location arrives.
 import { freeRideMapPosition, syncVehicleMarkers } from "/map-core.mjs";
-import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, nearVehicles, pickBubbles, MAX_BUBBLES, MAX_WATCH_IDS, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
+import { arrivalFor, choosePlaces, decodePlaces, mayCarryBubble, pickBubbles, MAX_BUBBLES, MAX_WATCH_IDS, MIN_ZOOM as ARRIVAL_MIN_ZOOM } from "/arrival.mjs";
 import { slideBadges, stackOrder, SLIDE_CAP_PX } from "/badge-slide.mjs";
 import { createArrivalFeed } from "/arrival-feed.mjs";
 import { createStopPhotoUi, decodePhotoList, photoFor, stopPhotoFor } from "/stop-photos.mjs";
@@ -420,7 +420,7 @@ function updateLiveCurrentLocation(position) {
     } catch {
       /* the map still moves; the next visit just starts downtown */
     }
-    if (!riderMovedMap) map.setView(lastKnownLocation, Math.max(map.getZoom(), 15), { animate: false });
+    if (!riderMovedMap && !connectKept && !connectUi?.pair()) map.setView(lastKnownLocation, Math.max(map.getZoom(), 15), { animate: false }); // a connection being followed keeps the view
   }
 }
 
@@ -650,9 +650,17 @@ let stopPick = null; // a stop found by the search or picked on a bus's card, wh
 let stopsFile = null; // /stops.json, decoded (loadStopsFile)
 let connectUi = null; // "Will I make my connection?": its code, once it was asked for (loadConnect)
 let connectLoading = null;
+let connectKept = false; // the last visit left one being followed, and it is on its way back (restoreConnection)
 const connectCardEl = document.getElementById("connect-card");
 const connectRowEl = document.getElementById("vehicle-card-connect");
 const connectCovered = () => Boolean(selected) || stopPick !== null || depState.picked !== null || routeFilter !== null; // another card has the bar's place
+// While a connection is followed the map shows its two buses and no others. Something else picked (a stop, a route, another bus) brings the rest
+// back until it is closed; the card of one of the two does not.
+function connectFocus() {
+  const trips = stopPick !== null || depState.picked !== null || routeFilter !== null ? null : connectUi?.pair()?.trips;
+  return trips && (!selected || trips.includes(String(selected.marker?._vehicle?.tripId))) ? trips : null;
+}
+let connectFocused = false; // as last drawn
 const depState = { at: new Map(), directory: null, loading: false, feed: null, message: null, hub: null, picked: null, unknown: 0, groups: new Map() };
 let personAcc = null;
 
@@ -1047,7 +1055,7 @@ function keepSelectedInView() {
 // after every render because setIcon replaces the element and drops the
 // class with it.
 function applySelectionHighlight() {
-  const pair = connectCovered() ? null : connectUi?.pair()?.trips; // a connection being followed: both its buses stand out
+  const pair = connectFocus(); // a connection being followed: both its buses stand out
   for (const [key, marker] of markers) {
     const wrap = marker.getElement()?.querySelector(".vehicle-marker-wrap");
     if (!wrap) continue;
@@ -1745,7 +1753,7 @@ mapHubStrip.addEventListener("scroll", touchBoxes, { passive: true });
 mapHubStrip.addEventListener("wheel", touchBoxes, { passive: true });
 
 let hubStripHtml = "";
-function renderHubStrip(vehicles, assignments) {
+function renderHubStrip(vehicles, assignments, away = false) { // away: a connection is followed, and the stations are not shown
   const grouped = new Map(HUBS.map((hub) => [hub.id, { hub, rows: new Map() }]));
   const bounds = map.getBounds();
   for (const vehicle of vehicles) {
@@ -1771,7 +1779,7 @@ function renderHubStrip(vehicles, assignments) {
   if (depState.picked && !depViews.has(depState.picked.hubId)) depState.picked = null; // not at that station any more
   const other = topOther();
   const open = shownHub();
-  for (const { hub, rows } of inView) {
+  for (const { hub, rows } of away ? [] : inView) {
     const foldedByOther = (other || open) && hub.id !== open;
     const minimized = boxClock.isMinimized(hub.id) && hub.id !== open;
     if (foldedByOther || minimized) {
@@ -1788,7 +1796,7 @@ function renderHubStrip(vehicles, assignments) {
     const close = open ? '<button type="button" class="vehicle-card-close" data-hub-heading aria-label="Close station">&times;</button>' : "";
     sections.push(`<section class="map-hub-section map-hub-slot-${hubEscape(hub.id)}${expandedHubs.has(hub.id) ? " map-hub-section-open" : ""}" data-hub-id="${hubEscape(hub.id)}" aria-expanded="${expandedHubs.has(hub.id)}" aria-label="${hubEscape(hub.name)}: ${hubEscape(hubSummaryText(counts))}"><div class="map-hub-heading" data-hub-heading><span class="map-hub-name">${hubEscape(hub.name)}</span><span class="map-hub-here">${counts.station}${open ? " here now" : ""}</span></div>${detailHtml}${close}</section>`);
   }
-  renderHubMarkers(grouped, bounds);
+  renderHubMarkers(away ? new Map() : grouped, bounds);
   const stripHtml = sections.join("");
   if (stripHtml !== hubStripHtml) mapHubStrip.innerHTML = hubStripHtml = stripHtml; // left alone when unchanged, so a tap is never swallowed
   mapHubStrip.classList.toggle("map-hub-strip-picked", open !== null);
@@ -2302,7 +2310,10 @@ function renderVehicles(allVehicles) {
   // Filtered here rather than at the call site so the pruning pass below
   // sees the same set: flip the checkbox off and the hidden vehicles fall
   // out of `seen` and get removed like any other vehicle that left.
-  renderGarageMarkers(routeFilter ? [] : allVehicles); // nothing parked in a yard is "out": no count markers while one route is shown
+  const focus = connectFocus();
+  connectFocused = focus !== null;
+  currentLocationMarker?.setZIndexOffset(connectFocused ? -10_000 : 10_000); // on their own bus the dot would cover its number
+  renderGarageMarkers(routeFilter || focus ? [] : allVehicles); // nothing parked in a yard is "out": no count markers while one route is shown
   const { carried, present } = followSelection(allVehicles);
   const vehicles = visibleVehicles(allVehicles);
   const stationVehicles = hubAssignments(vehicles);
@@ -2314,11 +2325,11 @@ function renderVehicles(allVehicles) {
   // Only the map markers see it: the hub strips and the counts stay as the options make them.
   // So are both buses of a connection being followed.
   const followed = (connectUi?.pair()?.trips ?? []).map((trip) => allVehicles.find((v) => String(v.tripId) === trip));
-  const mapVehicles = followed.reduce((list, vehicle) => withSelectedVehicle(list, vehicle), withSelectedVehicle(drawn, present)).filter((vehicle) => {
+  const mapVehicles = followed.reduce((list, vehicle) => withSelectedVehicle(list, vehicle), withSelectedVehicle(focus ? [] : drawn, present)).filter((vehicle) => {
     const key = vehicleKey(vehicle);
     return (key === selected?.key || nearView.contains([vehicle.lat, vehicle.lng]));
   });
-  renderHubStrip(vehicles, stationVehicles);
+  renderHubStrip(vehicles, stationVehicles, connectFocused);
   syncVehicleMarkers({
     map,
     Leaflet: L,
@@ -2362,7 +2373,7 @@ function renderVehicles(allVehicles) {
   layOutMarkerBadges();
   applySelectionHighlight();
   keepSelectedInView();
-  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); setTimeout(restoreConnection, 0); setTimeout(() => { syncArrivals(); updateAtStation(); syncDepartures(); }, 800); } // syncDepartures: the location may have come first
+  if (markers.size && perf.firstVehicle == null) { perf.firstVehicle = Math.round(performance.now()); performance.mark("first-vehicles"); setTimeout(loadFind, 1500); setTimeout(() => { syncArrivals(); updateAtStation(); syncDepartures(); }, 800); } // syncDepartures: the location may have come first
   connectUi?.render();
   applyArrivalBubbles();
 }
@@ -2805,9 +2816,10 @@ document.addEventListener("visibilitychange", syncStopFeed);
 
 // --- "Will I make my connection?" (connection-ui.mjs) -----------------------------
 //
-// Reached from a bus's card (its button shows in the opened card, and in the folded one only beside the bus, when somebody is probably on it) or
-// from the search's empty box. Its code is fetched on the first use, or when the last visit left a connection being followed.
+// Reached from the button in a bus's card or from the search's empty box. Its code is fetched on the first use, or at once when the last visit
+// left a connection being followed.
 const connectButtonEl = document.getElementById("connect-open");
+const connectQuickEl = document.getElementById("connect-quick"); // the same in the folded bar
 const CONNECT_WORDS = connectButtonEl.textContent;
 const KEPT_CONNECTION = "rtd-map-connection"; // connection.mjs, KEPT_KEY
 
@@ -2827,8 +2839,8 @@ const connectHost = {
   createFeed: (onMessage) => createArrivalFeed({ url: arrivalSocketUrl(), parse: parseFrame, onMessage }),
   covered: connectCovered,
   storage: (() => { try { return window.localStorage; } catch { return null; } })(),
-  // The pair was picked, moved or let go: its badges on the map follow.
-  changed: () => { applySelectionHighlight(); applyArrivalBubbles(); }
+  // The pair was picked, moved or let go: its badges on the map follow, and the other buses go or come back.
+  changed: () => { if (Boolean(connectFocus()) !== connectFocused) paintVehicles(); else { applySelectionHighlight(); applyArrivalBubbles(); } }
 };
 
 function loadConnect() {
@@ -2842,7 +2854,7 @@ function loadConnect() {
 async function startConnection(vehicle = null) {
   const ui = await loadConnect();
   connectButtonEl.textContent = ui ? CONNECT_WORDS : "Couldn't load that. Try again";
-  if (!ui) return;
+  if (!ui) { setCardOpen(true); return; } // where the button says so
   findUi?.clearFilter({ restore: false }); // the buses to catch are of every route
   closeCard();
   closeStop();
@@ -2851,23 +2863,18 @@ async function startConnection(vehicle = null) {
 }
 
 function updateConnectRow(vehicle) {
-  const can = Boolean(vehicle) && !cardEl.hidden && !selected.gone && Boolean(cardTripId(vehicle));
-  connectRowEl.hidden = !can;
-  // Settled once for each opening of a card, at the first known position: the reach grows and shrinks with the age of the bus's report, and a
-  // folded card that followed it would change height under somebody's thumb.
-  const person = connectHost.person();
-  if (can && person) selected.aboard ??= nearVehicles([vehicle], person, Date.now()).length > 0;
-  cardEl.classList.toggle("vehicle-card-aboard", can && stopPhotoRowEl.hidden && selected.aboard === true); // one button at most
+  connectRowEl.hidden = connectQuickEl.hidden = !vehicle || cardEl.hidden || selected.gone || !cardTripId(vehicle) || Boolean(connectFocus()); // not on the two already followed
 }
-connectButtonEl.addEventListener("click", () => {
+for (const button of [connectButtonEl, connectQuickEl]) button.addEventListener("click", () => {
   const vehicle = selected?.marker?._vehicle;
   if (vehicle) startConnection(vehicle);
 });
 document.getElementById("connect-card-close").addEventListener("click", () => connectUi?.close());
 
+// Straight away, so that a page opened again shows the two buses and not the map it would otherwise open on.
 function restoreConnection() {
-  try { if (!localStorage.getItem(KEPT_CONNECTION)) return; } catch { return; }
-  loadConnect().then((ui) => ui?.restore());
+  try { connectKept = Boolean(localStorage.getItem(KEPT_CONNECTION)); } catch { /* storage blocked */ }
+  if (connectKept) loadConnect().then((ui) => { ui?.restore(); connectKept = false; });
 }
 
 map.on("zoomend", syncArrivals);
@@ -3020,6 +3027,8 @@ window.addEventListener("pagehide", () => { if (snapshotAt === null) saveSnapsho
 
 // There is no offline helper any more. A phone that still has the old one gets it removed, quietly, after the first vehicles are drawn.
 retireOldWorkerWhenIdle();
+
+restoreConnection();
 
 // ?perf=1 shows the timings on the page. The overlay is a separate file, fetched only then.
 if (new URLSearchParams(location.search).has("perf")) import("/perf.mjs");

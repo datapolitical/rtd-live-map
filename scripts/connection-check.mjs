@@ -1,10 +1,10 @@
-// "Will I make my connection?" (scripted feed and predictions): the button in a bus's card shows in the folded card only beside that bus; it lists what
-// can be caught ahead with the time to spare; a picked one is followed on the card and on the map; the answer changes with the relay's; another bus's card
-// goes over it and gives it back; a reload keeps it; "you're there" and "has left"; and the same from the search, both buses tapped on the map.
+// "Will I make my connection?" (scripted feed and predictions): the button in a bus's card lists what can be caught ahead with the time to spare; a picked
+// one is followed on the card and on the map; the answer changes with the relay's; "you're there" and "has left"; the same from the search, both buses
+// tapped on the map; and while it is followed the map shows those two buses and nothing else, moved by hand, back from another app, or opened again.
 // Usage: PREVIEW_URL=https://... node scripts/connection-check.mjs [outDir]   (BROWSER=chromium where there is no WebKit)
 import fs from "node:fs";
 import * as playwright from "playwright";
-import { useFixedFeed, row, nowS } from "./test-feed.mjs";
+import { useFixedFeed, row, nowS, stationRows } from "./test-feed.mjs";
 import { decodePlaces, metres } from "../public/arrival.mjs";
 import { decodeStops } from "../public/stops.mjs";
 
@@ -41,7 +41,7 @@ const browser = await playwright[process.env.BROWSER || "webkit"].launch();
 
 async function open(scheme, width, { located = true, more = () => [] } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: scheme, timezoneId: "Asia/Tokyo", ...(located ? { geolocation: { latitude: START.lat, longitude: START.lng, accuracy: 15 }, permissions: ["geolocation"] } : {}) });
-  await context.addInitScript(([lat, lng]) => { if (!localStorage.getItem("rtd-map-last-place")) localStorage.setItem("rtd-map-last-place", JSON.stringify([lat, lng])); }, [off.lat, off.lng - 0.006]);
+  await context.addInitScript(([lat, lng]) => { if (location.protocol !== "about:" && !localStorage.getItem("rtd-map-last-place")) localStorage.setItem("rtd-map-last-place", JSON.stringify([lat, lng])); }, [off.lat, off.lng - 0.006]);
   const page = await context.newPage();
   page.setDefaultTimeout(process.env.BROWSER ? 6000 : 12_000);
   page.on("pageerror", (e) => fail(`${scheme} ${width}: page error: ${String(e.message).slice(0, 200)}`));
@@ -79,7 +79,7 @@ const read = (page) => page.evaluate(() => {
   const card = document.getElementById("connect-card");
   const box = card.getBoundingClientRect();
   const ring = document.querySelector("path.found-stop")?.getBoundingClientRect();
-  const button = document.getElementById("connect-open").getBoundingClientRect();
+  const button = document.getElementById("connect-quick").getBoundingClientRect();
   return {
     shown: !card.hidden, text: card.innerText.replace(/\s+/g, " "), word: card.querySelector(".connect-word")?.textContent ?? "", sub: card.querySelector(".connect-sub")?.textContent ?? "",
     rows: [...card.querySelectorAll(".dep-row")].map((r) => r.innerText.replace(/\s+/g, " ")), low: Math.min(...[...card.querySelectorAll(".dep-row, .connect-route")].map((r) => Math.round(r.getBoundingClientRect().height))),
@@ -96,18 +96,19 @@ const until = (page, word) => page.waitForFunction((w) => (document.querySelecto
 async function follow(scheme, width) {
   const tag = (m) => `${scheme} ${width}: ${m}`;
   const { context, page, when, watched, shot } = await open(scheme, width);
-  // a bus somewhere else: no button until its card is opened; the one beside them: there at once
-  await tapBus(page, "10");
-  await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden);
-  let s = await read(page);
-  if (s.button) fail(tag("the folded card of a bus far away offers the connection"));
-  await page.locator("#vehicle-card-bar").tap();
-  if (!(await read(page)).button) fail(tag("the opened card does not offer the connection"));
-  await page.locator("#vehicle-card-close").tap();
+  // the button is in a bus's folded card
+  let s;
   await tapBus(page, "15");
-  await page.waitForFunction(() => document.getElementById("connect-open").getBoundingClientRect().width > 0).catch(() => fail(tag("the card of the bus beside them does not offer the connection")));
+  await page.waitForFunction(() => document.getElementById("connect-quick").getBoundingClientRect().width > 0).catch(() => fail(tag("the card of a bus does not offer the connection")));
+  const words = () => page.evaluate(() => ({ tall: document.getElementById("vehicle-card").getBoundingClientRect().height, words: document.getElementById("connect-open").getBoundingClientRect().width > 0, quick: document.getElementById("connect-quick").getBoundingClientRect().width }));
+  let bar = await words();
+  if (bar.tall > 54.5 || bar.words || bar.quick < 44) fail(tag(`the folded bar: ${JSON.stringify(bar)}`));
+  await page.locator("#vehicle-card-bar").tap();
+  bar = await words();
+  if (!bar.words || bar.quick) fail(tag(`the opened card: ${JSON.stringify(bar)}`));
+  await page.locator("#vehicle-card-bar").tap();
   await shot("1-button");
-  await page.locator("#connect-open").tap();
+  await page.locator("#connect-quick").tap();
   await page.waitForFunction(() => document.querySelector("[data-connect-trip]"));
   s = await read(page);
   await shot("2-list");
@@ -132,10 +133,11 @@ async function follow(scheme, width) {
   when.leave += 400;
   await until(page, "should make it");
   if ((await read(page)).word !== "You should make it") fail(tag("the other one is late too, and the answer stays"));
-  // another bus's card goes over it and gives it back
+  // the card of one of the two goes over it, brings no other bus back, and gives the place back
   await tapBus(page, "40");
-  await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden).catch(() => fail(tag("another bus cannot be opened while one is followed")));
-  if ((await read(page)).shown) fail(tag("two cards at once"));
+  await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden).catch(() => fail(tag("a bus cannot be opened while it is followed")));
+  s = await read(page);
+  if (s.shown || s.button || (await only(page)).badges !== "15,40") fail(tag(`the 40's card over it: ${JSON.stringify(s)}, on the map ${(await only(page)).badges}`));
   await page.locator("#vehicle-card-close").tap();
   await page.waitForFunction(() => !document.getElementById("connect-card").hidden).catch(() => fail(tag("closing the bus does not bring the connection back")));
   // the next visit goes on with it
@@ -197,28 +199,89 @@ async function byHand(scheme, width) {
   await context.close();
 }
 
-// The reach that says "you may be on this one" follows the age of the bus's report. The folded card must not: 200 m away and 30 s old it offers
-// the connection, and a fresh report while the card is open leaves it as it is. Opened again, it is too far.
-async function steady(scheme, width) {
-  const tag = (m) => `${scheme} ${width}, a bus 200 m away: ${m}`;
-  let age = 30;
-  const { context, page } = await open(scheme, width, { more: () => [row({ id: "2001", route: "20", trip: "t20", lat: START.lat + 0.0018, lng: START.lng, at: nowS() - age })] });
-  const size = () => page.evaluate(() => ({ button: document.getElementById("connect-open").getBoundingClientRect().width > 0, height: document.getElementById("vehicle-card").getBoundingClientRect().height }));
-  await tapBus(page, "20");
-  await page.waitForFunction(() => document.getElementById("connect-open").getBoundingClientRect().width > 0).catch(() => fail(tag("with an old report the folded card does not offer the connection")));
-  const before = await size();
-  age = 1;
-  await page.waitForTimeout(6500); // a report comes every 5 s
-  const after = await size();
-  if (!after.button || after.height !== before.height) fail(tag(`the open card went from ${JSON.stringify(before)} to ${JSON.stringify(after)}`));
-  await page.locator("#vehicle-card-close").tap();
-  await tapBus(page, "20");
-  await page.waitForFunction(() => !document.getElementById("vehicle-card").hidden);
-  if ((await size()).button) fail(tag("a fresh report that far away still offers the connection"));
+// The page opened again, and what is there at once: only the two buses, both in view though the person is somewhere else, and their minutes.
+const only = (page) => page.evaluate(() => {
+  const card = document.getElementById("connect-card").getBoundingClientRect();
+  const badges = [...document.querySelectorAll(".vehicle-badge")];
+  const seen = (e) => e && e.getBoundingClientRect().width > 0;
+  return {
+    badges: badges.map((b) => b.childNodes[0].textContent).sort().join(), inView: badges.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= card.top; }),
+    stations: seen(document.getElementById("map-hub-strip")) || document.querySelectorAll(".map-hub-map-marker").length > 0, buttons: seen(document.getElementById("map-find-toggle")) || seen(document.getElementById("map-options-toggle")),
+    show: Boolean(document.querySelector("[data-connect-show]"))
+  };
+});
+const clean = (o, badges) => o.badges === badges && o.inView && !o.stations && !o.buttons;
+
+async function again(scheme, width) {
+  const tag = (m) => `${scheme} ${width}, opened again: ${m}`;
+  const { context, page, when, shot } = await open(scheme, width, { more: () => stationRows() });
+  const swipe = async () => { const x = width / 2; await page.mouse.move(x, 250); await page.mouse.down(); await page.mouse.move(x + 60, 330, { steps: 4 }); await page.mouse.move(x + 140, 420, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(500); };
+  // from the search: the one bus beside them is taken for theirs, and can be refused
+  await page.locator("#map-find-toggle").tap();
+  await page.locator('[data-find="connect"]').tap();
+  await page.waitForFunction(() => document.querySelector("[data-connect-trip]"));
+  await page.locator("[data-connect-not]").tap();
+  await page.waitForFunction(() => /Which bus are you on/.test(document.getElementById("connect-card").textContent) && document.querySelector("[data-connect-mine]")).catch(() => fail(tag("the guessed bus cannot be refused")));
+  await page.locator("[data-connect-mine]").first().tap();
+  await page.waitForFunction(() => document.querySelector("[data-connect-trip]"));
+  await page.locator("[data-connect-trip]").first().tap();
+  await until(page, "make it");
+  await page.waitForTimeout(900);
+  let o = await only(page);
+  await shot("7-only");
+  if (!clean(o, "15,40") || o.show) fail(tag(`followed, the map shows ${JSON.stringify(o)}`));
+  // moved by hand it stays where it was put, also when new positions come; "Show both" goes back
+  await swipe();
+  const put = await page.evaluate(() => window.__leafletMap.getCenter().toString());
+  await page.waitForTimeout(5600);
+  o = await only(page);
+  if (!o.show || put !== await page.evaluate(() => window.__leafletMap.getCenter().toString())) fail(tag(`moved by hand: ${JSON.stringify(o)}`));
+  await page.locator("[data-connect-show]").tap();
+  await page.waitForTimeout(500);
+  o = await only(page);
+  if (!clean(o, "15,40") || o.show) fail(tag(`"Show both": ${JSON.stringify(o)}`));
+  // another app for a while, the map left somewhere else, and their bus late meanwhile
+  await swipe();
+  const visible = (state) => page.evaluate((state) => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state }); Object.defineProperty(document, "hidden", { configurable: true, get: () => state === "hidden" }); document.dispatchEvent(new Event("visibilitychange")); }, state);
+  await visible("hidden");
+  when.arrive += 240;
+  await page.waitForTimeout(1500);
+  if (/miss it/.test((await read(page)).word)) fail(tag("a page in the background still asks the relay"));
+  await visible("visible");
+  await page.waitForFunction(() => /miss it/.test(document.querySelector(".connect-word")?.textContent ?? ""), null, { timeout: 3000 }).catch(() => fail(tag("back from another app the answer is not a new one")));
+  await page.waitForTimeout(500);
+  o = await only(page);
+  if (!clean(o, "15,40") || o.show) fail(tag(`back from another app: ${JSON.stringify(o)}`));
+  // closed and opened again somewhere else in town
+  await context.setGeolocation({ latitude: 39.68, longitude: -104.99, accuracy: 15 });
+  when.arrive -= 240;
+  await page.goto("about:blank");
+  await page.goto(url, { waitUntil: "commit" });
+  await until(page, "make it");
+  await page.waitForTimeout(1200);
+  o = await only(page);
+  await shot("8-again");
+  if (!clean(o, "15,40") || o.show) fail(tag(`a new visit: ${JSON.stringify(o)}`));
+  // off their own bus only the other one matters; when that one has left, the whole map is back
+  when.arrive = nowS() + 20;
+  await page.waitForTimeout(900);
+  when.arrive = null;
+  await until(page, "You're there");
+  await page.waitForTimeout(600);
+  o = await only(page);
+  if (!clean(o, "40")) fail(tag(`at the stop: ${JSON.stringify(o)}`));
+  when.leave = nowS() + 20;
+  await page.waitForTimeout(900);
+  when.leave = null;
+  await until(page, "has left");
+  await page.evaluate(() => { const m = window.__leafletMap; m.setZoom(13, { animate: false }); });
+  await page.waitForTimeout(900);
+  o = await only(page);
+  if (o.badges.split(",").length < 4 || !o.buttons) fail(tag(`the other one has left, and the map is still ${JSON.stringify(o)}`));
   await context.close();
 }
 
-await Promise.all([follow("light", 375), follow("dark", 430), byHand("dark", 375), steady("light", 402)].map((p) => p.catch((e) => fail(String(e.stack ?? e).slice(0, 700)))));
+await Promise.all([follow("light", 375), follow("dark", 430), byHand("dark", 375), again("light", 402)].map((p) => p.catch((e) => fail(String(e.stack ?? e).slice(0, 700)))));
 await browser.close();
 console.log(failed ? "Failed." : "All good.");
 process.exit(failed ? 1 : 0);

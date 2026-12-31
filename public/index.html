@@ -145,15 +145,18 @@
 
     <div class="vehicle-card" id="vehicle-card" hidden>
       <button type="button" class="vehicle-card-close" id="vehicle-card-close" aria-label="Close">&times;</button>
+      <button type="button" class="vehicle-card-quick" id="connect-quick" aria-label="Will I make my connection?" title="Will I make my connection?" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8.5h15M15 4.5l4 4-4 4M20 15.5H5M9 11.5l-4 4 4 4"></path></svg></button>
       <button type="button" class="vehicle-card-bar" id="vehicle-card-bar" aria-expanded="false" aria-controls="vehicle-card-body">
         <span class="vehicle-card-summary" id="vehicle-card-summary"></span>
         <svg class="vehicle-card-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"></path></svg>
       </button>
-      <div class="vehicle-card-photo" id="vehicle-card-photo" hidden>
-        <button type="button" class="stop-photo-button" id="stop-photo-open">Show me the stop</button>
-      </div>
-      <div class="vehicle-card-connect" id="vehicle-card-connect" hidden>
-        <button type="button" class="stop-photo-button" id="connect-open">Will I make my connection?</button>
+      <div class="vehicle-card-actions">
+        <div class="vehicle-card-photo" id="vehicle-card-photo" hidden>
+          <button type="button" class="stop-photo-button" id="stop-photo-open">Show me the stop</button>
+        </div>
+        <div class="vehicle-card-photo" id="vehicle-card-connect" hidden>
+          <button type="button" class="stop-photo-button" id="connect-open">Will I make my connection?</button>
+        </div>
       </div>
       <div class="vehicle-card-body" id="vehicle-card-body"></div>
     </div>

@@ -35,7 +35,7 @@ the page works without it and has a TODO at the spot).
 | Finding a stop by name or number, with no location needed: its next buses with their destinations, and minutes on those buses only | new |
 | From a stop in a bus's list to everything coming there; the gate, track or street of each line at a station; the stop's photo | new |
 | Saved stops: a star on a stop's card, the list in the search while nothing is typed; kept on that phone only | new |
-| "Will I make my connection?": from a bus's card or the search, pick the bus to catch; one card follows both and says whether there is time | new |
+| "Will I make my connection?": from a bus's card or the search, pick the bus to catch; the map then shows only those two, and one card says whether there is time; it goes on when the page is opened again | new |
 
 ## The card and the stops
 

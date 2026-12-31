@@ -1927,9 +1927,15 @@ body:has(.map-options-panel:not([hidden])) .leaflet-bottom {
 
 /* "Show me the stop": one small button under the vehicle card's bar, present only when the card's bus is coming to one of
    the person's nearby stops that has a photo (stop-photos.mjs). Hidden, it takes no room. */
+.vehicle-card-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+}
+
 .vehicle-card-photo {
   flex: none;
-  padding: 0 10px 6px;
+  padding: 0 0 6px 10px;
 }
 
 .vehicle-card-photo[hidden] {
@@ -2445,18 +2451,53 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
   cursor: default;
 }
 
-/* "Will I make my connection?" (connection-ui.mjs): a button in a bus's opened card (in the folded one only beside that bus), a row in the
-   search's empty box, and a card in the stop card's place and look. */
-.vehicle-card-connect {
-  flex: none;
-  padding: 0 10px 6px;
+/* In the folded bar "Will I make my connection?" is a small button beside the close button, so the bar keeps its height; the opened card has it in words. */
+.vehicle-card-quick {
+  position: absolute;
+  top: 0;
+  right: 44px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-bright);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.vehicle-card-connect[hidden],
-.vehicle-card:not(.vehicle-card-open):not(.vehicle-card-aboard) .vehicle-card-connect {
+.vehicle-card-quick svg {
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vehicle-card-quick[hidden],
+.vehicle-card-open .vehicle-card-quick,
+.vehicle-card:not(.vehicle-card-open) #vehicle-card-connect {
   display: none;
 }
 
+.vehicle-card-quick:not([hidden]) + .vehicle-card-bar {
+  padding-right: 92px;
+}
+
+.vehicle-card-open .vehicle-card-quick + .vehicle-card-bar {
+  padding-right: 48px;
+}
+
+/* "Will I make my connection?" (connection-ui.mjs): a button in a bus's card, a row in the search's empty box, and a card in the stop card's
+   place and look. */
 .map-find-connect {
   display: block;
   width: 100%;
@@ -2532,46 +2573,68 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
 .connect-plain { color: var(--text-bright); }
 .connect-long { color: var(--text); }
 
-/* The answer, then each bus at the stop. */
+/* The answer, then each bus at the stop: read at a glance, on a moving bus. */
 .connect-answer {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 10px;
-  min-height: 34px;
-  padding-right: 40px;
+  flex-direction: column;
+  padding: 2px 40px 8px 0;
 }
 
 .connect-word {
-  font-size: 18px;
+  font-size: 23px;
   font-weight: 800;
+  line-height: 30px;
 }
 
 .connect-sub {
   color: var(--text-bright);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
+  line-height: 22px;
 }
 
 .connect-leg {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  min-height: 30px;
+  gap: 10px;
+  min-height: 36px;
+  border-top: 1px solid var(--line);
+}
+
+.connect-leg .dep-badge { /* both lines start at the same place */
+  min-width: 44px;
+}
+
+/* The map is for the two buses and the stop: its buttons would only look out from behind the card. */
+body:has(#connect-card:not([hidden]) .connect-answer:not([data-state="left"])) .leaflet-bottom.leaflet-right .leaflet-control:not(.leaflet-control-attribution) {
+  display: none;
 }
 
 .connect-what {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--text-bright);
+  font-size: 14px;
+  line-height: 18px;
 }
 
 .connect-time {
-  font-size: 14px;
+  color: var(--text-bright);
+  font-size: 17px;
   font-weight: 700;
+}
+
+.connect-old .connect-time { /* the last known times, until new ones are in */
+  opacity: 0.5;
+}
+
+.connect-not {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-bright);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .connect-foot {
