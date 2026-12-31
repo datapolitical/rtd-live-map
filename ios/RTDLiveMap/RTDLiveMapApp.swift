@@ -142,6 +142,7 @@ struct MapScreen: View {
     @ObservedObject var browse: BrowseModel
     @StateObject private var locator = Locator()
     @StateObject private var rides = RidesHub.standard()
+    @StateObject private var connection = ConnectionModel()
     @Environment(\.scenePhase) private var phase
     @State private var command: MapCommand?
     @State private var showSearch = false
@@ -179,19 +180,21 @@ struct MapScreen: View {
             ZStack(alignment: .topLeading) {
                 TimelineView(.periodic(from: .now, by: 10)) { clock in
                     let now = clock.date.timeIntervalSince1970
-                    TransitMap(scene: rides.marked(browse.scene(fleet: model.fleet, now: now)), routes: model.fleet?.routes ?? [:],
+                    TransitMap(scene: connection.focused(rides.marked(browse.scene(fleet: model.fleet, now: now)), fleet: model.fleet, now: now),
+                               routes: model.fleet?.routes ?? [:],
                                selection: model.selection, selectedLine: model.selected?.line ?? "",
                                stops: tripStops, pickedStop: model.state.stop, following: model.state.following,
                                command: command, now: now,
                                showLocation: phase == .active && locator.authorized,
                                example: model.link == .example,
-                               pick: { browse.pickVehicle($0) },
+                               pick: { if !connection.picked($0) { browse.pickVehicle($0) } },
                                pickStop: { pickStop($0, fromMap: true) },
                                pickHub: { browse.tapHub($0) },
                                dismiss: { model.select(nil) },
                                riderMoved: {
                                    model.riderMoved()
                                    browse.handMoved()
+                                   connection.handMoved()
                                    rides.touched()
                                    handTouched = true
                                },
@@ -203,7 +206,7 @@ struct MapScreen: View {
                     HStack(alignment: .top) {
                         FeedStatus(model: model)
                         Spacer(minLength: 4)
-                        RidesButton(hub: rides)
+                        RidesButton(hub: rides).hiddenFor(connection)
                         Button {
                             rides.touched()
                             locator.locate()
@@ -217,8 +220,9 @@ struct MapScreen: View {
                         }
                         .accessibilityLabel("Center on my location")
                         .disabled(locator.locating)
+                        .hiddenFor(connection)
                     }
-                    StationStrip(browse: browse, live: model)
+                    StationStrip(browse: browse, live: model).hiddenFor(connection)
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
@@ -233,7 +237,29 @@ struct MapScreen: View {
             if next == .active { model.activate() }
             else if next == .background { model.enterBackground() }
             browse.setActive(next == .active)
+            connection.setActive(next == .active)
+            if next == .background { connection.wentToBackground() }
         }
+        .onChange(of: connection.command?.token) { _, _ in
+            if let point = connection.command { command = point }
+        }
+        .task {
+            // The Lock Screen card of a followed pair; the sample screens (no network) have none.
+            var cards = true
+            #if DEBUG
+            cards = model.link != .example
+            #endif
+            if cards {
+                connection.useCards(ConnectionActivities(location: rides.location, diagnostics: rides.diagnostics,
+                                                         vehicleCardUp: { rides.activities.followed != nil },
+                                                         handCardUp: { AutomaticCards.replacesConnection(followed: rides.activities.followed) },
+                                                         endVehicleCard: { rides.stopFollowing() }))
+            }
+            rides.connectionFollowed = { connection.pair != nil }
+            connection.attach(live: model, browse: browse)
+        }
+        .onReceive(rides.activities.$followed) { if AutomaticCards.replacesConnection(followed: $0) { connection.vehicleCardStarted() } }
+        .onOpenURL { url in if let target = ConnectionLink.parse(url) { connection.opened(mine: target.mine, theirs: target.theirs) } }
         .onChange(of: locator.command?.token) { _, _ in
             if let point = locator.command { command = point }
         }
@@ -270,8 +296,24 @@ struct MapScreen: View {
                 showSearch = true
             }
             if SampleSite.flag("-SampleSettings") { showSettings = true }
+            SampleConnection.start(connection, live: model, browse: browse)
             #endif
         }
+        .environment(\.connection, connection)
+    }
+
+    // How much of the room the connection panel may take before it scrolls. The sample pictures at the largest text size can ask
+    // for more (`-SampleTallPanel`) so that the buttons at the foot of the panel ("Next 20") are in the picture; the app never does.
+    private var connectionPanelShare: CGFloat {
+        #if DEBUG
+        if SampleSite.flag("-SampleTallPanel") { return 0.9 }
+        #endif
+        return 0.55
+    }
+
+    // The connection card is what the panel shows only when nothing else has taken its place.
+    private var connectionPanel: Bool {
+        connection.showsCard && model.selection == nil && browse.stop == nil && browse.departurePick == nil && browse.filter == nil
     }
 
     // MARK: The panel along the bottom
@@ -302,6 +344,8 @@ struct MapScreen: View {
                 DepartureCard(browse: browse, live: model)
             } else if browse.filter != nil {
                 RouteBar(browse: browse, live: model)
+            } else if connection.showsCard {
+                ConnectionCard(model: connection, maxHeight: roomHeight * connectionPanelShare)
             }
             RidesBanners(hub: rides)
             if let notice = browse.notice {
@@ -313,7 +357,7 @@ struct MapScreen: View {
                         browse.notice = nil
                     }
             }
-            if !expanded || model.selection == nil || model.selected == nil {
+            if (!expanded || model.selection == nil || model.selected == nil) && !connectionPanel {
                 HStack(spacing: 10) {
                     Button {
                         rides.touched()

@@ -75,6 +75,80 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The card of "Will I make my connection?" on the same locked simulator: plenty of time, in doubt, the other bus has left
+  # and "You're there", in dark and light. A separate job so the first one stays short.
+  lock-screen-connection:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Connection card on the Lock Screen
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-connection" connection
+      - name: Save the Lock Screen screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-connection
+          path: ${{ runner.temp }}/lock-screen-connection
+          retention-days: 7
+          if-no-files-found: warn
+
+  # "Not updated", said by the app itself. The probe follows a made-up pair with the app's own code and a relay feed that stops
+  # answering; the screen goes off, nothing sends the card, and the card must say "Not updated" about two minutes after the
+  # last answer because the app's code sent it. (iOS did not redraw a card at its stale date on the simulator, so the app does
+  # not wait for that.) Dark and light; most of its time is spent waiting.
+  lock-screen-silent:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Not updated, said by the app
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-silent" silent
+      - name: Save the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-silent
+          path: ${{ runner.temp }}/lock-screen-silent
+          retention-days: 7
+          if-no-files-found: warn
+
+  # What iOS does with a card whose app is gone. The card starts with a stale date 130 seconds ahead, the app is terminated, the
+  # screen goes off, and the Lock Screen is photographed at about 1, 3, 5 and 8 minutes. Each card must still be current at the
+  # first picture and must say it is old (not updated, or the clock time) at the last two: a card nobody can update never keeps
+  # saying "You should make it" or counting minutes. One job for each card.
+  lock-screen-dead-connection:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The connection card after its app was closed
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-dead-connection" dead-connection
+      - name: Save the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-dead-connection
+          path: ${{ runner.temp }}/lock-screen-dead-connection
+          retention-days: 7
+          if-no-files-found: warn
+
+  lock-screen-dead-ride:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The followed ride's card after its app was closed
+        run: bash ios/lock-screen.sh "$RUNNER_TEMP/lock-screen-dead-ride" dead-ride
+      - name: Save the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock-screen-dead-ride
+          path: ${{ runner.temp }}/lock-screen-dead-ride
+          retention-days: 7
+          if-no-files-found: warn
+
   # The minutes on the Lock Screen after the screen has been off: a phone in a pocket. The simulator's screen is turned off
   # for 45 and 150 seconds at a time, woken, photographed, and the minutes in the picture are compared with the clock.
   # A separate job because most of its time is spent waiting.

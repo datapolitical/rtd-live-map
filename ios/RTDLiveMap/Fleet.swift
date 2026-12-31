@@ -133,6 +133,9 @@ struct Arrival: Identifiable, Equatable {
     // prediction when there is one. Rides and alerts compare the two.
     var scheduled: TimeInterval?
     var status: String = ""
+    // The feed's predicted arrival and departure apart, which "Will I make my connection?" tells apart (Connection/).
+    var predictedArrival: TimeInterval?
+    var predictedDeparture: TimeInterval?
 }
 
 enum Frame {

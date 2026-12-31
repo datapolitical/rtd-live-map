@@ -35,12 +35,34 @@ struct RideActivityState: Codable, Hashable {
     // The time the card counts to: the prediction, else the timetable.
     var lastKnownTime: Date? { predicted ?? scheduled }
 
-    // The date the system should call this content old: two minutes after the last report, but never before the
-    // stop's own time. A card nobody updates is drawn again once, at this date, so that draw has to come after the
-    // stop's time: it then reads "Passed 8:06 AM", never a countdown or a "Last known" that looks like a coming
-    // vehicle. While the app runs and has no new answer it makes the card stale itself (RideActivities.flagOld).
-    // The last update ("Arrived") is never old.
+    // True while the card shows minutes: a live prediction with a report, not handed to iOS, not canceled. Every other card
+    // shows a clock time ("Last known 8:06 AM", "Expected", "Scheduled") or plain words, which do not go wrong by themselves.
+    var showsMinutes: Bool {
+        basis == .live && predicted != nil && reportedAt != nil && !handedOff && !canceled && arrivedAt == nil
+    }
+
+    // The date the system should call this content old. A card with minutes is old two minutes after its last report, whatever
+    // the stop's time is: the minutes are plain text, only as new as the moment the card was drawn, and nothing counts them
+    // down. A card that shows a clock time keeps the later date: never before the stop's own time, so that the one draw
+    // after it reads "Passed 8:06 AM", never a "Last known" that looks like a coming vehicle. The last update ("Arrived") is
+    // never old. iOS may not draw the card at this date at all, so while the app runs and has no new answer it sends the old
+    // card itself (RideActivities.flagOld).
     var staleDate: Date? {
+        guard arrivedAt == nil else { return nil }
+        if showsMinutes { return reportedAt.map { $0.addingTimeInterval(Self.freshSeconds) } }
+        return passedDate
+    }
+
+    // The stale date for a card put up again at `now`: the two-minute date while it is still ahead; when the report is already
+    // older than that the card shows a clock time until the app sends a new answer, and keeps the later date (a date that
+    // has already passed is no use: a card started with one is not drawn at all).
+    func staleDate(after now: Date) -> Date? {
+        staleDate.flatMap { $0 > now ? $0 : nil } ?? passedDate.flatMap { $0 > now ? $0 : nil }
+    }
+
+    // The later date: two minutes after the report but never before the stop's time. For a card that shows a clock time, and
+    // for a card whose report is already old when it is drawn again.
+    var passedDate: Date? {
         guard arrivedAt == nil else { return nil }
         let report = reportedAt.map { $0.addingTimeInterval(Self.freshSeconds) }
         let passed = lastKnownTime.map { $0.addingTimeInterval(1) }
@@ -213,7 +235,9 @@ struct RideCardText: Equatable {
             if old {
                 if predicted <= now { return passed(predicted) }
                 // Old data is never minutes: the minutes would be wrong by the time anyone reads them. It is the time RTD last gave.
-                let note = age.map { "Not updated \u{00B7} " + RideActivityDisplay.elapsed(Int($0)) + " ago" } ?? "Not updated \u{00B7} update time unknown"
+                // When the report was made is a clock time too, never "2 min ago": the card is plain text that nothing draws again,
+                // so "ago" would stand still while the clock moved on (it said "2 min ago" eight minutes later).
+                let note = state.reportedAt.map { "Not updated \u{00B7} as of " + Denver.clock($0) } ?? "Not updated \u{00B7} update time unknown"
                 return card(Denver.clock(predicted), small: "Last known", status: note, icon: "clock.badge.exclamationmark",
                             tone: .warning, current: false)
             }

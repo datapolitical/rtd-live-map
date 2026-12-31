@@ -15,6 +15,8 @@ final class LockScreenUITests: XCTestCase {
 
     // The time the card counts to, from the app's own words ("started later due 1767174000.5").
     private var due: Date?
+    // The card's stale date, when the app says it ("started dead-ride stale 1767174130.0").
+    private var stale: Date?
 
     private lazy var folder: String = {
         let path = ProcessInfo.processInfo.environment["LOCKCARD_OUT"] ?? NSTemporaryDirectory() + "lockcard"
@@ -127,6 +129,10 @@ final class LockScreenUITests: XCTestCase {
         if let found = status.label.range(of: "due [0-9.]+", options: .regularExpression) {
             due = Date(timeIntervalSince1970: Double(status.label[found].dropFirst(4)) ?? 0)
         }
+        stale = nil
+        if let found = status.label.range(of: "stale [0-9.]+", options: .regularExpression) {
+            stale = Date(timeIntervalSince1970: Double(status.label[found].dropFirst(6)) ?? 0)
+        }
         return app
     }
 
@@ -138,16 +144,23 @@ final class LockScreenUITests: XCTestCase {
 
     // Waits until a ride card of any kind is on the Lock Screen (the first card in a freshly started simulator can take a
     // while, and a picture taken before it is drawn says nothing about the card). Answers the Live Activities question too.
+    // One look at the Lock Screen's elements can take half a minute on a busy runner (the dead-ride job once spent 31 seconds on
+    // the first question, 12 on the second and 9 on the third), so the clock alone cannot end the wait: that run gave up after one
+    // look, with the Live Activities question just drawn over the card (where the elements of the card are not in the tree), and the
+    // picture taken a moment later showed the card. At least three looks are made, each one asking the question first, and the
+    // question is answered before the card is looked for again.
     @discardableResult
     private func waitForAnyCard(_ seconds: TimeInterval) -> Bool {
-        let pattern = ".*(Union Station|Extraordinarily|Colfax|[0-9]+ min|Scheduled|Last known).*"
+        let pattern = ".*(Union Station|Extraordinarily|Colfax|[0-9]+ min|Scheduled|Last known|make it|be close|re there|has left|Not updated).*"
         let end = Date().addingTimeInterval(seconds)
-        repeat {
+        var looks = 0
+        while true {
             allowIfAsked()
+            looks += 1
             if springboard.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch.exists { return true }
+            if looks >= 3 && Date() >= end { return false }
             sleep(2)
-        } while Date() < end
-        return false
+        }
     }
 
     // The words the accessibility tree gives for the card, to set beside what the picture shows. Read from one snapshot of the
@@ -228,6 +241,135 @@ final class LockScreenUITests: XCTestCase {
     func testDark() { looks(at: states, .dark, "dark") }
 
     func testLight() { looks(at: states, .light, "light") }
+
+    // The card of "Will I make my connection?": plenty of time, in doubt, the other bus has left, and "You're there".
+    private let connectionStates = ["connection-plenty", "connection-doubt", "connection-left", "connection-there"]
+
+    func testConnectionDark() { looks(at: connectionStates, .dark, "dark") }
+
+    func testConnectionLight() { looks(at: connectionStates, .light, "light") }
+
+    // "Not updated", said by the app. The probe follows a made-up pair with the app's own code (ConnectionActivities) and a
+    // relay feed that answers for 30 seconds and then never comes back. The screen goes off and nothing here touches the card:
+    // when it is woken two minutes and a half later (the last answer was two minutes and a half ago at most) the card says "Not
+    // updated" only if the app's code sent it. ticks.log says when the app did, and ios/lock-screen-check.py checks that line.
+    private func silentFeed(_ appearance: XCUIDevice.Appearance, _ label: String) {
+        let app = start("connection-silent", appearance)
+        let began = Date()
+        sleep(3)
+        // The Lock Screen's question about Live Activities comes first and is answered, so it never covers the card.
+        pressLock()
+        sleep(3)
+        pressLock()
+        XCTAssertTrue(waitForAnyCard(40), "the card did not appear on the Lock Screen")
+        save("\(label)-connection-silent-before")
+        note("silent: first picture \(Int(Date().timeIntervalSince(began))) s after the card started")
+        copyArchives("\(label)-silent-before")
+        pressLock()          // asleep
+        sleep(UInt32(max(1, Int(began.addingTimeInterval(205).timeIntervalSinceNow))))
+        pressLock()          // awake on the Lock Screen
+        sleep(3)
+        allowIfAsked()
+        _ = waitForAnyCard(20)
+        save("\(label)-connection-silent-after")
+        note("silent: second picture \(Int(Date().timeIntervalSince(began))) s after the card started")
+        copyArchives("\(label)-silent-after")
+        unlock()
+        withExtendedLifetime(app) {}
+    }
+
+    func testConnectionNotUpdatedDark() { silentFeed(.dark, "dark") }
+
+    func testConnectionNotUpdatedLight() { silentFeed(.light, "light") }
+
+    // What iOS does with a card whose app has been closed: nothing will send it again, and its stale date is 130 seconds after
+    // it started. The app is terminated (not just sent to the background), the screen goes off, and the Lock Screen is
+    // photographed at about 1, 3, 5 and 8 minutes after the card started. steps.log says how long after the card started
+    // and after its stale date each picture was taken; ios/lock-screen-check.py prints the words in each.
+    //
+    // This is five tests, not one. In two runs XCTest ended the one long test at about 300 seconds with "com.chrisfnicholson.RTDLiveMap
+    // crashed in <external symbol>" (the app had been terminated by this test more than three minutes before), and a test that XCTest
+    // ends that way does not go on, whatever continueAfterFailure says: the 5 and 8 minute pictures were never taken. XCTest runs the
+    // tests of a class one after the other, in name order, in the same process, so each part is a test of its own and the
+    // numbers in the names keep them in order: 1 closes the app and takes the 1 and 3 minute pictures; 2 and 4 put the screen to
+    // sleep and, a little before each picture, ask XCTest one plain question, so that a message that has been waiting for the next
+    // call lands in a test that has no picture to take; 3 and 5 take the 5 and 8 minute pictures. A crash still fails whichever
+    // test it lands in, and ios/lock-screen.sh keeps whatever crash report the system wrote (the "evidence" folder).
+    private static var dead: [String: (began: Date, stale: Date?)] = [:]
+
+    private func deadStart(_ scenario: String, _ label: String) {
+        let app = start(scenario, .dark)
+        let began = Date()
+        Self.dead[label] = (began, stale)
+        sleep(3)
+        pressLock()
+        sleep(3)
+        pressLock()
+        XCTAssertTrue(waitForAnyCard(40), "the card did not appear on the Lock Screen")
+        save("\(label)-0")
+        app.terminate()
+        note("\(label): the app was terminated \(Int(Date().timeIntervalSince(began))) s after the card started; "
+             + "its stale date is \(Int(stale?.timeIntervalSince(began) ?? -1)) s after the start")
+        for seconds in [60, 180] { deadLook(label, seconds) }
+    }
+
+    // The screen goes off (unless it already is), the time comes, the screen is woken and the Lock Screen is photographed.
+    private func deadLook(_ label: String, _ seconds: Int, asleep: Bool = false) {
+        guard let card = Self.dead[label] else {
+            XCTFail("the first test of this check did not run: there is no time the card started")
+            return
+        }
+        if !asleep { pressLock() }      // asleep
+        let wait = Int(card.began.addingTimeInterval(Double(seconds)).timeIntervalSinceNow)
+        if wait > 0 { sleep(UInt32(wait)) }
+        pressLock()      // awake on the Lock Screen
+        sleep(2)
+        allowIfAsked()
+        let name = "\(label)-\(seconds)"
+        save(name)
+        let since = Date().timeIntervalSince(card.began)
+        note("dead picture \(name).png: \(Int(since)) s after the card started, \(Int(since - (card.stale?.timeIntervalSince(card.began) ?? 0))) s after its stale date")
+    }
+
+    // The screen goes off and stays off until `lead` seconds before the picture's time; then XCTest is asked one plain question.
+    private func deadRest(_ label: String, before seconds: Int, lead: Int = 20) {
+        guard let card = Self.dead[label] else {
+            XCTFail("the first test of this check did not run: there is no time the card started")
+            return
+        }
+        pressLock()      // asleep
+        let wait = Int(card.began.addingTimeInterval(Double(seconds - lead)).timeIntervalSinceNow)
+        if wait > 0 { sleep(UInt32(wait)) }
+        note("\(label): the screen is off, \(Int(Date().timeIntervalSince(card.began))) s after the card started; asking XCTest a plain question")
+        _ = springboard.state
+        note("\(label): XCTest answered it")
+    }
+
+    func testDeadAppConnection1Start() { deadStart("connection-dead", "deadconn") }
+
+    func testDeadAppConnection2Before300() { deadRest("deadconn", before: 300) }
+
+    func testDeadAppConnection3At300() { deadLook("deadconn", 300, asleep: true) }
+
+    func testDeadAppConnection4Before480() { deadRest("deadconn", before: 480) }
+
+    func testDeadAppConnection5At480() {
+        deadLook("deadconn", 480, asleep: true)
+        unlock()
+    }
+
+    func testDeadAppRide1Start() { deadStart("dead-ride", "deadride") }
+
+    func testDeadAppRide2Before300() { deadRest("deadride", before: 300) }
+
+    func testDeadAppRide3At300() { deadLook("deadride", 300, asleep: true) }
+
+    func testDeadAppRide4Before480() { deadRest("deadride", before: 480) }
+
+    func testDeadAppRide5At480() {
+        deadLook("deadride", 480, asleep: true)
+        unlock()
+    }
 
     // The screen goes off for a while and is woken, as a phone in a pocket is. Each look is a wake of the Lock Screen: one
     // picture about a second after waking, one a few seconds later, and the accessibility tree's words. steps.log gets

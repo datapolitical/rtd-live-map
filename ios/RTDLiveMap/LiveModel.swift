@@ -39,6 +39,9 @@ final class LiveModel: ObservableObject {
     // The stops of the trips asked for to draw a picked route's line (one per direction): an empty list says
     // the trip could not be had. Owned by whoever asked (BrowseModel).
     @Published private(set) var lineStops: [String: [Arrival]] = [:]
+    // The stops of the trips "Will I make my connection?" follows (Connection/), by trip. Owned by ConnectionModel.
+    @Published private(set) var connectionStops: [String: [Arrival]] = [:]
+    private(set) var connectionFailed = Set<String>()     // trips whose stops the relay could not give (an error, not an empty answer)
     var selection: String? { state.vehicle }
     var selected: Vehicle? { selection.flatMap { fleet?.vehicles[$0] } }
     // A vehicle a Live Activity follows: its trip keeps being requested while nothing else is selected.
@@ -59,6 +62,7 @@ final class LiveModel: ObservableObject {
     private var repairTimer: Task<Void, Never>?
     private var relay = RelaySession()
     private var lineWanted: Set<String> = []
+    private var connectionWanted: Set<String> = []
     private var generation = 0
     private var failures = 0
     private var lastFrame = Date()
@@ -272,6 +276,12 @@ final class LiveModel: ObservableObject {
     // A trip reply: the open card's trip, or one asked for a route's line.
     private func received(trip: String, arrivals: [Arrival]?) {
         if lineWanted.remove(trip) != nil { lineStops[trip] = arrivals ?? [] }
+        if connectionWanted.remove(trip) != nil {
+            if let arrivals { connectionStops[trip] = arrivals; connectionFailed.remove(trip) } else {
+                connectionFailed.insert(trip)
+                if connectionStops[trip] == nil { connectionStops[trip] = [] }
+            }
+        }
         if trip == lastTrip, trip == requested?.tripToRequest {
             stops = arrivals.map(Stops.ready) ?? .unavailable
             state.dropStop(ifMissingFrom: (arrivals ?? []).upcoming(at: now).map(\.id))
@@ -291,6 +301,26 @@ final class LiveModel: ObservableObject {
         sendLine(trip)
     }
 
+    // The stops of a trip for the connection card: asked once, answered into `connectionStops`; `refresh` asks again and
+    // keeps the old answer until the new one comes.
+    func requestConnectionTrip(_ trip: String, refresh: Bool = false) {
+        guard !trip.isEmpty, refresh || connectionStops[trip] == nil else { return }
+        #if DEBUG
+        if link == .example {
+            connectionStops[trip] = SampleConnection.stops(trip: trip, now: now)
+            return
+        }
+        #endif
+        connectionWanted.insert(trip)
+        sendLine(trip)
+    }
+
+    func forgetConnectionTrips(except keep: Set<String> = []) {
+        connectionWanted = connectionWanted.intersection(keep)
+        connectionStops = connectionStops.filter { keep.contains($0.key) }
+        connectionFailed = connectionFailed.intersection(keep)
+    }
+
     func forgetLines(except keep: Set<String> = []) {
         lineWanted = lineWanted.intersection(keep)
         lineStops = lineStops.filter { keep.contains($0.key) }
@@ -305,6 +335,7 @@ final class LiveModel: ObservableObject {
 
     private func resendLines() {
         for trip in lineWanted { sendLine(trip) }
+        for trip in connectionWanted { sendLine(trip) }
     }
 
     private func reconnect() {

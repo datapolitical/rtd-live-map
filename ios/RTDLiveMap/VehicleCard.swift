@@ -64,6 +64,7 @@ struct VehicleCard: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
+                ConnectionButton(item: item, rail: route.isRail)
                 Button(action: recenter) {
                     Image(systemName: "scope").font(.title3).frame(width: 44, height: 44)
                 }.accessibilityLabel("Center on vehicle")
@@ -197,13 +198,27 @@ struct CappedScroll<Content: View>: View {
         self.content = content()
     }
 
+    private static var contentId: String { "capped-scroll-content" }
+
     var body: some View {
-        ScrollView {
-            content.background(GeometryReader { Color.clear.preference(key: NaturalHeightKey.self, value: $0.size.height) })
+        ScrollViewReader { proxy in
+            ScrollView {
+                content
+                    .background(GeometryReader { Color.clear.preference(key: NaturalHeightKey.self, value: $0.size.height) })
+                    .id(Self.contentId)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: natural > 0 ? min(natural, limit) : min(limit, 320))
+            .onPreferenceChange(NaturalHeightKey.self) { natural = $0 }
+            #if DEBUG
+            // The sample pictures at the largest text size (`-SampleScrollToEnd`) show the foot of the panel, where its buttons are.
+            .task {
+                guard CommandLine.arguments.contains("-SampleScrollToEnd") else { return }
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                proxy.scrollTo(Self.contentId, anchor: .bottom)
+            }
+            #endif
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: natural > 0 ? min(natural, limit) : min(limit, 320))
-        .onPreferenceChange(NaturalHeightKey.self) { natural = $0 }
     }
 }
 
