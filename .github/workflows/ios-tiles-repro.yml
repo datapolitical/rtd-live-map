@@ -1,0 +1,39 @@
+# Temporary: reproduces the blank street background on an iPhone simulator (Safari, sent to the background, appearance flipped,
+# brought back), with this branch's early-map.js and with main's. Not part of the final change.
+name: ios-tiles-repro
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/ios-tiles-repro.yml"
+      - "scripts/sim-repro-server.mjs"
+      - "scripts/sim-repro.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Build the page with its tiles
+        run: |
+          COMMIT_SHA="$GITHUB_SHA" node scripts/build.mjs
+          GH_TOKEN="${{ github.token }}" scripts/fetch-tiles.sh dist
+          node scripts/inject-tile-index.mjs dist
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/main/public/early-map.js" -o "$RUNNER_TEMP/main-early-map.js"
+          ls dist | head -30
+      - name: Run the simulator
+        run: bash scripts/sim-repro.sh "$RUNNER_TEMP/sim-out" "$RUNNER_TEMP/main-early-map.js"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sim-out
+          path: ${{ runner.temp }}/sim-out
+          if-no-files-found: warn
