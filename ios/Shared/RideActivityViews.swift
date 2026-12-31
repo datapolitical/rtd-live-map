@@ -38,28 +38,63 @@ struct RideBadgeSmall: View {
     }
 }
 
-// The big number: whole minutes in words ("8 min", "now"), never m:ss. From iOS 18 the system keeps the minutes ticking
+// The big number: whole minutes in words ("8 minutes", "now"), never m:ss. From iOS 18 the system keeps the minutes ticking
 // down by itself between updates (SystemFormatStyle.Timer at minute precision); before that the app pushes an update each
 // time the minute changes. Words ("Scheduled", "Last known", "Canceled", "Arrived") are plain text.
+//
+// The card's width must never come from the ticking text. iOS measures a Live Activity in another process, where a Text
+// that ticks by itself has no width that can be laid out, and a row that is fixed to the width of its contents (fixedSize)
+// turns that into a size that is not a number: the whole card is then drawn blank. So the ticking text is laid over plain
+// text that sets the width (the same words as they read now; the count only falls, so it never gets wider), and the
+// ticking text takes whatever size it is given.
 struct RideBigText: View {
     let text: RideCardText
     var font: Font = .title2.weight(.bold)
-    var limit: CGFloat = 130
+    var limit: CGFloat = 130        // no longer used: the width comes from the words themselves. Kept so callers still compile.
 
     var body: some View {
         Group {
             if #available(iOS 18.0, *), let target = text.bigDate {
-                Text(.currentDate, format: .timer(countingDownIn: Swift.min(Date(), target)..<target, showsHours: false, maxFieldCount: 1,
-                                                  maxPrecision: .seconds(60)))
+                RideTickingMinutes(target: target)
             } else {
-                Text(text.big)
+                Text(text.big).fixedSize(horizontal: true, vertical: false)
             }
         }
         .font(font)
         .lineLimit(1)
         .foregroundStyle(RideTint.color(text.tone))
-        // Its own width and no more: a frame with a maximum width would claim that much and squeeze the names beside it.
+    }
+}
+
+// Whole minutes left until `target`, counting down on their own.
+@available(iOS 18.0, *)
+struct RideTickingMinutes: View {
+    let target: Date
+
+    // The system's minute timer. Its range starts now: it counts down the time left and reads "0 minutes" at the end.
+    static func style(to target: Date, from now: Date) -> SystemFormatStyle.Timer {
+        SystemFormatStyle.Timer(countingDownIn: Swift.min(now, target)..<target, showsHours: false, maxFieldCount: 1,
+                                maxPrecision: .seconds(60))
+    }
+
+    var body: some View {
+        let now = Date()
+        let style = Self.style(to: target, from: now)
+        // Plain text that is as wide as the live text can get: how it reads now, and how it reads at zero ("1 minute"
+        // gains a letter when it becomes "0 minutes").
+        ZStack(alignment: .trailing) {
+            Text(style.format(now))
+            Text(style.format(target))
+        }
         .fixedSize(horizontal: true, vertical: false)
+        .hidden()
+        .accessibilityHidden(true)
+        .overlay(alignment: .trailing) {
+            Text(.currentDate, format: style)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
     }
 }
 
