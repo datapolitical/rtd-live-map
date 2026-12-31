@@ -24,6 +24,7 @@ permissions:
 
 jobs:
   simulator:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 50
     steps:
@@ -60,6 +61,7 @@ jobs:
   # check here, because the sample gallery draws the same views inside the app. Runs beside the other jobs, so it adds no
   # waiting, only its own minutes.
   lock-screen:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -78,6 +80,7 @@ jobs:
   # The card of "Will I make my connection?" on the same locked simulator: plenty of time, in doubt, the other bus has left
   # and "You're there", in dark and light. A separate job so the first one stays short.
   lock-screen-connection:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -98,6 +101,7 @@ jobs:
   # last answer because the app's code sent it. (iOS did not redraw a card at its stale date on the simulator, so the app does
   # not wait for that.) Dark and light; most of its time is spent waiting.
   lock-screen-silent:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -118,6 +122,7 @@ jobs:
   # first picture and must say it is old (not updated, or the clock time) at the last two: a card nobody can update never keeps
   # saying "You should make it" or counting minutes. One job for each card.
   lock-screen-dead-connection:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -134,6 +139,7 @@ jobs:
           if-no-files-found: warn
 
   lock-screen-dead-ride:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -153,6 +159,7 @@ jobs:
   # for 45 and 150 seconds at a time, woken, photographed, and the minutes in the picture are compared with the clock.
   # A separate job because most of its time is spent waiting.
   lock-screen-minutes:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
