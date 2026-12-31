@@ -40,6 +40,14 @@ cat "$out/env.txt"
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b > /dev/null
 
+# The probe keeps itself running with the screen off the way the app does while it follows a vehicle: coarse background
+# location. The simulator gets the permission and a place (the middle of a city, made up) beforehand.
+{
+  xcrun simctl privacy "$udid" grant location com.chrisfnicholson.RTDLiveMap
+  xcrun simctl location "$udid" set 39.7392,-104.9903
+} > "$out/privacy.log" 2>&1 || true
+cat "$out/privacy.log"
+
 echo "== build"
 if ! xcodebuild "${project[@]}" CODE_SIGNING_ALLOWED=NO build-for-testing > "$out/build.log" 2>&1; then
   tail -80 "$out/build.log"

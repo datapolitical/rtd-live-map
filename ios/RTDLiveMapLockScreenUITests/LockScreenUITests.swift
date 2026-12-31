@@ -240,8 +240,9 @@ final class LockScreenUITests: XCTestCase {
     // The screen goes off for a while and is woken, as a phone in a pocket is. Each look is a wake of the Lock Screen: one
     // picture about a second after waking, one a few seconds later, and the accessibility tree's words. steps.log gets
     // the minutes the clock says were left when each picture was taken; ios/lock-screen-check.py reads the minutes from
-    // the picture and compares. Nothing updates the card between the looks, except in the last one, which comes after the
-    // app sent an update (what it does whenever RTD sends a new answer).
+    // the picture and compares. The minutes are plain text, so the probe app (which keeps running with the screen off, as the
+    // app does while it follows a vehicle) sends the card again whenever its minute changes; ticks.log says what it did.
+    // The last look comes after the app sent an update (what it does whenever RTD sends a new answer).
     private let minutesScenario = "later"
 
     private func look(_ name: String) {

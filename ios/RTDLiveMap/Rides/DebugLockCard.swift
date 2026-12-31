@@ -170,11 +170,17 @@ struct LockCardProbe: View {
     // while the screen was off.
     @MainActor private static var ticker: Task<Void, Never>?
     @MainActor private static var lastSent = Date()
+    // What keeps the app running with the phone locked is coarse background location (BackgroundFollow). The probe asks for the
+    // same, with the permission ios/lock-screen.sh gave the simulator beforehand; without it the timer below is all there is.
+    @MainActor private static var location: RiderLocation?
 
     @MainActor
     static func keepMinutesRight() {
         lastSent = Date()
         tickNote("card sent")
+        if location == nil { location = RiderLocation() }
+        location?.startBackground()
+        tickNote("background location: " + (location?.backgroundOn == true ? "on" : "not allowed"))
         guard ticker == nil else { return }
         ticker = Task {
             while !Task.isCancelled {

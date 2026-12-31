@@ -117,3 +117,4 @@ final class LockScreenLayoutTests: XCTestCase {
         }
     }
 }
+#endif
