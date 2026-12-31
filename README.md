@@ -68,6 +68,12 @@ the connection. If no repair arrives within about 5 seconds, or the relay ignore
 it falls back to opening a new socket with back-off, as it always did. `public/relay.mjs` has the details and
 `test/relay-ack.test.mjs` the cases.
 
+When RTD's app feed fails, the relay serves whole updates from RTD's public feed until it recovers. That feed calls rail
+lines by RTD's internal ids (`101E`) and gives no direction name and no headsign. The page reads those ids as the letters,
+and keeps showing the direction and headsign the relay gave for each trip before the switch. A page opened during such
+a spell has nothing to remember, so it shows no direction pointers until the app feed is back.
+`test/fallback-names.test.mjs` has the cases.
+
 ## Tests
 
     node --test
