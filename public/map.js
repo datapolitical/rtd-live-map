@@ -748,7 +748,7 @@ const HUBS = [
 
 function renderHubCatchments() {
   const seen = new Set();
-  for (const hub of HUBS) {
+  for (const hub of connectFocused ? [] : HUBS) { // a followed connection: its two buses and nothing else
     if (!Array.isArray(hub.catchment) || hub.catchment.length < 3) continue;
     let layer = hubCatchmentLayers.get(hub.id);
     if (!layer) {
@@ -2311,7 +2311,10 @@ function renderVehicles(allVehicles) {
   // sees the same set: flip the checkbox off and the hidden vehicles fall
   // out of `seen` and get removed like any other vehicle that left.
   const focus = connectFocus();
-  connectFocused = focus !== null;
+  if (connectFocused !== (focus !== null)) {
+    connectFocused = focus !== null;
+    renderHubCatchments();
+  }
   currentLocationMarker?.setZIndexOffset(connectFocused ? -10_000 : 10_000); // on their own bus the dot would cover its number
   renderGarageMarkers(routeFilter || focus ? [] : allVehicles); // nothing parked in a yard is "out": no count markers while one route is shown
   const { carried, present } = followSelection(allVehicles);

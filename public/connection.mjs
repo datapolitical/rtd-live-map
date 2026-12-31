@@ -285,7 +285,8 @@ export function watchHtml({ pair, now, next = null, reporting = true, late = fal
   const timed = now.state === "coming" || now.state === "there" || (now.state === "waiting" && !late); // waiting: the last known, dimmed, for a moment
   const leg = (bus, what, time) => `<div class="connect-leg">${badge(bus.route, look)}<span class="connect-what">${what}</span><span class="connect-time">${time}</span></div>`;
   const walk = walkWords(pair.walk);
-  const how = [pair.to.gate && ` ${hubEscape(pair.to.gate)}`, now.state !== "there" && walk && ` · ${walk}`, timed && !reporting && " · not on the map yet"].filter(Boolean).join("");
+  const more = [now.state !== "there" && walk, timed && !reporting && "not on the map yet"].filter(Boolean).join(" · ");
+  const how = `${pair.to.gate ? ` ${hubEscape(pair.to.gate)}` : ""}${more ? `<span class="connect-more">${more}</span>` : ""}`;
   const legs = [
     ...(now.state === "there" || now.state === "left" ? [] : [leg(mine, `gets to ${hubEscape(at.stopName)}`, timed ? clock(now.arrive) : "–")]),
     ...(now.state === "left" ? [] : [leg(theirs, `leaves${how}`, timed ? clock(now.leave) : "–")])

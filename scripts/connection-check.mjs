@@ -206,7 +206,7 @@ const only = (page) => page.evaluate(() => {
   const seen = (e) => e && e.getBoundingClientRect().width > 0;
   return {
     badges: badges.map((b) => b.childNodes[0].textContent).sort().join(), inView: badges.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= card.top; }),
-    stations: seen(document.getElementById("map-hub-strip")) || document.querySelectorAll(".map-hub-map-marker").length > 0, buttons: seen(document.getElementById("map-find-toggle")) || seen(document.getElementById("map-options-toggle")),
+    stations: seen(document.getElementById("map-hub-strip")) || document.querySelectorAll('.map-hub-map-marker, path[stroke="#f5a623"]').length > 0, buttons: seen(document.getElementById("map-find-toggle")) || seen(document.getElementById("map-options-toggle")),
     show: Boolean(document.querySelector("[data-connect-show]"))
   };
 });

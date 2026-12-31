@@ -141,10 +141,10 @@ test("kept over a reload, until it is over; anything else under the name is not 
 
 test("the cards: names are escaped, and each state says what it is", () => {
   const card = (state, extra = {}) => text(watchHtml({ pair: pair({ walk: 60 }), now: { arrive: NOW + 300, leave: NOW + 520, spare: 178, ...state }, ...extra }, look));
-  assert.match(card({ state: "coming" }), /^You'll probably make it 2 min to spare 15 gets to York &lt;St&gt; \S+ [AP]M 24 leaves · 1 min walk \S+ [AP]M Change$/);
+  assert.match(card({ state: "coming" }), /^You'll probably make it 2 min to spare 15 gets to York &lt;St&gt; \S+ [AP]M 24 leaves 1 min walk \S+ [AP]M Change$/);
   assert.match(text(watchHtml({ pair: pair({ to: { ...pair().to, gate: "Gate C" } }), now: { state: "coming", arrive: NOW, leave: NOW + 90, spare: 90 } }, look)), /24 leaves Gate C \S+ [AP]M/);
   assert.match(text(watchHtml({ pair: pair(), now: { state: "coming", arrive: NOW, leave: NOW + 90, spare: 90 } }, look)), /24 leaves \S+ [AP]M/);
-  assert.match(card({ state: "coming" }, { reporting: false }), /not on the map yet/);
+  assert.match(card({ state: "coming" }, { reporting: false }), / leaves 1 min walk · not on the map yet /);
   const next = { trip: "201", time: NOW + 900 };
   assert.match(card({ state: "coming" }, { next }), /Next 24: /);
   assert.doesNotMatch(card({ state: "coming", spare: 200 }, { next }), /Next 24/, "with time enough the one after is not in the way");

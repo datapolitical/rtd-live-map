@@ -2599,6 +2599,7 @@ body:has(.departure-card:not([hidden])) .map-find-chip {
   align-items: center;
   gap: 10px;
   min-height: 36px;
+  padding: 3px 0;
   border-top: 1px solid var(--line);
 }
 
@@ -2615,6 +2616,14 @@ body:has(#connect-card:not([hidden]) .connect-answer:not([data-state="left"])) .
   color: var(--text-bright);
   font-size: 14px;
   line-height: 18px;
+  text-wrap: balance; /* a long stop name in two even lines, not "St" alone on the second */
+}
+
+.connect-more {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 17px;
 }
 
 .connect-time {
