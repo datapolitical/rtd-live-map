@@ -200,7 +200,7 @@ extension TripCheck {
 // MARK: The words on the settings page
 
 // Everything the "Trips you'll be notified about" section says, in one place so the tests can read it. The numbers come from
-// the rules themselves (the window, the days a trip needs, how close in time rides must be), so the words cannot drift.
+// the rules themselves (the days a trip needs, the rider's own delay setting), so the words cannot drift.
 enum TripAlertWords {
     static let header = "Trips you'll be notified about"
 
@@ -220,7 +220,7 @@ enum TripAlertWords {
         case .allStopped:
             return "None. Every trip that qualifies is on your Not suggested list (Usual trips page), so none is checked."
         case .notYet:
-            return "None yet. A trip is listed once you have recorded it in this app on \(TripCheck.minimumDays) different days, on the same route and direction from the same stop, at about the same time (within \(TripLearning.clusterGapMinutes) minutes). Weekday, Saturday, and Sunday or holiday rides count separately. Imported rides, and rides with no known stop or route, don't count."
+            return "None yet. Record the same trip from the same stop on \(TripCheck.minimumDays) different days, at about the same time, and it will be listed here. Weekdays, Saturdays and Sundays count separately. Imported rides don't count."
         }
     }
 
@@ -269,19 +269,16 @@ enum TripAlertWords {
         return backgroundChecks && locationAlways ? .closedToo : .whileOpen
     }
 
-    private static func minutes(_ value: Double) -> String {
-        value == 60 ? "an hour" : "\(Int(value)) \(Int(value) == 1 ? "minute" : "minutes")"
-    }
-
+    // Under the list, shown only when it has a trip in it. What limits the checks comes first.
     static func footer(delayMinutes: Int, checking: Checking) -> String {
-        let rule = "The app checks each trip from \(minutes(AlertEngine.windowBefore)) before its usual time until \(minutes(AlertEngine.windowAfter)) after. It sends a notification only when the bus is running \(delayMinutes) minutes or more late (the notice says if a sooner bus is coming), or when RTD's feed lists it as canceled or skipping your stop. If nothing is wrong, nothing is sent. Times inside your quiet hours are left out, because nothing is sent then."
+        let rule = " You get a notification only if the bus is \(delayMinutes) or more minutes late, canceled or skipping your stop. Quiet hours are left out."
         switch checking {
         case .denied:
-            return rule + " Nothing will be sent, because notifications are turned off for this app in iPhone Settings."
+            return "Nothing will be sent: notifications are turned off for this app in iPhone Settings."
         case .whileOpen:
-            return rule + " Checks run only while the app is open."
+            return "The app checks at these times only while it is open." + rule
         case .closedToo:
-            return rule + " With the app closed, it checks when you arrive near one of these stops or travel a long way, not at a set time."
+            return "The app checks at these times while it is open. When it is closed, it checks only if you arrive near one of these stops or travel a long way." + rule
         }
     }
 }

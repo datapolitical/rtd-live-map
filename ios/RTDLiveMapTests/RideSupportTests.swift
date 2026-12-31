@@ -810,19 +810,13 @@ final class WatchedTripsTests: XCTestCase {
     }
 
     func testTheFooterSaysWhatTheCodeDoes() {
-        for checking in [TripAlertWords.Checking.denied, .whileOpen, .closedToo] {
-            let text = TripAlertWords.footer(delayMinutes: 7, checking: checking)
-            XCTAssertTrue(text.contains("from an hour before its usual time until 5 minutes after"), text)
-            XCTAssertTrue(text.contains("running 7 minutes or more late"), text)
-            XCTAssertTrue(text.contains("canceled or skipping your stop"), text)
-            XCTAssertTrue(text.contains("sooner bus is coming"), text)
-            XCTAssertTrue(text.contains("If nothing is wrong, nothing is sent."), text)
-        }
-        XCTAssertTrue(TripAlertWords.footer(delayMinutes: 5, checking: .denied)
-            .contains("Nothing will be sent, because notifications are turned off for this app in iPhone Settings."))
-        XCTAssertTrue(TripAlertWords.footer(delayMinutes: 5, checking: .whileOpen).hasSuffix("Checks run only while the app is open."))
-        XCTAssertTrue(TripAlertWords.footer(delayMinutes: 5, checking: .closedToo)
-            .hasSuffix("With the app closed, it checks when you arrive near one of these stops or travel a long way, not at a set time."))
+        let rule = " You get a notification only if the bus is 7 or more minutes late, canceled or skipping your stop. Quiet hours are left out."
+        XCTAssertEqual(TripAlertWords.footer(delayMinutes: 7, checking: .denied),
+                       "Nothing will be sent: notifications are turned off for this app in iPhone Settings.")
+        XCTAssertEqual(TripAlertWords.footer(delayMinutes: 7, checking: .whileOpen),
+                       "The app checks at these times only while it is open." + rule)
+        XCTAssertEqual(TripAlertWords.footer(delayMinutes: 7, checking: .closedToo),
+                       "The app checks at these times while it is open. When it is closed, it checks only if you arrive near one of these stops or travel a long way." + rule)
     }
 
     func testTheFooterVariantFollowsTheSettings() {
@@ -835,8 +829,8 @@ final class WatchedTripsTests: XCTestCase {
 
     func testTheEmptyStateTakesItsNumbersFromTheRules() {
         let text = TripAlertWords.empty(.notYet)
-        XCTAssertTrue(text.hasPrefix("None yet. A trip is listed once you have recorded it in this app on \(TripCheck.minimumDays) different days"), text)
-        XCTAssertTrue(text.contains("within \(TripLearning.clusterGapMinutes) minutes"), text)
+        XCTAssertTrue(text.hasPrefix("None yet. Record the same trip from the same stop on \(TripCheck.minimumDays) different days"), text)
+        XCTAssertTrue(text.contains("Weekdays, Saturdays and Sundays count separately."), text)
         XCTAssertTrue(text.contains("Imported rides"), text)
         XCTAssertEqual(TripAlertWords.emptyReason(learnTrips: false, trips: []), .learningOff)
         XCTAssertEqual(TripAlertWords.emptyReason(learnTrips: true, trips: []), .notYet)

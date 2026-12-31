@@ -232,7 +232,7 @@ struct RidesSettingsScreen: View {
         } header: {
             Text(TripAlertWords.header)
         } footer: {
-            Text(TripAlertWords.footer(delayMinutes: hub.settings.delayMinutes, checking: checking))
+            if !watched.isEmpty { Text(TripAlertWords.footer(delayMinutes: hub.settings.delayMinutes, checking: checking)) }
         }
     }
 
