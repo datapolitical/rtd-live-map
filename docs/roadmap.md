@@ -16,6 +16,7 @@ What is being worked on, what comes next, and what was decided against. Updated 
 | [#48](https://github.com/datapolitical/rtd-live-map/pull/48) | A "See photo" link on a stop's own card, for a stop that has a photo |
 | [#49](https://github.com/datapolitical/rtd-live-map/pull/49) | Saved stops: a star on a stop's card, listed in the search while nothing is typed. A busy stop's card is shorter |
 | [#50](https://github.com/datapolitical/rtd-live-map/pull/50) | The browser checks run in a ready-made image, so none of them waits on a stalled Ubuntu download. Nothing changed on the map |
+| [#67](https://github.com/datapolitical/rtd-live-map/pull/67) | Will I make my connection? Pick the bus you are on and the one you want to catch; one card follows both and says whether there is time |
 | [rtd-system-map #1255](https://github.com/datapolitical/rtd-system-map/pull/1255) | Fewer buses without a route: the relay keeps what it needs to work routes out after a spell with nobody watching, and buses parked at the Englewood and Longmont yards are recognized |
 
 ## Rule for new features
