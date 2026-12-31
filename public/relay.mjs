@@ -20,6 +20,7 @@
 // snapshot on the same socket (or a tick, when seq is what the relay holds).
 import { dataAgeSeconds, OLD_DATA_S } from "./live-status.mjs";
 import { riderRoute } from "./departures.mjs";
+import { vehicleNumber } from "./display.mjs";
 
 // One vehicle row: [id, route, trip, direction, lon, lat, bearing, at (s),
 // occupancy (GTFS-RT number), stop, status, stop_sequence, headsign,
@@ -143,10 +144,6 @@ export function tripStopsFrom(message) {
     }))
     .sort((a, b) => a.stopSequence - b.stopSequence);
 }
-
-// A train's number, from either form of its id: "31~0k3ax" (trains that share a number), or the public feed's
-// "20261230_101E_31". A bus's id is its fleet number already.
-const vehicleNumber = (id) => id.split("~")[0].replace(/^\d{8}_.*_/, "");
 
 /**
  * A relay row as the page's vehicle object (what the card and markers read). In a cycle the relay serves from RTD's public
