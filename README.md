@@ -127,8 +127,10 @@ To deploy by hand: `npm run build && npx wrangler pages deploy dist --project-na
 Union Station and Civic Center each have a box at the top of the map while they are in view. It has two modes
 (`public/departures.mjs`; the page's side is in `public/map.js`):
 
-- **Away from the station, or with no position:** the vehicles there now. The box folds to one slim line after 15 seconds,
-  opens again on a tap, and opens by itself only after its station has been off screen for 3 minutes.
+- **Away from the station, or with no position:** the vehicles there now. The page opens with the boxes folded to one slim
+  line ("Union Station ▾ | Civic Center ▾"), a station that comes into view later is on the line too, and a tap opens the
+  box. An opened box folds again after 15 seconds without a touch. Nothing else opens it: not the time, not the map
+  moving, not its station having been off screen for a while.
 - **At the station** (within 120 m, until 180 m away): what leaves next, by route and destination, with the gate or track.
   Gold minutes are a trip whose own vehicle is reporting; gray minutes are RTD's prediction with no vehicle reporting yet. A
   tap opens the whole list; picking a line folds the box and puts minutes only on that line's vehicles.

@@ -642,8 +642,8 @@ const expandedHubs = new Set(); // hub ids tapped open; lives for the page sessi
 const hubMarkers = new Map(); // station id -> compact aggregate L.Marker
 const hubCatchmentLayers = new Map(); // station id -> subtle boundary line
 const mapHubStrip = document.getElementById("map-hub-strip");
-// The station boxes' two modes (departures.mjs): away from a station the box lists the vehicles there and folds itself;
-// at Union Station or Civic Center the box lists departures.
+// The station boxes' two modes (departures.mjs): away from a station the box starts as the slim line, a tap opens it to list the
+// vehicles there, and it folds itself again; at Union Station or Civic Center the box lists departures and is open.
 const DEPARTURE_HUBS = new Set(["union", "civic"]);
 const boxClock = createBoxClock();
 let stopPick = null; // a stop found by the search or picked on a bus's card, while its card is open or waits behind a bus's: { place, stops, message, departures, late }
@@ -1581,10 +1581,11 @@ function hubMapLabel(hub) {
   return hub.id === "union" ? "Union" : hub.id === "civic" ? "Civic" : hub.id === "decatur" ? "Decatur" : hub.name;
 }
 
-// The station boxes sit along the top. At rest every station on screen has its box open. While something else is
+// The station boxes sit along the top. At rest every station on screen is the slim line of names, each a button (the box
+// opens on a tap, and at a station it is open). While something else is
 // picked (a bus, a route, the search panel) they fold to one slim line of names, each a button; the bus or route card
 // stays at the bottom. A tap on a folded name, or on a station's marker, opens just that station and leaves the
-// others folded, whatever else is picked. When the other thing is closed they are all open again.
+// others folded, whatever else is picked. When the other thing is closed they go back to what they were (a slim line, or open at a station).
 let pickedHub = null; // at rest: the station whose whole list is open, the others folded; null when all are open
 let foldOpenHub = null; // while something else is picked: the one station opened from its folded name or marker
 const topOther = () => Boolean(selected) || depState.picked !== null || stopPick !== null || !connectCardEl.hidden || !document.getElementById("map-find-panel")?.hidden || document.body.classList.contains("map-filtered");
@@ -1753,6 +1754,7 @@ mapHubStrip.addEventListener("scroll", touchBoxes, { passive: true });
 mapHubStrip.addEventListener("wheel", touchBoxes, { passive: true });
 
 let hubStripHtml = "";
+let hubStripWasOpen = false; // the last drawing had a box open
 function renderHubStrip(vehicles, assignments, away = false) { // away: a connection is followed, and the stations are not shown
   const grouped = new Map(HUBS.map((hub) => [hub.id, { hub, rows: new Map() }]));
   const bounds = map.getBounds();
@@ -1773,7 +1775,7 @@ function renderHubStrip(vehicles, assignments, away = false) { // away: a connec
     if (view) depViews.set(hub.id, view);
   }
   const inView = [...grouped.values()].filter(({ hub, rows }) => bounds.contains([hub.lat, hub.lng]) && (hubIsVisible(hub, rows) || depViews.has(hub.id)));
-  for (const { hub } of grouped.values()) boxClock.update(hub.id, { inView: inView.some((v) => v.hub.id === hub.id), auto: !depViews.has(hub.id) }, nowMs);
+  for (const { hub } of grouped.values()) boxClock.update(hub.id, { auto: !depViews.has(hub.id) }, nowMs);
   if (!inView.some(({ hub }) => hub.id === pickedHub)) pickedHub = null; // moved away from it
   if (!inView.some(({ hub }) => hub.id === foldOpenHub)) foldOpenHub = null;
   if (depState.picked && !depViews.has(depState.picked.hubId)) depState.picked = null; // not at that station any more
@@ -1800,7 +1802,11 @@ function renderHubStrip(vehicles, assignments, away = false) { // away: a connec
   const stripHtml = sections.join("");
   if (stripHtml !== hubStripHtml) mapHubStrip.innerHTML = hubStripHtml = stripHtml; // left alone when unchanged, so a tap is never swallowed
   mapHubStrip.classList.toggle("map-hub-strip-picked", open !== null);
-  mapHubStrip.classList.toggle("map-hub-strip-folded", sections.length > 0 && sections.every((html) => html.startsWith("<button")));
+  // The line lights up once as an open box folds into it, never on the first paint or when another station joins it.
+  const allFolded = sections.length > 0 && sections.every((html) => html.startsWith("<button"));
+  mapHubStrip.classList.toggle("map-hub-strip-folded", allFolded);
+  mapHubStrip.classList.toggle("map-hub-strip-folding", allFolded && (hubStripWasOpen || mapHubStrip.classList.contains("map-hub-strip-folding")));
+  hubStripWasOpen = sections.length > 0 && !allFolded;
   mapHubStrip.hidden = sections.length === 0;
   syncDepartureCard(depState.picked ? depViews.get(depState.picked.hubId)?.groups.find((g) => g.key === depState.picked.key) ?? null : null);
   scheduleBoxClock();
@@ -3137,13 +3143,13 @@ const findInput = document.getElementById("map-find-input");
 }
 document.getElementById("map-find-close").addEventListener("click", () => setFindOpen(false));
 
-// The station boxes fold when something else is picked and open again when it is closed.
+// The station boxes fold when something else is picked and go back to what they were when it is closed.
 let hubsFolded = false;
 function syncHubFold() {
   const now = topOther();
   if (now === hubsFolded) return;
   hubsFolded = now;
-  if (!now && foldOpenHub) { expandedHubs.delete(foldOpenHub); foldOpenHub = null; } // restored: all open again
+  if (!now && foldOpenHub) { expandedHubs.delete(foldOpenHub); foldOpenHub = null; } // restored: back to what they were
   if (lastVehiclePayload) renderVehicles(lastVehiclePayload);
 }
 const foldWatcher = new MutationObserver(syncHubFold);

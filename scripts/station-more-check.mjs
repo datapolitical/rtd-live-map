@@ -8,7 +8,7 @@
 // Usage: PREVIEW_URL=https://... node scripts/station-more-check.mjs [outDir]
 import fs from "node:fs";
 import { webkit } from "playwright";
-import { useFixedFeed, row } from "./test-feed.mjs";
+import { useFixedFeed, row, openBoxes } from "./test-feed.mjs";
 
 const url = process.env.PREVIEW_URL;
 if (!url) { console.log("No PREVIEW_URL: nothing to check."); process.exit(0); }
@@ -61,6 +61,7 @@ async function open(width, stations, n, scheme = "dark", height = 800) {
   await page.waitForFunction(() => window.__leafletMap, null, { timeout: 30_000 });
   const [c, z] = VIEW[stations];
   await page.evaluate(([cc, zz]) => window.__leafletMap.setView(cc, zz, { animate: false }), [c, z]);
+  await openBoxes(page);
   if (n > 0) await page.waitForFunction((want) => document.querySelectorAll(".map-hub-section").length >= want, stations, { timeout: 30_000 });
   await page.waitForTimeout(900);
   return { context, page, state };
