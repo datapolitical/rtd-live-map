@@ -309,7 +309,7 @@ final class ConnectionModel: ObservableObject {
             let coming = Set(found.map(\.route))
             var names: [String] = []
             for r in reach where coming.contains(r.route) && !names.contains(r.route) { names.append(r.route) }
-            routes = names
+            routes = Connection.inRouteOrder(names)     // number order for the buttons, however the routes were reached
         }
     }
 
