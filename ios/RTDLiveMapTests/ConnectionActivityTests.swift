@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import UIKit
+import ActivityKit
 @testable import RTDLiveMap
 
 // The Lock Screen card of "Will I make my connection?": when it starts, is replaced and ends, that it says the same words as
@@ -769,5 +770,141 @@ final class ConnectionLayoutTests: XCTestCase {
         }
         XCTAssertLessThan(short.width, 250, "not stretched to the row, here \(short.width)")
         XCTAssertLessThan(short.height, 40, "both on one line, here \(short.height)")
+    }
+}
+
+// Picking a pair is a pick. A normal launch has no pair kept, and the first thing the rider then does is pick one: the card of
+// a vehicle they follow by hand is replaced, a usual trip's card is replaced, and nothing an earlier run left behind
+// (a swiped card, a finished pair) keeps the new pair's card from starting. The relaunch rules stay: a kept pair does not
+// take the place of a vehicle's card the rider followed by hand, and a card that was swiped away stays away.
+// The card is started when the app has ended the vehicle's card: that is the first thing it does, before it asks iOS for the
+// Live Activity, so what is looked at here does not depend on the system's answer.
+@MainActor
+final class ConnectionPickTests: XCTestCase {
+    private var live: LiveModel?        // the model holds these weakly
+    private var browse: BrowseModel?
+    private var cards: [ConnectionActivities] = []
+
+    override func setUp() async throws {
+        for old in Activity<ConnectionActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    override func tearDown() async throws {
+        for held in cards { held.sync(ConnectionCardInput(pair: nil, now: nil, answeredAt: nil, info: nil)) }
+        cards = []
+        for old in Activity<ConnectionActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    // The vehicle's card as the app sees it: up or not, started by hand or by the app, and whether the connection ended it.
+    private final class VehicleCard {
+        var up: Bool
+        var hand: Bool
+        var ended = 0
+        init(up: Bool, hand: Bool) {
+            self.up = up
+            self.hand = hand
+        }
+    }
+
+    private func freshDefaults() throws -> UserDefaults {
+        let name = "connection-pick-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return defaults
+    }
+
+    // A pair of its own for each test, so a card one test leaves is never taken for another's.
+    private func pair() -> ConnectionPair {
+        var made = SampleConnection.pair("plenty")
+        made.mine.trip = "mine-\(UUID().uuidString)"
+        made.theirs.trip = "theirs-\(UUID().uuidString)"
+        return made
+    }
+
+    private func key(_ made: ConnectionPair) -> String { made.mine.trip + "|" + made.theirs.trip }
+
+    private func remember(_ defaults: UserDefaults, dismissed: String? = nil, finished: String? = nil) {
+        var memory = ConnectionCardMemory()
+        memory.dismissed = dismissed
+        memory.finished = finished
+        memory.save(to: defaults)
+    }
+
+    // The app opens: the card, the model, and what an earlier run kept.
+    private func launch(_ vehicle: VehicleCard, _ defaults: UserDefaults, kept: ConnectionPair? = nil,
+                        diagnostics: Diagnostics = Diagnostics()) -> ConnectionModel {
+        if let kept { ConnectionStore(defaults: defaults).save(kept) }
+        let held = ConnectionActivities(location: RiderLocation(), diagnostics: diagnostics, defaults: defaults,
+                                        vehicleCardUp: { vehicle.up }, handCardUp: { vehicle.up && vehicle.hand },
+                                        endVehicleCard: { vehicle.ended += 1; vehicle.up = false },
+                                        allowed: { true }, activitiesOn: { true }, feed: { _ in nil })
+        cards.append(held)
+        let connection = ConnectionModel(store: ConnectionStore(defaults: defaults))
+        let world = LiveModel.example()
+        let site = SiteData()
+        site.stops = .ready(SampleConnection.stopsFile())
+        site.near = .ready(SampleConnection.near())
+        let around = BrowseModel(live: world, site: site, store: defaults)
+        live = world
+        browse = around
+        connection.useCards(held)
+        connection.attach(live: world, browse: around)
+        return connection
+    }
+
+    func testAfterANormalLaunchAVehicleFollowedByHandIsReplacedByThePickedPair() throws {
+        let vehicle = VehicleCard(up: false, hand: true)
+        let connection = launch(vehicle, try freshDefaults())
+        vehicle.up = true           // the rider follows a vehicle by hand
+        connection.startFollowing(pair())
+        XCTAssertEqual(vehicle.ended, 1, "picking a pair replaces the card of the vehicle followed by hand: the pair's card is started")
+        XCTAssertFalse(vehicle.up)
+    }
+
+    func testAfterANormalLaunchAUsualTripsCardIsReplacedByThePickedPairToo() throws {
+        let vehicle = VehicleCard(up: false, hand: false)
+        let connection = launch(vehicle, try freshDefaults())
+        vehicle.up = true           // the app started a card for a usual trip
+        connection.startFollowing(pair())
+        XCTAssertEqual(vehicle.ended, 1)
+        XCTAssertFalse(vehicle.up)
+    }
+
+    func testACardSwipedAwayInAnEarlierRunDoesNotKeepOutTheSamePairPickedNow() throws {
+        let defaults = try freshDefaults()
+        let made = pair()
+        remember(defaults, dismissed: key(made))       // swiped away last time; the phone kept nothing else
+        let vehicle = VehicleCard(up: true, hand: false)
+        let connection = launch(vehicle, defaults)
+        connection.startFollowing(made)
+        XCTAssertEqual(vehicle.ended, 1, "a pick is a pick: the card is started")
+    }
+
+    func testAPairThatFinishedInAnEarlierRunGetsItsCardWhenPickedAgain() throws {
+        let defaults = try freshDefaults()
+        let made = pair()
+        remember(defaults, finished: key(made))        // its other bus left last time
+        let vehicle = VehicleCard(up: true, hand: false)
+        let connection = launch(vehicle, defaults)
+        connection.startFollowing(made)
+        XCTAssertEqual(vehicle.ended, 1, "a pick is a pick: the card is started")
+    }
+
+    func testARelaunchWithAKeptPairLeavesAVehicleFollowedByHandItsCard() throws {
+        let kept = pair()
+        let vehicle = VehicleCard(up: true, hand: true)     // its card outlived the relaunch: the rider's later choice
+        _ = launch(vehicle, try freshDefaults(), kept: kept)
+        XCTAssertEqual(vehicle.ended, 0)
+        XCTAssertTrue(vehicle.up)
+    }
+
+    func testARelaunchWithAKeptPairDoesNotPutASwipedCardBack() throws {
+        let defaults = try freshDefaults()
+        let kept = pair()
+        remember(defaults, dismissed: key(kept))
+        let vehicle = VehicleCard(up: true, hand: false)
+        _ = launch(vehicle, defaults, kept: kept)
+        XCTAssertEqual(vehicle.ended, 0, "the card the rider swiped away stays away")
+        XCTAssertTrue(vehicle.up)
     }
 }

@@ -47,20 +47,22 @@ final class ConnectionActivities: ConnectionCards {
     private let handCardUp: () -> Bool
     private let endVehicleCard: () -> Void
     private let allowed: () -> Bool
+    private let activitiesOn: () -> Bool
     private let diagnostics: Diagnostics
     private var background: ConnectionBackground?
     var note: ((String?) -> Void)?
 
     var hasCard: Bool { plan.up != nil }
-    var enabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
+    var enabled: Bool { activitiesOn() }
 
     // `vehicleCardUp`: any followed card is up (starting this one ends it). `handCardUp`: one the rider started by hand is up,
     // which is the only kind that replaces this card (the same as `vehicleCardUp` when not given). `allowed` and `feed` are
     // the location permission and the relay's light feed; the Lock Screen check gives its own to follow made-up buses with a
-    // feed that stops answering, so the card it draws is the one this code makes.
+    // feed that stops answering, so the card it draws is the one this code makes. `activitiesOn` is the system's setting for
+    // Live Activities (the tests give their own).
     init(location: RiderLocation, diagnostics: Diagnostics, defaults: UserDefaults = .standard,
          vehicleCardUp: @escaping () -> Bool, handCardUp: (() -> Bool)? = nil, endVehicleCard: @escaping () -> Void,
-         allowed: (() -> Bool)? = nil,
+         allowed: (() -> Bool)? = nil, activitiesOn: (() -> Bool)? = nil,
          feed: @escaping ([String]) async -> CardFeed.Answer? = { await CardFeedClient.answer(stopIds: $0) }) {
         self.defaults = defaults
         self.memory = ConnectionCardMemory.load(defaults)
@@ -69,6 +71,7 @@ final class ConnectionActivities: ConnectionCards {
         self.endVehicleCard = endVehicleCard
         let permission = allowed ?? { location.allowed }
         self.allowed = permission
+        self.activitiesOn = activitiesOn ?? { ActivityAuthorizationInfo().areActivitiesEnabled }
         self.diagnostics = diagnostics
         self.background = ConnectionBackground(cards: self, location: location, diagnostics: diagnostics, allowed: permission, feed: feed)
         plan.dismissed = memory.dismissed
