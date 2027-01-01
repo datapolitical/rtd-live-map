@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import UIKit
+import ActivityKit
 @testable import RTDLiveMap
 
 // The Lock Screen card of "Will I make my connection?": when it starts, is replaced and ends, that it says the same words as
@@ -628,10 +629,13 @@ final class ConnectionActivityTests: XCTestCase {
         var foreground: [Bool] = []
         var backgrounded = 0
         var vehicle = 0
+        var offer: ((Bool) -> Void)?
+        var shown = 0
         func sync(_ input: ConnectionCardInput) { inputs.append(input) }
         func setForeground(_ on: Bool) { foreground.append(on) }
         func wentToBackground() { backgrounded += 1 }
         func vehicleCardStarted() { vehicle += 1 }
+        func showCard() { shown += 1 }
     }
 
     private var live: LiveModel?        // the model holds these weakly
@@ -682,6 +686,26 @@ final class ConnectionActivityTests: XCTestCase {
         XCTAssertEqual(cards.vehicle, 1)
         cards.note?("Live Activities are turned off for this app. You can turn them on in Settings.")
         XCTAssertEqual(connection.cardNote, "Live Activities are turned off for this app. You can turn them on in Settings.")
+    }
+
+    func testTheOfferReachesTheCardAndShowItAsksForItAndLooksAgainAtOnce() throws {
+        let (connection, cards) = try modelWithCards()
+        connection.startFollowing(SampleConnection.pair("plenty"))
+        XCTAssertFalse(connection.cardOffer)
+        cards.offer?(true)
+        XCTAssertTrue(connection.cardOffer, "the line and the button")
+        let before = cards.inputs.count
+        connection.showOnLockScreen()
+        XCTAssertEqual(cards.shown, 1)
+        XCTAssertEqual(cards.inputs.count, before + 1, "the pair is looked at again at once: the card is started by that look")
+        XCTAssertNotNil(cards.inputs.last?.pair)
+    }
+
+    func testOnANormalLaunchWithNothingKeptTheCardIsTold() throws {
+        let (_, cards) = try modelWithCards()
+        XCTAssertEqual(cards.inputs.count, 1, "what an earlier run left is settled when the app attaches")
+        XCTAssertNil(cards.inputs.first?.pair)
+        XCTAssertNil(cards.inputs.first?.info)
     }
 }
 
@@ -769,5 +793,231 @@ final class ConnectionLayoutTests: XCTestCase {
         }
         XCTAssertLessThan(short.width, 250, "not stretched to the row, here \(short.width)")
         XCTAssertLessThan(short.height, 40, "both on one line, here \(short.height)")
+    }
+}
+
+// Picking a pair is a pick. A normal launch has no pair kept, and the first thing the rider then does is pick one: the card of
+// a vehicle they follow by hand is replaced, a usual trip's card is replaced, and nothing an earlier run left behind
+// (a swiped card, a finished pair) keeps the new pair's card from starting. The relaunch rules stay: a kept pair does not
+// take the place of a vehicle's card the rider followed by hand, and a card that was swiped away stays away.
+// The card is started when the app has ended the vehicle's card: that is the first thing it does, before it asks iOS for the
+// Live Activity, so what is looked at here does not depend on the system's answer.
+@MainActor
+final class ConnectionPickTests: XCTestCase {
+    private var live: LiveModel?        // the model holds these weakly
+    private var browse: BrowseModel?
+    private var cards: [ConnectionActivities] = []
+
+    override func setUp() async throws {
+        for old in Activity<ConnectionActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    override func tearDown() async throws {
+        for held in cards { held.sync(ConnectionCardInput(pair: nil, now: nil, answeredAt: nil, info: nil)) }
+        cards = []
+        for old in Activity<ConnectionActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    // The vehicle's card as the app sees it: up or not, started by hand or by the app, and whether the connection ended it.
+    private final class VehicleCard {
+        var up: Bool
+        var hand: Bool
+        var ended = 0
+        init(up: Bool, hand: Bool) {
+            self.up = up
+            self.hand = hand
+        }
+    }
+
+    private func freshDefaults() throws -> UserDefaults {
+        let name = "connection-pick-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return defaults
+    }
+
+    // A pair of its own for each test, so a card one test leaves is never taken for another's.
+    private func pair() -> ConnectionPair {
+        var made = SampleConnection.pair("plenty")
+        made.mine.trip = "mine-\(UUID().uuidString)"
+        made.theirs.trip = "theirs-\(UUID().uuidString)"
+        return made
+    }
+
+    private func key(_ made: ConnectionPair) -> String { made.mine.trip + "|" + made.theirs.trip }
+
+    private func remember(_ defaults: UserDefaults, dismissed: String? = nil, finished: String? = nil) {
+        var memory = ConnectionCardMemory()
+        memory.dismissed = dismissed
+        memory.finished = finished
+        memory.save(to: defaults)
+    }
+
+    // The app opens: the card, the model, and what an earlier run kept.
+    private func launch(_ vehicle: VehicleCard, _ defaults: UserDefaults, kept: ConnectionPair? = nil,
+                        diagnostics: Diagnostics? = nil) -> ConnectionModel {
+        if let kept { ConnectionStore(defaults: defaults).save(kept) }
+        let held = ConnectionActivities(location: RiderLocation(), diagnostics: diagnostics ?? Diagnostics(), defaults: defaults,
+                                        vehicleCardUp: { vehicle.up }, handCardUp: { vehicle.up && vehicle.hand },
+                                        endVehicleCard: { vehicle.ended += 1; vehicle.up = false },
+                                        allowed: { true }, activitiesOn: { true }, feed: { _ in nil })
+        cards.append(held)
+        let connection = ConnectionModel(store: ConnectionStore(defaults: defaults))
+        let world = LiveModel.example()
+        let site = SiteData()
+        site.stops = .ready(SampleConnection.stopsFile())
+        site.near = .ready(SampleConnection.near())
+        let around = BrowseModel(live: world, site: site, store: defaults)
+        live = world
+        browse = around
+        connection.useCards(held)
+        connection.attach(live: world, browse: around)
+        return connection
+    }
+
+    func testAfterANormalLaunchAVehicleFollowedByHandIsReplacedByThePickedPair() throws {
+        let vehicle = VehicleCard(up: false, hand: true)
+        let connection = launch(vehicle, try freshDefaults())
+        vehicle.up = true           // the rider follows a vehicle by hand
+        connection.startFollowing(pair())
+        XCTAssertEqual(vehicle.ended, 1, "picking a pair replaces the card of the vehicle followed by hand: the pair's card is started")
+        XCTAssertFalse(vehicle.up)
+    }
+
+    func testAfterANormalLaunchAUsualTripsCardIsReplacedByThePickedPairToo() throws {
+        let vehicle = VehicleCard(up: false, hand: false)
+        let connection = launch(vehicle, try freshDefaults())
+        vehicle.up = true           // the app started a card for a usual trip
+        connection.startFollowing(pair())
+        XCTAssertEqual(vehicle.ended, 1)
+        XCTAssertFalse(vehicle.up)
+    }
+
+    func testACardSwipedAwayInAnEarlierRunDoesNotKeepOutTheSamePairPickedNow() throws {
+        let defaults = try freshDefaults()
+        let made = pair()
+        remember(defaults, dismissed: key(made))       // swiped away last time; the phone kept nothing else
+        let vehicle = VehicleCard(up: true, hand: false)
+        let connection = launch(vehicle, defaults)
+        connection.startFollowing(made)
+        XCTAssertEqual(vehicle.ended, 1, "a pick is a pick: the card is started")
+    }
+
+    func testAPairThatFinishedInAnEarlierRunGetsItsCardWhenPickedAgain() throws {
+        let defaults = try freshDefaults()
+        let made = pair()
+        remember(defaults, finished: key(made))        // its other bus left last time
+        let vehicle = VehicleCard(up: true, hand: false)
+        let connection = launch(vehicle, defaults)
+        connection.startFollowing(made)
+        XCTAssertEqual(vehicle.ended, 1, "a pick is a pick: the card is started")
+    }
+
+    func testARelaunchWithAKeptPairLeavesAVehicleFollowedByHandItsCard() throws {
+        let kept = pair()
+        let vehicle = VehicleCard(up: true, hand: true)     // its card outlived the relaunch: the rider's later choice
+        _ = launch(vehicle, try freshDefaults(), kept: kept)
+        XCTAssertEqual(vehicle.ended, 0)
+        XCTAssertTrue(vehicle.up)
+    }
+
+    func testARelaunchWithAKeptPairDoesNotPutASwipedCardBack() throws {
+        let defaults = try freshDefaults()
+        let kept = pair()
+        remember(defaults, dismissed: key(kept))
+        let vehicle = VehicleCard(up: true, hand: false)
+        _ = launch(vehicle, defaults, kept: kept)
+        XCTAssertEqual(vehicle.ended, 0, "the card the rider swiped away stays away")
+        XCTAssertTrue(vehicle.up)
+    }
+
+    func testAVehicleFollowedByHandBeforeTheFirstAnswerIsNotEndedByTheCardThatComesLater() throws {
+        let kept = SampleConnection.pair("plenty")
+        let vehicle = VehicleCard(up: false, hand: true)
+        let connection = launch(vehicle, try freshDefaults(), kept: kept)     // no answer yet, so no card yet
+        vehicle.up = true
+        connection.vehicleCardStarted()                                        // the rider follows a vehicle by hand
+        connection.sample = { ms in SampleConnection.message(ms, name: "plenty") }
+        connection.tick()                                                      // the first answer
+        XCTAssertNotEqual(connection.now?.state, .waiting, "there is an answer now")
+        XCTAssertEqual(vehicle.ended, 0, "the vehicle's card stays")
+        XCTAssertTrue(vehicle.up)
+        XCTAssertTrue(connection.cardOffer, "the pair's card is not up, and the app's card says so")
+    }
+
+    func testASwipedAwayCardIsOfferedAndShowItPutsItUp() throws {
+        let defaults = try freshDefaults()
+        let kept = SampleConnection.pair("plenty")          // the sample's own answers are for these trips
+        remember(defaults, dismissed: key(kept))
+        let vehicle = VehicleCard(up: true, hand: false)    // a usual trip's card is up: the pair's card replaces it
+        let diagnostics = Diagnostics()
+        let connection = launch(vehicle, defaults, kept: kept, diagnostics: diagnostics)
+        connection.sample = { ms in SampleConnection.message(ms, name: "plenty") }
+        connection.tick()
+        XCTAssertNotEqual(connection.now?.state, .waiting, "there is an answer")
+        XCTAssertTrue(connection.cardOffer, "no card is up and one could be")
+        XCTAssertEqual(vehicle.ended, 0)
+        XCTAssertTrue(diagnostics.follows.contains { $0.contains("connection card: not started: it was swiped away") },
+                      "the reason is in the Diagnostics: \(diagnostics.follows)")
+        connection.showOnLockScreen()
+        XCTAssertEqual(vehicle.ended, 1, "Show it starts the card, and the vehicle's makes way for it")
+        XCTAssertTrue(diagnostics.follows.contains { $0.contains("connection card: you asked for it on your Lock Screen") })
+    }
+
+    func testTheReasonForNoCardIsOneLineAndNotOneEveryLook() throws {
+        let diagnostics = Diagnostics()
+        let kept = SampleConnection.pair("plenty")
+        let vehicle = VehicleCard(up: true, hand: true)     // its card outlived the relaunch
+        let connection = launch(vehicle, try freshDefaults(), kept: kept, diagnostics: diagnostics)
+        connection.sample = { ms in SampleConnection.message(ms, name: "plenty") }
+        connection.tick()
+        connection.tick()
+        connection.tick()
+        let lines = diagnostics.follows.filter { $0.contains("connection card: not started: a vehicle you follow by hand") }
+        XCTAssertEqual(lines.count, 1, "\(diagnostics.follows)")
+    }
+
+    // MARK: The rules of the offer and of the words
+
+    private func state(_ kind: ConnectionNow.State = .coming, reported: Date? = Date()) -> ConnectionActivityState {
+        ConnectionActivityState(state: kind, arrive: 1_800_000_300, leave: 1_800_000_600, reportedAt: reported)
+    }
+
+    func testTheCardIsOfferedOnlyWhenNoneIsUpAndOneCouldBe() {
+        var plan = ConnectionCardPlan()
+        let key = "a|b"
+        XCTAssertTrue(plan.offers(key: key, state: state(), enabled: true), "nothing is up and there is something true to say")
+        XCTAssertFalse(plan.offers(key: nil, state: state(), enabled: true), "nothing is followed")
+        XCTAssertFalse(plan.offers(key: key, state: nil, enabled: true), "nothing true to say yet")
+        XCTAssertFalse(plan.offers(key: key, state: state(.waiting), enabled: true))
+        XCTAssertFalse(plan.offers(key: key, state: state(reported: nil), enabled: true))
+        XCTAssertFalse(plan.offers(key: key, state: state(.left), enabled: true), "the other bus has left")
+        XCTAssertFalse(plan.offers(key: key, state: state(), enabled: false), "Live Activities are off: a line says so instead")
+        _ = plan.step(key: key, state: state())
+        XCTAssertFalse(plan.offers(key: key, state: state(), enabled: true), "the card is up")
+        plan.swiped()
+        XCTAssertTrue(plan.offers(key: key, state: state(), enabled: true), "swiped away: offered")
+        plan.dismissed = nil
+        XCTAssertEqual(plan.step(key: key, state: state()).count, 1, "Show it: the card is started again")
+        var over = ConnectionCardPlan()
+        _ = over.step(key: key, state: state())
+        _ = over.step(key: key, state: state(.left))
+        XCTAssertFalse(over.offers(key: key, state: state(.left), enabled: true), "the bus has left: not offered")
+    }
+
+    func testEveryReasonForNoCardHasWords() {
+        var plan = ConnectionCardPlan()
+        let key = "a|b"
+        XCTAssertNil(plan.whyNot(key: nil, state: nil, enabled: true, dismissedWhy: nil), "nothing followed")
+        XCTAssertEqual(plan.whyNot(key: key, state: state(), enabled: false, dismissedWhy: nil), "Live Activities are turned off for this app")
+        XCTAssertEqual(plan.whyNot(key: key, state: nil, enabled: true, dismissedWhy: nil), "no answer about the pair yet")
+        XCTAssertNil(plan.whyNot(key: key, state: state(), enabled: true, dismissedWhy: nil), "the next look starts it")
+        XCTAssertEqual(plan.whyNot(key: key, state: state(.left), enabled: true, dismissedWhy: nil), "the other bus has left")
+        plan.dismissed = key
+        XCTAssertEqual(plan.whyNot(key: key, state: state(), enabled: true, dismissedWhy: "you swiped it away"), "you swiped it away")
+        XCTAssertEqual(plan.whyNot(key: key, state: state(), enabled: true, dismissedWhy: nil), "it was swiped away or replaced earlier")
+        plan.dismissed = nil
+        _ = plan.step(key: key, state: state())
+        XCTAssertNil(plan.whyNot(key: key, state: state(), enabled: true, dismissedWhy: nil), "a card is up")
     }
 }

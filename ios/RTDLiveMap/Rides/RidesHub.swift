@@ -221,7 +221,11 @@ final class RidesHub: ObservableObject {
     }
 
     // The rider has started using the map: a panned or zoomed map, a search, a located position.
-    func touched() { riderStarted = true }
+    var onTouched: (() -> Void)?     // calendar trips: the rider touched the map
+    func touched() {
+        riderStarted = true
+        onTouched?()
+    }
 
     private func scheduleLoad() {
         guard !loading, !store.isReady else { return }

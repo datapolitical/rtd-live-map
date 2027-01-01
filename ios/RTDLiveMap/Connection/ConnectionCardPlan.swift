@@ -64,9 +64,7 @@ struct ConnectionCardPlan: Equatable {
             return actions
         }
         // Not up: started once, and never again for a pair the rider swiped away or whose bus has gone.
-        guard dismissed != key, finished != key, state.state != .left, state.state != .waiting, state.reportedAt != nil else {
-            return actions
-        }
+        guard dismissed != key, finished != key, Self.startable(state) else { return actions }
         up = key
         last = state
         sentAt = now
@@ -98,6 +96,30 @@ struct ConnectionCardPlan: Equatable {
         last = shown
         sentAt = now
         return [.update(shown)]
+    }
+
+    // Something true to say and the other bus still to come: a card could be put up for this.
+    static func startable(_ state: ConnectionActivityState?) -> Bool {
+        guard let state else { return false }
+        return state.state != .left && state.state != .waiting && state.reportedAt != nil
+    }
+
+    // A pair is followed, no card is up and one could be: the app's card then says so and offers to put it up ("Show it"). Not
+    // while Live Activities are off (a line says that), not once the other bus has left, not while there is nothing true to say.
+    func offers(key: String?, state: ConnectionActivityState?, enabled: Bool) -> Bool {
+        guard let key, enabled, up == nil, finished != key else { return false }
+        return Self.startable(state)
+    }
+
+    // Why no card is up, in words for the Diagnostics; nil when one is up or nothing is followed (or when it is only a matter
+    // of the next look, which starts it).
+    func whyNot(key: String?, state: ConnectionActivityState?, enabled: Bool, dismissedWhy: String?) -> String? {
+        guard let key, up == nil else { return nil }
+        if !enabled { return "Live Activities are turned off for this app" }
+        if finished == key || state?.state == .left { return "the other bus has left" }
+        if dismissed == key { return dismissedWhy ?? "it was swiped away or replaced earlier" }
+        if !Self.startable(state) { return "no answer about the pair yet" }
+        return nil
     }
 
     // The rider swiped the card away: following goes on in the app and the card is not started again for this pair.

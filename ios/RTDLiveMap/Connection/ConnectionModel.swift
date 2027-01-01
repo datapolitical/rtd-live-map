@@ -29,6 +29,7 @@ final class ConnectionModel: ObservableObject {
     @Published private(set) var late = false                   // no live times for a while
     @Published private(set) var command: MapCommand?
     @Published private(set) var cardNote: String?              // why the Lock Screen card is not doing its job, when it is not
+    @Published private(set) var cardOffer = false              // no Lock Screen card is up and one could be: "Show it"
 
     private(set) var message: StopsMessage?
     private var mineId: String?
@@ -66,6 +67,7 @@ final class ConnectionModel: ObservableObject {
     func useCards(_ value: ConnectionCards?) {
         cards = value
         value?.note = { [weak self] words in self?.cardNote = words }
+        value?.offer = { [weak self] on in self?.cardOffer = on }
     }
 
     // The app went to the background (not just covered): with nothing keeping it running, the card is ended for iOS to remove.
@@ -73,6 +75,12 @@ final class ConnectionModel: ObservableObject {
 
     // The rider followed a vehicle: its card replaces this one; the pair itself is still followed here.
     func vehicleCardStarted() { cards?.vehicleCardStarted() }
+
+    // "Show it": the card is put up now (a vehicle's card that is up makes way for it, as when a pair is picked).
+    func showOnLockScreen() {
+        cards?.showCard()
+        pairChanged()
+    }
 
     func attach(live: LiveModel, browse: BrowseModel) {
         guard !attached else { return }
@@ -94,7 +102,13 @@ final class ConnectionModel: ObservableObject {
 
     // A pair the phone kept comes straight back: the two buses with new times, as long as it is not past keeping.
     private func restore() {
-        guard stage == .idle, let kept = store.load(nowMs: nowMs) else { return }
+        guard stage == .idle else { return }
+        guard let kept = store.load(nowMs: nowMs) else {
+            // Nothing kept, nothing followed: what an earlier run left of the card (one still up, a swiped or a finished pair) is
+            // settled now, so that the first thing the rider does, picking a pair, is a pick and not a relaunch.
+            pairChanged()
+            return
+        }
         pair = kept
         mine = kept.mine
         stage = .watch
@@ -309,7 +323,7 @@ final class ConnectionModel: ObservableObject {
             let coming = Set(found.map(\.route))
             var names: [String] = []
             for r in reach where coming.contains(r.route) && !names.contains(r.route) { names.append(r.route) }
-            routes = names
+            routes = Connection.inRouteOrder(names)     // number order for the buttons, however the routes were reached
         }
     }
 

@@ -204,6 +204,25 @@ private struct ConnectionWatchStage: View {
                 footButton("Change") { model.change() }
             }
             if let note = model.cardNote { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            if model.cardOffer { offerRow }
+        }
+    }
+
+    // No card on the Lock Screen and one could be: one short line and the button that puts it up.
+    @ViewBuilder private var offerRow: some View {
+        let words = Text("Not on your Lock Screen.").font(.footnote).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                words
+                footButton("Show it") { model.showOnLockScreen() }
+            }
+        } else {
+            HStack(spacing: 10) {
+                words
+                footButton("Show it") { model.showOnLockScreen() }
+                Spacer(minLength: 0)
+            }
         }
     }
 

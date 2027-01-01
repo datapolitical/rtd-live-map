@@ -91,21 +91,28 @@ enum ConnectionWords {
     }
 
     // One line per route and destination: the first bus there is time for, or barely not, since predictions move. A picked
-    // route shows more of its own (up to four).
+    // route shows more of its own (up to four). The lines are sorted for display only, by the time printed on each one,
+    // soonest first; at the same minute the route's number, then the destination.
     static func rows(_ groups: [ConnectionGroup], route: String?) -> [CatchRow] {
-        groups.flatMap { group -> [CatchRow] in
-            let deps: [ConnectionDep]
-            if route != nil {
-                deps = Array(group.deps.prefix(4))
-            } else {
-                deps = [group.deps.first { $0.spare >= Connection.closeS } ?? group.deps.last].compactMap { $0 }
-            }
-            return deps.map { dep in
-                let verdict = Connection.verdictOf(dep.spare)
-                return CatchRow(trip: dep.trip, route: dep.route, head: dep.head.isEmpty ? "Route \(dep.route)" : dep.head,
-                                when: "\(clock(dep.time)) at \(dep.stop.stopName.isEmpty ? "your stop" : dep.stop.stopName)",
-                                left: verdict.left, tone: verdict.tone, long: dep.spare >= Connection.longS)
-            }
+        let shown = groups.flatMap { group -> [ConnectionDep] in
+            if route != nil { return Array(group.deps.prefix(4)) }
+            return [group.deps.first { $0.spare >= Connection.closeS } ?? group.deps.last].compactMap { $0 }
+        }
+        let ordered = shown.enumerated().sorted { a, b in
+            let x = a.element, y = b.element
+            let minuteX = (x.time / 60).rounded(.down), minuteY = (y.time / 60).rounded(.down)   // the line prints the minute
+            if minuteX != minuteY { return minuteX < minuteY }
+            let byNumber = Words.natural(x.route, y.route)
+            if byNumber != .orderedSame { return byNumber == .orderedAscending }
+            let byHead = Words.natural(x.head, y.head)
+            if byHead != .orderedSame { return byHead == .orderedAscending }
+            return a.offset < b.offset
+        }.map(\.element)
+        return ordered.map { dep in
+            let verdict = Connection.verdictOf(dep.spare)
+            return CatchRow(trip: dep.trip, route: dep.route, head: dep.head.isEmpty ? "Route \(dep.route)" : dep.head,
+                            when: "\(clock(dep.time)) at \(dep.stop.stopName.isEmpty ? "your stop" : dep.stop.stopName)",
+                            left: verdict.left, tone: verdict.tone, long: dep.spare >= Connection.longS)
         }
     }
 

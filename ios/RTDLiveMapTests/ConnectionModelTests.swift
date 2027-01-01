@@ -160,15 +160,36 @@ final class ConnectionModelTests: XCTestCase {
         connection.tick()
         guard case .groups(let groups) = connection.list else { return XCTFail("no list: \(connection.list)") }
         let rows = ConnectionWords.rows(groups, route: nil)
-        XCTAssertEqual(rows.map(\.route), ["0", "20"], "one row per route and destination, the first reached first")
-        XCTAssertEqual(rows.map(\.trip), ["96202", "96263"])
-        XCTAssertEqual(rows[0].left, "7 min to spare")
-        XCTAssertEqual(rows[1].left, "no time to spare")
+        XCTAssertEqual(rows.map(\.route), ["20", "0"], "one row per route and destination, the soonest time on the row first")
+        XCTAssertEqual(rows.map(\.trip), ["96263", "96202"])
+        XCTAssertEqual(rows[0].left, "no time to spare")
+        XCTAssertEqual(rows[1].left, "7 min to spare")
+        XCTAssertEqual(connection.routes, ["0", "20"], "the buttons are in number order, not the order the rider gets to them")
         connection.pick(trip: "96202")
         XCTAssertEqual(connection.stage, .watch)
         XCTAssertEqual(connection.pair?.theirs.trip, "96202")
         XCTAssertEqual(connection.pair?.mine.trip, SampleConnection.ownTrip)
         XCTAssertNotNil(ConnectionStore(defaults: defaults).load(nowMs: nowS * 1000), "kept the moment it was picked")
+    }
+
+    func testTheRouteButtonsAreInNumberOrderEvenWhenTheRiderReachesTheHigherNumberFirst() throws {
+        let connection = makeModel(try freshDefaults())
+        // The same sample stops with the two routes' names swapped: the 20 is now caught at the earlier stop, the 0 at the later one.
+        let sample = SampleConnection.near()
+        browse?.site.near = .ready(NearFile(routes: ["15", "20", "0"], places: sample.places))
+        let epoch = SampleConnection.epoch
+        connection.sample = { ms in
+            StopsMessage(at: ms, feed: ms / 1000 - 8, stops: [
+                "20009": StopTimes(times: [StopCall(trip: "96263", time: epoch + 1000, route: "20")]),
+                "20010": StopTimes(times: [StopCall(trip: "96202", time: epoch + 700, route: "0")])
+            ], problem: false, receivedAt: ms)
+        }
+        connection.begin(with: try XCTUnwrap(live?.fleet?.vehicles["6142"]))
+        connection.tick()
+        guard case .groups(let groups) = connection.list else { return XCTFail("no list: \(connection.list)") }
+        XCTAssertEqual(groups.map(\.route), ["20", "0"], "reached in this order, which only decides which stops are watched first")
+        XCTAssertEqual(connection.routes, ["0", "20"], "the buttons are in number order")
+        XCTAssertEqual(ConnectionWords.rows(groups, route: nil).map(\.route), ["0", "20"], "the lines by the time on each one")
     }
 
     // MARK: Following both: each sample state says what the screenshot should

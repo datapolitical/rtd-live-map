@@ -6,6 +6,86 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CA1E4DA2B000000000000000 /* MeetingModels.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000000;
+		};
+		CA1E4DA2B000000000000001 /* MeetingPlan.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000001;
+		};
+		CA1E4DA2B000000000000002 /* MeetingPicker.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000002;
+		};
+		CA1E4DA2B000000000000003 /* MeetingTripChoice.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000003;
+		};
+		CA1E4DA2B000000000000004 /* MeetingWords.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000004;
+		};
+		CA1E4DA2B000000000000005 /* MeetingRefresh.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000005;
+		};
+		CA1E4DA2B000000000000006 /* MeetingStore.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000006;
+		};
+		CA1E4DA2B000000000000007 /* MeetingEngine.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000007;
+		};
+		CA1E4DA2B000000000000008 /* MeetingEventKit.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000008;
+		};
+		CA1E4DA2B000000000000009 /* MeetingPlaces.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000009;
+		};
+		CA1E4DA2B00000000000000A /* MeetingLocator.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F00000000000000A;
+		};
+		CA1E4DA2B00000000000000B /* MeetingAlerts.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F00000000000000B;
+		};
+		CA1E4DA2B00000000000000C /* MeetingPlanClient.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F00000000000000C;
+		};
+		CA1E4DA2B00000000000000D /* MeetingBackground.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F00000000000000D;
+		};
+		CA1E4DA2B00000000000000E /* MeetingHub.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F00000000000000E;
+		};
+		CA1E4DA2B00000000000000F /* MeetingLayer.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F00000000000000F;
+		};
+		CA1E4DA2B000000000000010 /* MeetingViews.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000010;
+		};
+		CA1E4DA2B000000000000011 /* MeetingSamples.swift in app */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000011;
+		};
+		CA1E4DA2B000000000000012 /* MeetingTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000012;
+		};
+		CA1E4DA2B000000000000013 /* MeetingEngineTests.swift in tests */ = {
+			isa = PBXBuildFile;
+			fileRef = CA1E4DA2F000000000000013;
+		};
 		42D3C949E954ABCB45FE57DE /* ConnectionActivityTests.swift in tests */ = {
 			isa = PBXBuildFile;
 			fileRef = 26118B097B80F901F39E6F0A;
@@ -468,6 +548,126 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		CA1E4DA2F000000000000000 /* MeetingModels.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingModels.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000001 /* MeetingPlan.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingPlan.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000002 /* MeetingPicker.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingPicker.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000003 /* MeetingTripChoice.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingTripChoice.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000004 /* MeetingWords.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingWords.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000005 /* MeetingRefresh.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingRefresh.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000006 /* MeetingStore.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingStore.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000007 /* MeetingEngine.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingEngine.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000008 /* MeetingEventKit.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingEventKit.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000009 /* MeetingPlaces.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingPlaces.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F00000000000000A /* MeetingLocator.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingLocator.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F00000000000000B /* MeetingAlerts.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingAlerts.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F00000000000000C /* MeetingPlanClient.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingPlanClient.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F00000000000000D /* MeetingBackground.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingBackground.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F00000000000000E /* MeetingHub.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingHub.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F00000000000000F /* MeetingLayer.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingLayer.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000010 /* MeetingViews.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingViews.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000011 /* MeetingSamples.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingSamples.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000012 /* MeetingTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingTests.swift;
+			sourceTree = "<group>";
+		};
+		CA1E4DA2F000000000000013 /* MeetingEngineTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MeetingEngineTests.swift;
+			sourceTree = "<group>";
+		};
 		26118B097B80F901F39E6F0A /* ConnectionActivityTests.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -1120,6 +1320,31 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		CA1E4DA2600000000000000A /* Meetings */ = {
+			isa = PBXGroup;
+			children = (
+				CA1E4DA2F000000000000000,
+				CA1E4DA2F000000000000001,
+				CA1E4DA2F000000000000002,
+				CA1E4DA2F000000000000003,
+				CA1E4DA2F000000000000004,
+				CA1E4DA2F000000000000005,
+				CA1E4DA2F000000000000006,
+				CA1E4DA2F000000000000007,
+				CA1E4DA2F000000000000008,
+				CA1E4DA2F000000000000009,
+				CA1E4DA2F00000000000000A,
+				CA1E4DA2F00000000000000B,
+				CA1E4DA2F00000000000000C,
+				CA1E4DA2F00000000000000D,
+				CA1E4DA2F00000000000000E,
+				CA1E4DA2F00000000000000F,
+				CA1E4DA2F000000000000010,
+				CA1E4DA2F000000000000011,
+			);
+			path = Meetings;
+			sourceTree = "<group>";
+		};
 		AEC0AC2503F38C7A0A8998BF /* Connection */ = {
 			isa = PBXGroup;
 			children = (
@@ -1174,6 +1399,7 @@
 				686CDDDC2CD8DD59E1719D35,
 				9AE71B19D9566D4F869B8D26,
 				AEC0AC2503F38C7A0A8998BF,
+				CA1E4DA2600000000000000A,
 			);
 			path = RTDLiveMap;
 			sourceTree = "<group>";
@@ -1197,6 +1423,8 @@
 				DCBCF25D9AC0C0ECE0479DE0,
 				26118B097B80F901F39E6F0A,
 				B2D4E6F8A0C2E4F600000012,
+				CA1E4DA2F000000000000012,
+				CA1E4DA2F000000000000013,
 			);
 			path = RTDLiveMapTests;
 			sourceTree = "<group>";
@@ -1527,6 +1755,24 @@
 				EB871C3FC903C23B8E4FCD34,
 				5A8C25143E6BFB99FDAC9A26,
 				0E6D7F0303A2C7AEF0544D02,
+				CA1E4DA2B000000000000000,
+				CA1E4DA2B000000000000001,
+				CA1E4DA2B000000000000002,
+				CA1E4DA2B000000000000003,
+				CA1E4DA2B000000000000004,
+				CA1E4DA2B000000000000005,
+				CA1E4DA2B000000000000006,
+				CA1E4DA2B000000000000007,
+				CA1E4DA2B000000000000008,
+				CA1E4DA2B000000000000009,
+				CA1E4DA2B00000000000000A,
+				CA1E4DA2B00000000000000B,
+				CA1E4DA2B00000000000000C,
+				CA1E4DA2B00000000000000D,
+				CA1E4DA2B00000000000000E,
+				CA1E4DA2B00000000000000F,
+				CA1E4DA2B000000000000010,
+				CA1E4DA2B000000000000011,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1550,6 +1796,8 @@
 				D922C2BE0774DD93F87D58D5,
 				42D3C949E954ABCB45FE57DE,
 				B2D4E6F8A0C2E4F600000013,
+				CA1E4DA2B000000000000012,
+				CA1E4DA2B000000000000013,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

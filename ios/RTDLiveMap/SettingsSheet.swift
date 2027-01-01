@@ -52,6 +52,7 @@ struct SettingsSheet: View {
                 } footer: {
                     Text("Badges lying on top of each other become one, with the routes in it.")
                 }
+                MeetingSettingsRow()
                 Section("About") {
                     LabeledContent("Version", value: DebugInfo.version)
                     Toggle("Debug information", isOn: $browse.options.showDebugInfo)

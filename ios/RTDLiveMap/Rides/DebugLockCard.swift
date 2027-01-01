@@ -7,7 +7,9 @@ import ActivityKit
 // Lock Screen does not. `-LockCardScenario NAME` opens a plain page that ends any activity left over and starts NAME;
 // `-LockCardScenario update` instead moves the running activity's time by 30 seconds, as an update from the app would.
 // `connection-plenty`, `-doubt`, `-left` and `-there` start the card of "Will I make my connection?" the same
-// way. `connection-silent` follows a made-up pair with the app's own code and a feed that stops answering (see below), and
+// way. `connection-followed` follows a made-up vehicle by hand and then picks a made-up pair, with the app's own code (see
+// below): the vehicle's card must give way to the pair's. `connection-silent` follows a made-up pair with the app's own code
+// and a feed that stops answering (see below), and
 // `connection-dead` and `dead-ride` start a card with a stale date 130 seconds ahead and nothing that will touch it again,
 // for the check of what iOS does with a card whose app has been closed. Nothing here is a real vehicle, stop or rider.
 enum LockCardScenario {
@@ -141,6 +143,7 @@ struct LockCardProbe: View {
     static func start(_ name: String) async -> String {
         if name == "update" { return await update() }
         if name == "connection-silent" { return await startSilent() }
+        if name == "connection-followed" { return await startFollowed() }
         if LockCardScenario.isConnection(name) { return await startConnection(name) }
         if name == "dead-ride" { return await startDeadRide() }
         guard let (attributes, state) = LockCardScenario.make(name) else { return "unknown scenario \(name)" }
@@ -270,6 +273,56 @@ struct LockCardProbe: View {
             }
         }
         return "started connection-silent"
+    }
+
+    // "connection-followed": a normal launch (nothing kept), a vehicle followed by hand (its card is on the Lock Screen), and then
+    // a pair picked in "Will I make my connection?", all by the app's own code: RideActivities for the vehicle, ConnectionModel
+    // and ConnectionActivities for the pair. The vehicle's card must be gone and the pair's card up. Made-up buses, stops
+    // and relay answers: the model has no network and the feed never answers.
+    @MainActor private static var pickedModel: ConnectionModel?
+    @MainActor private static var pickedCards: ConnectionActivities?
+    @MainActor private static var pickedRides: RideActivities?
+    @MainActor private static var pickedWorld: (live: LiveModel, browse: BrowseModel)?
+
+    @MainActor
+    static func startFollowed() async -> String {
+        await endAll()
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return "failed: Live Activities are off" }
+        guard let (attributes, state) = LockCardScenario.make("short") else { return "failed: no vehicle card to follow" }
+        let rides = RideActivities()
+        if let words = rides.start(attributes, state: state) { return "failed: the vehicle's card did not start: \(words)" }
+        guard rides.followed != nil, !Activity<RideActivityAttributes>.activities.isEmpty else {
+            return "failed: the vehicle is not followed"
+        }
+        let suite = "lockcard-followed-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let cards = ConnectionActivities(location: RiderLocation(), diagnostics: Diagnostics(), defaults: defaults,
+                                         vehicleCardUp: { rides.followed != nil },
+                                         handCardUp: { AutomaticCards.replacesConnection(followed: rides.followed) },
+                                         endVehicleCard: { rides.stop() }, allowed: { true },
+                                         feed: { _ in
+                                             try? await Task.sleep(for: .seconds(3600))
+                                             return nil
+                                         })
+        let connection = ConnectionModel(store: ConnectionStore(defaults: defaults))
+        let world = LiveModel.example()
+        let site = SiteData()
+        site.stops = .ready(SampleConnection.stopsFile())
+        site.near = .ready(SampleConnection.near())
+        let around = BrowseModel(live: world, site: site, store: defaults)
+        connection.useCards(cards)
+        connection.attach(live: world, browse: around)       // the app opens: no pair kept
+        pickedRides = rides
+        pickedCards = cards
+        pickedModel = connection
+        pickedWorld = (world, around)
+        let (made, _) = LockCardScenario.makeSilent(now: Date())
+        connection.startFollowing(made)                      // the rider picks the pair
+        guard Activity<ConnectionActivityAttributes>.activities.first != nil else {
+            return "failed: the pair's card did not start after a vehicle was followed by hand"
+        }
+        guard rides.followed == nil else { return "failed: the vehicle is still followed" }
+        return "started connection-followed"
     }
 
     // Anything left from an earlier scenario, of either kind.

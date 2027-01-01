@@ -243,7 +243,8 @@ final class LockScreenUITests: XCTestCase {
     func testLight() { looks(at: states, .light, "light") }
 
     // The card of "Will I make my connection?": plenty of time, in doubt, the other bus has left, and "You're there".
-    private let connectionStates = ["connection-plenty", "connection-doubt", "connection-left", "connection-there"]
+    // And the pair picked after a vehicle was followed by hand: the vehicle's card gives way to the pair's.
+    private let connectionStates = ["connection-plenty", "connection-doubt", "connection-left", "connection-there", "connection-followed"]
 
     func testConnectionDark() { looks(at: connectionStates, .dark, "dark") }
 
