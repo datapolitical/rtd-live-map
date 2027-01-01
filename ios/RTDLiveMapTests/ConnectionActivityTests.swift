@@ -832,9 +832,9 @@ final class ConnectionPickTests: XCTestCase {
 
     // The app opens: the card, the model, and what an earlier run kept.
     private func launch(_ vehicle: VehicleCard, _ defaults: UserDefaults, kept: ConnectionPair? = nil,
-                        diagnostics: Diagnostics = Diagnostics()) -> ConnectionModel {
+                        diagnostics: Diagnostics? = nil) -> ConnectionModel {
         if let kept { ConnectionStore(defaults: defaults).save(kept) }
-        let held = ConnectionActivities(location: RiderLocation(), diagnostics: diagnostics, defaults: defaults,
+        let held = ConnectionActivities(location: RiderLocation(), diagnostics: diagnostics ?? Diagnostics(), defaults: defaults,
                                         vehicleCardUp: { vehicle.up }, handCardUp: { vehicle.up && vehicle.hand },
                                         endVehicleCard: { vehicle.ended += 1; vehicle.up = false },
                                         allowed: { true }, activitiesOn: { true }, feed: { _ in nil })
