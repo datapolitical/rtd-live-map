@@ -629,10 +629,13 @@ final class ConnectionActivityTests: XCTestCase {
         var foreground: [Bool] = []
         var backgrounded = 0
         var vehicle = 0
+        var offer: ((Bool) -> Void)?
+        var shown = 0
         func sync(_ input: ConnectionCardInput) { inputs.append(input) }
         func setForeground(_ on: Bool) { foreground.append(on) }
         func wentToBackground() { backgrounded += 1 }
         func vehicleCardStarted() { vehicle += 1 }
+        func showCard() { shown += 1 }
     }
 
     private var live: LiveModel?        // the model holds these weakly
@@ -683,6 +686,26 @@ final class ConnectionActivityTests: XCTestCase {
         XCTAssertEqual(cards.vehicle, 1)
         cards.note?("Live Activities are turned off for this app. You can turn them on in Settings.")
         XCTAssertEqual(connection.cardNote, "Live Activities are turned off for this app. You can turn them on in Settings.")
+    }
+
+    func testTheOfferReachesTheCardAndShowItAsksForItAndLooksAgainAtOnce() throws {
+        let (connection, cards) = try modelWithCards()
+        connection.startFollowing(SampleConnection.pair("plenty"))
+        XCTAssertFalse(connection.cardOffer)
+        cards.offer?(true)
+        XCTAssertTrue(connection.cardOffer, "the line and the button")
+        let before = cards.inputs.count
+        connection.showOnLockScreen()
+        XCTAssertEqual(cards.shown, 1)
+        XCTAssertEqual(cards.inputs.count, before + 1, "the pair is looked at again at once: the card is started by that look")
+        XCTAssertNotNil(cards.inputs.last?.pair)
+    }
+
+    func testOnANormalLaunchWithNothingKeptTheCardIsTold() throws {
+        let (_, cards) = try modelWithCards()
+        XCTAssertEqual(cards.inputs.count, 1, "what an earlier run left is settled when the app attaches")
+        XCTAssertNil(cards.inputs.first?.pair)
+        XCTAssertNil(cards.inputs.first?.info)
     }
 }
 
@@ -906,5 +929,95 @@ final class ConnectionPickTests: XCTestCase {
         _ = launch(vehicle, defaults, kept: kept)
         XCTAssertEqual(vehicle.ended, 0, "the card the rider swiped away stays away")
         XCTAssertTrue(vehicle.up)
+    }
+
+    func testAVehicleFollowedByHandBeforeTheFirstAnswerIsNotEndedByTheCardThatComesLater() throws {
+        let kept = SampleConnection.pair("plenty")
+        let vehicle = VehicleCard(up: false, hand: true)
+        let connection = launch(vehicle, try freshDefaults(), kept: kept)     // no answer yet, so no card yet
+        vehicle.up = true
+        connection.vehicleCardStarted()                                        // the rider follows a vehicle by hand
+        connection.sample = { ms in SampleConnection.message(ms, name: "plenty") }
+        connection.tick()                                                      // the first answer
+        XCTAssertNotEqual(connection.now?.state, .waiting, "there is an answer now")
+        XCTAssertEqual(vehicle.ended, 0, "the vehicle's card stays")
+        XCTAssertTrue(vehicle.up)
+        XCTAssertTrue(connection.cardOffer, "the pair's card is not up, and the app's card says so")
+    }
+
+    func testASwipedAwayCardIsOfferedAndShowItPutsItUp() throws {
+        let defaults = try freshDefaults()
+        let kept = SampleConnection.pair("plenty")          // the sample's own answers are for these trips
+        remember(defaults, dismissed: key(kept))
+        let vehicle = VehicleCard(up: true, hand: false)    // a usual trip's card is up: the pair's card replaces it
+        let diagnostics = Diagnostics()
+        let connection = launch(vehicle, defaults, kept: kept, diagnostics: diagnostics)
+        connection.sample = { ms in SampleConnection.message(ms, name: "plenty") }
+        connection.tick()
+        XCTAssertNotEqual(connection.now?.state, .waiting, "there is an answer")
+        XCTAssertTrue(connection.cardOffer, "no card is up and one could be")
+        XCTAssertEqual(vehicle.ended, 0)
+        XCTAssertTrue(diagnostics.follows.contains { $0.contains("connection card: not started: it was swiped away") },
+                      "the reason is in the Diagnostics: \(diagnostics.follows)")
+        connection.showOnLockScreen()
+        XCTAssertEqual(vehicle.ended, 1, "Show it starts the card, and the vehicle's makes way for it")
+        XCTAssertTrue(diagnostics.follows.contains { $0.contains("connection card: you asked for it on your Lock Screen") })
+    }
+
+    func testTheReasonForNoCardIsOneLineAndNotOneEveryLook() throws {
+        let diagnostics = Diagnostics()
+        let kept = SampleConnection.pair("plenty")
+        let vehicle = VehicleCard(up: true, hand: true)     // its card outlived the relaunch
+        let connection = launch(vehicle, try freshDefaults(), kept: kept, diagnostics: diagnostics)
+        connection.sample = { ms in SampleConnection.message(ms, name: "plenty") }
+        connection.tick()
+        connection.tick()
+        connection.tick()
+        let lines = diagnostics.follows.filter { $0.contains("connection card: not started: a vehicle you follow by hand") }
+        XCTAssertEqual(lines.count, 1, "\(diagnostics.follows)")
+    }
+
+    // MARK: The rules of the offer and of the words
+
+    private func state(_ kind: ConnectionNow.State = .coming, reported: Date? = Date()) -> ConnectionActivityState {
+        ConnectionActivityState(state: kind, arrive: 1_800_000_300, leave: 1_800_000_600, reportedAt: reported)
+    }
+
+    func testTheCardIsOfferedOnlyWhenNoneIsUpAndOneCouldBe() {
+        var plan = ConnectionCardPlan()
+        let key = "a|b"
+        XCTAssertTrue(plan.offers(key: key, state: state(), enabled: true), "nothing is up and there is something true to say")
+        XCTAssertFalse(plan.offers(key: nil, state: state(), enabled: true), "nothing is followed")
+        XCTAssertFalse(plan.offers(key: key, state: nil, enabled: true), "nothing true to say yet")
+        XCTAssertFalse(plan.offers(key: key, state: state(.waiting), enabled: true))
+        XCTAssertFalse(plan.offers(key: key, state: state(reported: nil), enabled: true))
+        XCTAssertFalse(plan.offers(key: key, state: state(.left), enabled: true), "the other bus has left")
+        XCTAssertFalse(plan.offers(key: key, state: state(), enabled: false), "Live Activities are off: a line says so instead")
+        _ = plan.step(key: key, state: state())
+        XCTAssertFalse(plan.offers(key: key, state: state(), enabled: true), "the card is up")
+        plan.swiped()
+        XCTAssertTrue(plan.offers(key: key, state: state(), enabled: true), "swiped away: offered")
+        plan.dismissed = nil
+        XCTAssertEqual(plan.step(key: key, state: state()).count, 1, "Show it: the card is started again")
+        var over = ConnectionCardPlan()
+        _ = over.step(key: key, state: state())
+        _ = over.step(key: key, state: state(.left))
+        XCTAssertFalse(over.offers(key: key, state: state(.left), enabled: true), "the bus has left: not offered")
+    }
+
+    func testEveryReasonForNoCardHasWords() {
+        var plan = ConnectionCardPlan()
+        let key = "a|b"
+        XCTAssertNil(plan.whyNot(key: nil, state: nil, enabled: true, dismissedWhy: nil), "nothing followed")
+        XCTAssertEqual(plan.whyNot(key: key, state: state(), enabled: false, dismissedWhy: nil), "Live Activities are turned off for this app")
+        XCTAssertEqual(plan.whyNot(key: key, state: nil, enabled: true, dismissedWhy: nil), "no answer about the pair yet")
+        XCTAssertNil(plan.whyNot(key: key, state: state(), enabled: true, dismissedWhy: nil), "the next look starts it")
+        XCTAssertEqual(plan.whyNot(key: key, state: state(.left), enabled: true, dismissedWhy: nil), "the other bus has left")
+        plan.dismissed = key
+        XCTAssertEqual(plan.whyNot(key: key, state: state(), enabled: true, dismissedWhy: "you swiped it away"), "you swiped it away")
+        XCTAssertEqual(plan.whyNot(key: key, state: state(), enabled: true, dismissedWhy: nil), "it was swiped away or replaced earlier")
+        plan.dismissed = nil
+        _ = plan.step(key: key, state: state())
+        XCTAssertNil(plan.whyNot(key: key, state: state(), enabled: true, dismissedWhy: nil), "a card is up")
     }
 }

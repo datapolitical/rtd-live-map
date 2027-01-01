@@ -20,44 +20,25 @@ private struct MeetingBannerRow: View {
     let text: MeetingBannerText
     let hasTrip: Bool
     let record: MeetingPlanRecord
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 4) {
-                Button { hub.bannerTapped() } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        if let label = text.routeLabel {
-                            RouteBadge(route: Route(label: label, name: "", isRail: text.routeIsRail, colorKey: label), compact: true)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(text.headline)
-                                .font(.subheadline.weight(.semibold))
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(text.detail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+            if typeSize.isAccessibilitySize {
+                // The largest text sizes: the badge and the two buttons have a row of their own, and the words get the whole width.
+                HStack(spacing: 4) {
+                    badge.accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    infoButton
+                    closeButton
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(text.accessibility)
-                .accessibilityHint(hasTrip ? "Shows the bus or stop on the map" : "Shows details")
-                Button { hub.showDetail = true } label: {
-                    Image(systemName: "info.circle").font(.title3).foregroundStyle(.secondary).frame(width: 36, height: 44)
+                bannerButton(withBadge: false)
+            } else {
+                HStack(alignment: .top, spacing: 4) {
+                    bannerButton(withBadge: true)
+                    infoButton
+                    closeButton
                 }
-                .accessibilityLabel("Trip details")
-                Button { hub.dismissBanner() } label: {
-                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary).frame(width: 36, height: 44)
-                }
-                .accessibilityLabel("Close")
-                .accessibilityHint("Hides this trip and its alert")
             }
             if text.offersMaps {
                 Button("Open in Apple Maps") { hub.openInAppleMaps(record) }
@@ -70,6 +51,53 @@ private struct MeetingBannerRow: View {
         .padding(.horizontal, 12)
         .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var badge: some View {
+        if let label = text.routeLabel {
+            RouteBadge(route: Route(label: label, name: "", isRail: text.routeIsRail, colorKey: label), compact: true)
+        }
+    }
+
+    private func bannerButton(withBadge: Bool) -> some View {
+        Button { hub.bannerTapped() } label: {
+            HStack(alignment: .top, spacing: 10) {
+                if withBadge { badge }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(text.headline)
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(text.detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text.accessibility)
+        .accessibilityHint(hasTrip ? "Shows the bus or stop on the map" : "Shows details")
+    }
+
+    private var infoButton: some View {
+        Button { hub.showDetail = true } label: {
+            Image(systemName: "info.circle").font(.title3).foregroundStyle(.secondary).frame(width: 36, height: 44)
+        }
+        .accessibilityLabel("Trip details")
+    }
+
+    private var closeButton: some View {
+        Button { hub.dismissBanner() } label: {
+            Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary).frame(width: 36, height: 44)
+        }
+        .accessibilityLabel("Close")
+        .accessibilityHint("Hides this trip and its alert")
     }
 }
 

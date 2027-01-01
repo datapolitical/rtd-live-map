@@ -14,16 +14,20 @@ struct ConnectionCardInput: Equatable {
 @MainActor
 protocol ConnectionCards: AnyObject {
     var note: ((String?) -> Void)? { get set }
+    var offer: ((Bool) -> Void)? { get set }        // true while the card is not up and could be ("Show it")
     func sync(_ input: ConnectionCardInput)
     func setForeground(_ on: Bool)
     func wentToBackground()
     func vehicleCardStarted()
+    func showCard()                                 // the rider asked for it
 }
 
 // The Live Activity for the pair being followed. It starts by itself when the pair is picked (no setting, no extra tap),
 // stays true while the app can run, and is ended when the rider closes or changes the connection or the other bus has
 // left. One card at a time: starting this one ends a followed vehicle's card, and following a vehicle ends this one (the
-// pair is still followed in the app). If the rider swipes the card away it is not started again for that pair. What the
+// pair is still followed in the app). If the rider swipes the card away it is not started again for that pair, and the app's
+// own card says so and offers to put it up again ("Show it"); nothing is left unsaid, and each start, each reason for not
+// starting and each end is one line in the Diagnostics. What the
 // card should do at each moment is ConnectionCardPlan; the words on it are ConnectionCardText, the same ones the app's
 // own card uses. A card the app starts by itself for a usual trip, or that iOS starts at a set time, does not end this one:
 // only a vehicle the rider follows by hand does (AutomaticCards).
@@ -39,6 +43,11 @@ final class ConnectionActivities: ConnectionCards {
     private var lastNote: String?
     private var failure: String?          // why a card could not start, until the pair is closed
     private var lastInfo: ConnectionInfo?
+    private var answerable: ConnectionActivityState?   // what a card could start with now; nil while there is nothing true to say
+    private var awaitingSync = false                   // back from the background: the card is looked at again before anything is offered
+    private var dismissedWhy: String?                  // why `plan.dismissed` is set, in words for the Diagnostics
+    private var saidNot: String?                       // the reason for no card last written, so that it is written once
+    private var lastOffer = false
     private(set) var pair: ConnectionPair?
     private(set) var lastState: ConnectionActivityState?
     private var lastSentAt: Date?             // when `lastState` was sent, so the minutes in "You're there" can be kept true
@@ -51,6 +60,7 @@ final class ConnectionActivities: ConnectionCards {
     private let diagnostics: Diagnostics
     private var background: ConnectionBackground?
     var note: ((String?) -> Void)?
+    var offer: ((Bool) -> Void)?
 
     var hasCard: Bool { plan.up != nil }
     var enabled: Bool { activitiesOn() }
@@ -86,6 +96,7 @@ final class ConnectionActivities: ConnectionCards {
     // MARK: From the connection model
 
     func sync(_ input: ConnectionCardInput) {
+        awaitingSync = false
         adoptIfNeeded(key: input.info?.key)
         resumeCheck()
         pair = input.pair
@@ -94,10 +105,14 @@ final class ConnectionActivities: ConnectionCards {
                                                    cardUp: plan.up != nil, at: Date())
         // Live Activities off: following still works, and one short line says so.
         let startable = enabled || plan.up != nil
-        let actions = plan.step(key: input.info?.key, state: startable ? state : nil)
+        let usable = startable ? state : nil
+        let actions = plan.step(key: input.info?.key, state: usable)
         for action in actions { perform(action, info: input.info) }
+        answerable = usable
+        noteWhyNot()
         if input.info == nil {
             failure = nil
+            dismissedWhy = nil
             memory = ConnectionCardMemory()
             memory.save(to: defaults)
         } else {
@@ -108,21 +123,48 @@ final class ConnectionActivities: ConnectionCards {
     }
 
     func setForeground(_ on: Bool) {
+        if on, !foreground { awaitingSync = true }
         foreground = on
         background?.sync(foreground: on)
+        updateNote()
     }
 
     // The app is in the background: with nothing keeping it running, nothing will update the card.
     func wentToBackground() {
         guard plan.up != nil, !(background?.isRunning ?? false) else { return }
+        say("gone: ended for iOS to remove, the app went to the background and nothing keeps it running")
         handOff()
     }
 
     // The rider followed a vehicle: its card replaces this one. The pair goes on in the app; this card is not started again.
+    // With no card up yet (the first answer has not come) the card is not started later over the vehicle's.
     func vehicleCardStarted() {
-        guard plan.up != nil else { return }
+        if plan.up == nil {
+            if let key = lastInfo?.key, plan.finished != key {
+                plan.dismissed = key
+                dismissedWhy = "the vehicle you followed has your Lock Screen"
+                persist()
+                noteWhyNot()
+                updateNote()
+            }
+            return
+        }
         plan.swiped()
-        endNow()
+        dismissedWhy = "the vehicle you followed has your Lock Screen"
+        endNow("replaced by the vehicle you followed")
+        persist()
+        saidNot = plan.whyNot(key: lastInfo?.key, state: answerable, enabled: enabled, dismissedWhy: dismissedWhy)
+        updateNote()
+    }
+
+    // The rider asked for the card ("Show it"): it is started again at the next look, which the model makes at once.
+    func showCard() {
+        guard lastInfo != nil else { return }
+        plan.dismissed = nil
+        dismissedWhy = nil
+        failure = nil
+        saidNot = nil
+        say("you asked for it on your Lock Screen")
         persist()
     }
 
@@ -140,7 +182,7 @@ final class ConnectionActivities: ConnectionCards {
             if state.notUpdated { diagnostics.noteFollow("connection card: Not updated sent by the app") }
             Task { await activity.update(ActivityContent(state: state, staleDate: state.staleDate)) }
         case .end:
-            endNow()
+            endNow("the pair was closed or changed")
         case .endLeft(let state):
             finishLeft(state)
         }
@@ -148,7 +190,10 @@ final class ConnectionActivities: ConnectionCards {
 
     private func start(info: ConnectionInfo, state: ConnectionActivityState) {
         // One card at a time: a followed vehicle's goes, and so does anything left from before.
-        if vehicleCardUp() { endVehicleCard() }
+        if vehicleCardUp() {
+            endVehicleCard()
+            say("the card of the vehicle you followed was ended for it")
+        }
         for stray in Activity<ConnectionActivityAttributes>.activities {
             Task { await stray.end(nil, dismissalPolicy: .immediate) }
         }
@@ -161,9 +206,15 @@ final class ConnectionActivities: ConnectionCards {
             lastSentAt = Date()
             memory.handoffKey = nil
             memory.handoffRemoval = nil
+            dismissedWhy = nil
+            say("started")
         } catch {
             plan.startFailed()
             failure = "Could not start the Live Activity: \(error.localizedDescription)"
+            let why = "could not start: \(error.localizedDescription)"
+            dismissedWhy = why
+            saidNot = why
+            say("not started: \(why)")
         }
     }
 
@@ -184,13 +235,18 @@ final class ConnectionActivities: ConnectionCards {
         guard activity?.id == id else { return }
         activity = nil
         plan.swiped()
+        dismissedWhy = "you swiped it away"
+        say("gone: you swiped it away")
         persist()
+        saidNot = plan.whyNot(key: lastInfo?.key, state: answerable, enabled: enabled, dismissedWhy: dismissedWhy)
         background?.sync(foreground: foreground)
+        updateNote()
     }
 
-    // The rider closed or changed the connection: gone at once, nothing more said.
-    private func endNow() {
+    // The rider closed or changed the connection, or a vehicle took its place: gone at once.
+    private func endNow(_ why: String) {
         guard let activity else { return }
+        say("gone: \(why)")
         self.activity = nil
         watcher?.cancel()
         lastState = nil
@@ -204,10 +260,13 @@ final class ConnectionActivities: ConnectionCards {
         watcher?.cancel()
         lastState = nil
         plan.finishedLeft()
+        say("gone: the other bus has left (iOS removes it in two minutes)")
         end(activity, content: ActivityContent(state: state, staleDate: nil),
             policy: .after(Date().addingTimeInterval(ConnectionCardPlan.removalDelay)))
         persist()
+        saidNot = plan.whyNot(key: lastInfo?.key, state: answerable, enabled: enabled, dismissedWhy: dismissedWhy)
         background?.sync(foreground: foreground)
+        updateNote()
     }
 
     // A fresh answer found while the phone is locked.
@@ -252,7 +311,11 @@ final class ConnectionActivities: ConnectionCards {
     private func resumeCheck() {
         guard let held = handed, foreground else { return }
         handed = nil
-        if held.activity.activityState == .dismissed, Date() < held.removal.addingTimeInterval(-30) { plan.dismissed = held.key }
+        if held.activity.activityState == .dismissed, Date() < held.removal.addingTimeInterval(-30) {
+            plan.dismissed = held.key
+            dismissedWhy = "you swiped it away while the app was in the background"
+            say("gone: \(dismissedWhy ?? "swiped away")")
+        }
     }
 
     // MARK: A card left from an earlier run
@@ -264,14 +327,20 @@ final class ConnectionActivities: ConnectionCards {
         let found = all.map {
             ConnectionFound(id: $0.id, key: $0.attributes.info.key, live: $0.activityState == .active || $0.activityState == .stale)
         }
-        let decision = ConnectionActivityPolicy.adopt(key: key, found: found, vehicleCardUp: handCardUp(), memory: memory, now: Date())
-        if decision.dismiss, let key { plan.dismissed = key }
+        let byHand = handCardUp()
+        let decision = ConnectionActivityPolicy.adopt(key: key, found: found, vehicleCardUp: byHand, memory: memory, now: Date())
+        if decision.dismiss, let key {
+            plan.dismissed = key
+            dismissedWhy = byHand ? "a vehicle you follow by hand has your Lock Screen" : "you swiped it away while the app was closed"
+        }
+        if !decision.end.isEmpty { say("\(decision.end.count) card(s) left from an earlier run were ended") }
         for card in all {
             if card.id == decision.keep, let key {
                 track(card)
                 lastState = card.content.state
                 lastSentAt = nil
                 plan.adopted(key: key, state: card.content.state)
+                say("kept from an earlier run")
             } else if decision.end.contains(card.id) {
                 Task { await card.end(nil, dismissalPolicy: .immediate) }
             }
@@ -299,9 +368,30 @@ final class ConnectionActivities: ConnectionCards {
                 words = failure
             }
         }
-        guard words != lastNote else { return }
-        lastNote = words
-        note?(words)
+        if words != lastNote {
+            lastNote = words
+            note?(words)
+        }
+        // No card and one could be: "Not on your Lock Screen." and the button. Not while the app is in the background or has just
+        // come back (the next look puts the card up again by itself).
+        let offering = foreground && !awaitingSync && pair != nil
+            && plan.offers(key: lastInfo?.key, state: answerable, enabled: enabled)
+        if offering != lastOffer {
+            lastOffer = offering
+            offer?(offering)
+        }
+    }
+
+    // One line in the Diagnostics for each reason the card is not up, once.
+    private func noteWhyNot() {
+        let why = plan.whyNot(key: lastInfo?.key, state: answerable, enabled: enabled, dismissedWhy: dismissedWhy)
+        guard why != saidNot else { return }
+        saidNot = why
+        if let why { say("not started: \(why)") }
+    }
+
+    private func say(_ text: String) {
+        diagnostics.noteFollow("connection card: \(text)")
     }
 
     // Ends the card; while the app is still running in the background the end gets the time it needs.

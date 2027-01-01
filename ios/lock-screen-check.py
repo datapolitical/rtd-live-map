@@ -113,6 +113,9 @@ CONNECTION = {
     "left": ([("the answer", r"24 has left")], r"not updated|should make it|will be close|to spare|leaves in|colfax"),
     "there": ([("the answer", r"you.{0,2}re there"), ("the wait", r"leaves in [4-7] min")],
               r"not updated|should make it|will be close|to spare|has left"),
+    # A vehicle followed by hand (the 20 to Union Station), then the pair picked: the pair's card is on the screen, the vehicle's is not.
+    "followed": ([("the answer", r"should make it"), ("time to spare", r"\b6 min to spare"), ("the stop", r"colfax"),
+                  ("the other bus", r"\bleaves\b")], r"not updated|will be close|miss it|has left|union station"),
 }
 
 if mode in ("connection", "all"):
