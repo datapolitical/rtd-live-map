@@ -87,14 +87,14 @@ private struct MeetingBannerRow: View {
 
     private var infoButton: some View {
         Button { hub.showDetail = true } label: {
-            Image(systemName: "info.circle").font(.title3).foregroundStyle(.secondary).frame(width: 36, height: 44)
+            Image(systemName: "info.circle").font(.title3).foregroundStyle(.secondary).frame(minWidth: 36, minHeight: 44)
         }
         .accessibilityLabel("Trip details")
     }
 
     private var closeButton: some View {
         Button { hub.dismissBanner() } label: {
-            Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary).frame(width: 36, height: 44)
+            Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary).frame(minWidth: 36, minHeight: 44)
         }
         .accessibilityLabel("Close")
         .accessibilityHint("Hides this trip and its alert")
