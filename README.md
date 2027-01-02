@@ -43,7 +43,9 @@ in CI measures both at 375, 402 and 430 pixels wide.
 `public/` is the source and runs as it is. `npm run build` (`scripts/build.mjs`) turns it
 into `dist/`, which is what gets deployed: files get a content hash in their name and the
 commit and build time go into the `build-info` tag. `functions/live/stream.js` hands the
-page's WebSocket to the relay, and the Leaflet map library and the font are in
+page's WebSocket to the relay, `functions/live/gtfs-rt/TripUpdate.pb.js` hands RTD's trip updates
+from the relay to trip planners at `/live/gtfs-rt/TripUpdate.pb` (the relay's contract: DESIGN.md,
+"Live data: the TripUpdate feed for other apps"), and the Leaflet map library and the font are in
 `public/vendor/`.
 
 - `public/relay.mjs` decodes the relay's messages (the only place that knows the wire format)
